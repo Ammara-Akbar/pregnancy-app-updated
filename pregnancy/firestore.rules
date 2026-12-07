@@ -1,0 +1,266 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /journeys/{journeyId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+
+        match /dailyTasks/{dateId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /reportGuide/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /mealPlans/{dateId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /nutrition/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /dailyPlan/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /workouts/{dateId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /workoutPlan/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /budget/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /venues/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /weddingChecklist/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /bridalJourney/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /profileTools/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /motherRecovery/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /notes/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /appSettings/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /cycle/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /vitamins/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /medicine/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /sleep/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /water/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /weight/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /bp/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /skincare/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /haircare/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /glow/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /kickCounter/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /contractions/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /hospitalBag/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /birthPlan/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /babyPosition/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /painAssessments/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /community/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /communityHiddenMessages/{groupId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /notifications/{notificationId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /affirmations/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /journal/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /journalEntries/{entryId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /meditation/{docId} {
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+        }
+      }
+    }
+
+    // Public bridal/pregnancy community groups (catalog).
+    match /communityGroups/{groupId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+          && request.resource.data.keys().hasAll([
+            'title', 'journeyType', 'isPublic', 'memberCount'
+          ]);
+      allow update: if request.auth != null
+          && request.resource.data.diff(resource.data)
+              .affectedKeys()
+              .hasOnly([
+                'memberCount',
+                'updatedAt',
+                'lastMessageAt',
+                'lastMessageAtMs',
+                'lastMessageAuthorId',
+                'lastMessageText',
+                'sortOrder',
+                'description',
+                'imageAsset',
+                'accentHex',
+                'title',
+                'isPublic'
+              ]);
+
+      match /members/{memberId} {
+        allow read: if request.auth != null;
+        allow create, update: if request.auth != null
+            && request.auth.uid == memberId;
+        allow delete: if request.auth != null
+            && request.auth.uid == memberId;
+      }
+
+      match /messages/{messageId} {
+        allow read: if request.auth != null
+            && exists(/databases/$(database)/documents/communityGroups/$(groupId)/members/$(request.auth.uid));
+        allow create: if request.auth != null
+            && exists(/databases/$(database)/documents/communityGroups/$(groupId)/members/$(request.auth.uid))
+            && request.resource.data.authorId == request.auth.uid
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 2000;
+        allow update: if request.auth != null
+            && resource.data.authorId == request.auth.uid;
+        allow delete: if false;
+      }
+    }
+
+    // Discover feed posts (pregnancy / new mother / etc).
+    match /communityPosts/{postId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.body is string
+          && request.resource.data.body.size() > 0
+          && request.resource.data.body.size() <= 2000;
+      allow update: if request.auth != null;
+      allow delete: if request.auth != null
+          && resource.data.authorId == request.auth.uid;
+
+      match /comments/{commentId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null
+            && request.resource.data.authorId == request.auth.uid
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 1000;
+        allow update, delete: if request.auth != null
+            && resource.data.authorId == request.auth.uid;
+      }
+    }
+
+    // New-mother help requests.
+    match /communityHelpRequests/{requestId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+          && request.resource.data.authorId == request.auth.uid;
+      allow update: if request.auth != null;
+      allow delete: if request.auth != null
+          && resource.data.authorId == request.auth.uid;
+    }
+
+    // New-mother help offers + private chat thread.
+    match /communityHelpOffers/{offerId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+          && request.resource.data.authorId == request.auth.uid;
+      allow update: if request.auth != null;
+      allow delete: if request.auth != null
+          && resource.data.authorId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null
+            && request.resource.data.authorId == request.auth.uid
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 2000;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

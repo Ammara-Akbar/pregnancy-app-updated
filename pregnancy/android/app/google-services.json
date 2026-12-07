@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "34544923206",
+    "project_id": "pregnancy-app-755ca",
+    "storage_bucket": "pregnancy-app-755ca.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:34544923206:android:fb13ee8c8732e9f01cd047",
+        "android_client_info": {
+          "package_name": "com.example.pregnancy"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB1tjNZSIfo-mrI0cDy9V7-rqoJT3eDJPc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

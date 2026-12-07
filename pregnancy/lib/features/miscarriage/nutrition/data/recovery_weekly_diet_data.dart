@@ -1,0 +1,996 @@
+import '../models/recovery_diet_models.dart';
+
+/// Gentle recovery meal ideas — not medical advice or targets.
+abstract final class RecoveryWeeklyDietData {
+  static const imgBreakfast = 'assets/images/nm_meal_breakfast.png';
+  static const imgLunch = 'assets/images/nm_meal_lunch.png';
+  static const imgDinner = 'assets/images/nm_meal_dinner.png';
+  static const imgSnack = 'assets/images/nm_meal_snack.png';
+  static const imgBed = 'assets/images/nm_meal_before_bed.png';
+
+  static const weekFocusTitles = [
+    ('Hydration', 'Keep water nearby and take regular sips.'),
+    (
+      'Iron-rich foods',
+      'Lentils, beans, leafy greens or meat where appropriate.',
+    ),
+    (
+      'Protein & balanced meals',
+      'Include protein, vegetables and whole grains.',
+    ),
+    ('Rest & self-care', 'Give yourself permission to rest and go gently.'),
+  ];
+
+  static RecoveryWeeklyDietPlan buildDefault() {
+    return RecoveryWeeklyDietPlan(
+      id: 'misc_recovery_week_v1',
+      title: 'Weekly Recovery Nutrition Plan',
+      days: [
+        _day0(),
+        _day1(),
+        _day2(),
+        _day3(),
+        _day4(),
+        _day5(),
+        _day6(),
+      ],
+    );
+  }
+
+  /// Same ordered list used by Recovery Nutrition hub + View Full Plan.
+  /// Breakfast → Lunch → Snack → Dinner → Before Bed.
+  static List<RecoveryMeal> displayMealsForDay(RecoveryDayPlan day) {
+    final list = <RecoveryMeal>[];
+    RecoveryMeal? snack;
+    for (final m in day.meals) {
+      if (m.type == RecoveryMealType.morningSnack ||
+          m.type == RecoveryMealType.eveningSnack) {
+        snack ??= m;
+        continue;
+      }
+      list.add(m);
+    }
+    final lunchIdx = list.indexWhere((m) => m.type == RecoveryMealType.lunch);
+    if (snack != null) {
+      if (lunchIdx >= 0) {
+        list.insert(lunchIdx + 1, snack);
+      } else {
+        list.add(snack);
+      }
+    }
+    return list;
+  }
+
+  static List<RecoveryMeal> replacementsFor(
+    RecoveryMealType type, {
+    RecoveryDietPreferences? prefs,
+  }) {
+    final all = _altsFor(type);
+    if (prefs == null) return all;
+    final filtered = all.where(prefs.allows).toList();
+    return filtered.isEmpty ? all : filtered;
+  }
+
+  static Map<String, List<String>> shoppingCategories() => {
+        'Fruits': [
+          'Apples',
+          'Bananas',
+          'Berries',
+          'Pomegranate',
+          'Seasonal fruits',
+        ],
+        'Vegetables': [
+          'Spinach',
+          'Carrots',
+          'Broccoli',
+          'Tomatoes',
+          'Cucumber',
+        ],
+        'Protein': [
+          'Eggs',
+          'Chicken',
+          'Fish',
+          'Lentils',
+          'Beans',
+          'Greek yogurt',
+        ],
+        'Pantry': [
+          'Oats',
+          'Brown rice',
+          'Whole-grain flour',
+          'Nuts',
+          'Seeds',
+          'Dates',
+        ],
+      };
+
+  static RecoveryMeal _m({
+    required String id,
+    required RecoveryMealType type,
+    required String name,
+    required String description,
+    required String time,
+    required int cal,
+    required int pro,
+    required String image,
+    bool veg = false,
+    bool dairy = false,
+    bool gluten = false,
+    bool nuts = false,
+    bool meat = false,
+    bool fish = false,
+    bool egg = false,
+    List<String> tags = const [],
+  }) {
+    return RecoveryMeal(
+      id: id,
+      type: type,
+      name: name,
+      description: description,
+      time: time,
+      calories: cal,
+      protein: pro,
+      imageAsset: image,
+      isVegetarian: veg,
+      containsDairy: dairy,
+      containsGluten: gluten,
+      containsNuts: nuts,
+      containsMeat: meat,
+      containsFish: fish,
+      containsEgg: egg,
+      tags: tags,
+    );
+  }
+
+  static RecoveryDayPlan _d({
+    required int i,
+    required String name,
+    required String label,
+    required String focusTitle,
+    required String focusBody,
+    required int protein,
+    required double water,
+    required int iron,
+    required int fv,
+    required List<RecoveryMeal> meals,
+  }) {
+    return RecoveryDayPlan(
+      dayIndex: i,
+      dayName: name,
+      dayLabel: label,
+      focusTitle: focusTitle,
+      focusBody: focusBody,
+      protein: protein,
+      waterLiters: water,
+      ironServings: iron,
+      fruitVegServings: fv,
+      meals: meals,
+    );
+  }
+
+  static RecoveryDayPlan _day0() => _d(
+        i: 0,
+        name: 'Monday',
+        label: 'Day 1',
+        focusTitle: 'Hydration',
+        focusBody:
+            'Keep water nearby and take regular sips throughout the day.',
+        protein: 70,
+        water: 2.5,
+        iron: 2,
+        fv: 5,
+        meals: [
+          _m(
+            id: 'r0_bf',
+            type: RecoveryMealType.breakfast,
+            name: 'Oatmeal with Berries & Walnuts',
+            description: 'Oats with milk, berries and walnuts.',
+            time: '8:00 AM',
+            cal: 380,
+            pro: 14,
+            image: imgBreakfast,
+            veg: true,
+            dairy: true,
+            gluten: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r0_ms',
+            type: RecoveryMealType.morningSnack,
+            name: 'Apple + almonds',
+            description: 'One apple with a small handful of almonds.',
+            time: '10:30 AM',
+            cal: 190,
+            pro: 5,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r0_ln',
+            type: RecoveryMealType.lunch,
+            name: 'Daal + Roti + Fresh Salad',
+            description:
+                'Lentils, whole-wheat roti, cucumber and tomato salad.',
+            time: '1:00 PM',
+            cal: 480,
+            pro: 20,
+            image: imgLunch,
+            veg: true,
+            gluten: true,
+            tags: const ['daal', 'lentils'],
+          ),
+          _m(
+            id: 'r0_es',
+            type: RecoveryMealType.eveningSnack,
+            name: 'Yogurt + berries',
+            description: 'Plain yogurt with a handful of berries.',
+            time: '4:30 PM',
+            cal: 180,
+            pro: 12,
+            image: imgSnack,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'r0_dn',
+            type: RecoveryMealType.dinner,
+            name: 'Chicken soup + vegetables',
+            description: 'Light chicken soup with soft vegetables.',
+            time: '7:30 PM',
+            cal: 420,
+            pro: 28,
+            image: imgDinner,
+            meat: true,
+          ),
+          _m(
+            id: 'r0_bb',
+            type: RecoveryMealType.beforeBed,
+            name: 'Warm milk',
+            description: 'A small cup of warm milk if it feels comforting.',
+            time: '9:30 PM',
+            cal: 100,
+            pro: 6,
+            image: imgBed,
+            veg: true,
+            dairy: true,
+          ),
+        ],
+      );
+
+  static RecoveryDayPlan _day1() => _d(
+        i: 1,
+        name: 'Tuesday',
+        label: 'Day 2',
+        focusTitle: 'Nourishing Foods',
+        focusBody:
+            'Choose balanced meals with protein, vegetables and whole grains.',
+        protein: 72,
+        water: 2.5,
+        iron: 2,
+        fv: 5,
+        meals: [
+          _m(
+            id: 'r1_bf',
+            type: RecoveryMealType.breakfast,
+            name: 'Egg & Whole-Grain Toast',
+            description: 'Eggs with whole-grain toast and tomato.',
+            time: '8:00 AM',
+            cal: 400,
+            pro: 22,
+            image: imgBreakfast,
+            egg: true,
+            gluten: true,
+          ),
+          _m(
+            id: 'r1_ms',
+            type: RecoveryMealType.morningSnack,
+            name: 'Banana + peanut butter',
+            description: 'Banana with a spoon of peanut butter.',
+            time: '10:30 AM',
+            cal: 200,
+            pro: 6,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r1_ln',
+            type: RecoveryMealType.lunch,
+            name: 'Grilled Chicken + Rice + Vegetables',
+            description:
+                'Grilled chicken, brown rice and steamed vegetables.',
+            time: '1:00 PM',
+            cal: 520,
+            pro: 34,
+            image: imgLunch,
+            meat: true,
+          ),
+          _m(
+            id: 'r1_es',
+            type: RecoveryMealType.eveningSnack,
+            name: 'Dates + walnuts',
+            description: '2–3 dates with a few walnuts.',
+            time: '4:30 PM',
+            cal: 170,
+            pro: 4,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r1_dn',
+            type: RecoveryMealType.dinner,
+            name: 'Vegetable soup + toast',
+            description: 'Homemade vegetable soup with whole-grain toast.',
+            time: '7:30 PM',
+            cal: 380,
+            pro: 12,
+            image: imgDinner,
+            veg: true,
+            gluten: true,
+          ),
+        ],
+      );
+
+  static RecoveryDayPlan _day2() => _d(
+        i: 2,
+        name: 'Wednesday',
+        label: 'Day 3',
+        focusTitle: 'Iron-rich Foods',
+        focusBody:
+            'Include iron-rich foods such as lentils, beans, leafy greens or meat where appropriate.',
+        protein: 74,
+        water: 2.6,
+        iron: 3,
+        fv: 5,
+        meals: [
+          _m(
+            id: 'r2_bf',
+            type: RecoveryMealType.breakfast,
+            name: 'Spinach omelette',
+            description: 'Eggs with spinach and a side of fruit.',
+            time: '8:00 AM',
+            cal: 360,
+            pro: 22,
+            image: imgBreakfast,
+            egg: true,
+            tags: const ['spinach', 'egg'],
+          ),
+          _m(
+            id: 'r2_ms',
+            type: RecoveryMealType.morningSnack,
+            name: 'Greek yogurt + fruit',
+            description: 'Yogurt with seasonal fruit.',
+            time: '10:30 AM',
+            cal: 180,
+            pro: 14,
+            image: imgSnack,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'r2_ln',
+            type: RecoveryMealType.lunch,
+            name: 'Chickpea Bowl + Yogurt + Salad',
+            description: 'Chickpeas, salad and a spoon of yogurt.',
+            time: '1:00 PM',
+            cal: 500,
+            pro: 18,
+            image: imgLunch,
+            veg: true,
+            dairy: true,
+            tags: const ['chana', 'beans'],
+          ),
+          _m(
+            id: 'r2_es',
+            type: RecoveryMealType.eveningSnack,
+            name: 'Roasted chickpeas',
+            description: 'Lightly seasoned roasted chana.',
+            time: '4:30 PM',
+            cal: 160,
+            pro: 8,
+            image: imgSnack,
+            veg: true,
+          ),
+          _m(
+            id: 'r2_dn',
+            type: RecoveryMealType.dinner,
+            name: 'Lentil soup + whole-grain roti',
+            description: 'Warm lentil soup with a soft roti.',
+            time: '7:30 PM',
+            cal: 450,
+            pro: 18,
+            image: imgDinner,
+            veg: true,
+            gluten: true,
+            tags: const ['lentils', 'daal'],
+          ),
+          _m(
+            id: 'r2_bb',
+            type: RecoveryMealType.beforeBed,
+            name: 'Caffeine-free drink',
+            description: 'A warm caffeine-free drink if you like.',
+            time: '9:30 PM',
+            cal: 10,
+            pro: 0,
+            image: imgBed,
+            veg: true,
+          ),
+        ],
+      );
+
+  static RecoveryDayPlan _day3() => _d(
+        i: 3,
+        name: 'Thursday',
+        label: 'Day 4',
+        focusTitle: 'Gentle Routine',
+        focusBody: 'Eat regular meals and give yourself permission to rest.',
+        protein: 70,
+        water: 2.5,
+        iron: 2,
+        fv: 4,
+        meals: [
+          _m(
+            id: 'r3_bf',
+            type: RecoveryMealType.breakfast,
+            name: 'Yogurt with fruit & oats',
+            description: 'Yogurt topped with fruit and a sprinkle of oats.',
+            time: '8:00 AM',
+            cal: 340,
+            pro: 16,
+            image: imgBreakfast,
+            veg: true,
+            dairy: true,
+            gluten: true,
+          ),
+          _m(
+            id: 'r3_ms',
+            type: RecoveryMealType.morningSnack,
+            name: 'Seasonal fruit',
+            description: 'A bowl of seasonal fruit.',
+            time: '10:30 AM',
+            cal: 120,
+            pro: 2,
+            image: imgSnack,
+            veg: true,
+          ),
+          _m(
+            id: 'r3_ln',
+            type: RecoveryMealType.lunch,
+            name: 'Grilled Fish + Brown Rice + Vegetables',
+            description:
+                'Fully cooked fish with brown rice and soft vegetables.',
+            time: '1:00 PM',
+            cal: 510,
+            pro: 32,
+            image: imgLunch,
+            fish: true,
+          ),
+          _m(
+            id: 'r3_es',
+            type: RecoveryMealType.eveningSnack,
+            name: 'Fruit + nuts',
+            description: 'Fruit with a small handful of nuts.',
+            time: '4:30 PM',
+            cal: 180,
+            pro: 4,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r3_dn',
+            type: RecoveryMealType.dinner,
+            name: 'Daal + rice + salad',
+            description: 'Mild daal with rice and a fresh salad.',
+            time: '7:30 PM',
+            cal: 460,
+            pro: 16,
+            image: imgDinner,
+            veg: true,
+          ),
+        ],
+      );
+
+  static RecoveryDayPlan _day4() => _d(
+        i: 4,
+        name: 'Friday',
+        label: 'Day 5',
+        focusTitle: 'Protein',
+        focusBody: 'Include a source of protein with your meals.',
+        protein: 78,
+        water: 2.6,
+        iron: 2,
+        fv: 5,
+        meals: [
+          _m(
+            id: 'r4_bf',
+            type: RecoveryMealType.breakfast,
+            name: 'Egg omelette & toast',
+            description: 'Vegetable omelette with whole-grain toast.',
+            time: '8:00 AM',
+            cal: 410,
+            pro: 24,
+            image: imgBreakfast,
+            egg: true,
+            gluten: true,
+          ),
+          _m(
+            id: 'r4_ms',
+            type: RecoveryMealType.morningSnack,
+            name: 'Dates + almonds',
+            description: 'Dates with a few almonds.',
+            time: '10:30 AM',
+            cal: 170,
+            pro: 4,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r4_ln',
+            type: RecoveryMealType.lunch,
+            name: 'Chicken + roti + salad',
+            description:
+                'Grilled chicken, whole-wheat roti and fresh salad.',
+            time: '1:00 PM',
+            cal: 530,
+            pro: 34,
+            image: imgLunch,
+            meat: true,
+            gluten: true,
+          ),
+          _m(
+            id: 'r4_es',
+            type: RecoveryMealType.eveningSnack,
+            name: 'Smoothie',
+            description: 'Banana smoothie with yogurt or milk.',
+            time: '4:30 PM',
+            cal: 220,
+            pro: 10,
+            image: imgSnack,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'r4_dn',
+            type: RecoveryMealType.dinner,
+            name: 'Grilled fish + vegetables',
+            description: 'Simple grilled fish with soft vegetables.',
+            time: '7:30 PM',
+            cal: 440,
+            pro: 30,
+            image: imgDinner,
+            fish: true,
+          ),
+          _m(
+            id: 'r4_bb',
+            type: RecoveryMealType.beforeBed,
+            name: 'Small yogurt',
+            description: 'A few spoons of plain yogurt if you feel like it.',
+            time: '9:30 PM',
+            cal: 80,
+            pro: 6,
+            image: imgBed,
+            veg: true,
+            dairy: true,
+          ),
+        ],
+      );
+
+  static RecoveryDayPlan _day5() => _d(
+        i: 5,
+        name: 'Saturday',
+        label: 'Day 6',
+        focusTitle: 'Comfort',
+        focusBody:
+            'Choose simple foods that feel comfortable and easy to prepare.',
+        protein: 72,
+        water: 2.5,
+        iron: 2,
+        fv: 5,
+        meals: [
+          _m(
+            id: 'r5_bf',
+            type: RecoveryMealType.breakfast,
+            name: 'Soft khichdi with yogurt',
+            description: 'Gentle rice and daal khichdi with plain yogurt.',
+            time: '8:00 AM',
+            cal: 420,
+            pro: 14,
+            image: imgBreakfast,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'r5_ms',
+            type: RecoveryMealType.morningSnack,
+            name: 'Apple + almonds',
+            description: 'Apple with a few almonds.',
+            time: '10:30 AM',
+            cal: 180,
+            pro: 4,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r5_ln',
+            type: RecoveryMealType.lunch,
+            name: 'Vegetable soup + eggs',
+            description: 'Warm vegetable soup with a boiled egg.',
+            time: '1:00 PM',
+            cal: 380,
+            pro: 18,
+            image: imgLunch,
+            egg: true,
+          ),
+          _m(
+            id: 'r5_es',
+            type: RecoveryMealType.eveningSnack,
+            name: 'Yogurt + berries',
+            description: 'Yogurt with berries.',
+            time: '4:30 PM',
+            cal: 170,
+            pro: 12,
+            image: imgSnack,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'r5_dn',
+            type: RecoveryMealType.dinner,
+            name: 'Chicken soup + vegetables',
+            description: 'Light chicken soup with soft vegetables.',
+            time: '7:30 PM',
+            cal: 400,
+            pro: 26,
+            image: imgDinner,
+            meat: true,
+          ),
+        ],
+      );
+
+  static RecoveryDayPlan _day6() => _d(
+        i: 6,
+        name: 'Sunday',
+        label: 'Day 7',
+        focusTitle: 'Self-Care',
+        focusBody: "Your recovery isn't a race. Be kind to yourself.",
+        protein: 70,
+        water: 2.5,
+        iron: 2,
+        fv: 5,
+        meals: [
+          _m(
+            id: 'r6_bf',
+            type: RecoveryMealType.breakfast,
+            name: 'Oats & Berry Bowl',
+            description: 'Oats with milk, berries and a few almonds.',
+            time: '8:00 AM',
+            cal: 380,
+            pro: 14,
+            image: imgBreakfast,
+            veg: true,
+            dairy: true,
+            gluten: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r6_ms',
+            type: RecoveryMealType.morningSnack,
+            name: 'Banana + peanut butter',
+            description: 'Banana with peanut butter.',
+            time: '10:30 AM',
+            cal: 200,
+            pro: 6,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r6_ln',
+            type: RecoveryMealType.lunch,
+            name: 'Rajma + rice + salad',
+            description: 'Kidney beans with rice and a fresh salad.',
+            time: '1:00 PM',
+            cal: 510,
+            pro: 20,
+            image: imgLunch,
+            veg: true,
+            tags: const ['beans', 'rajma'],
+          ),
+          _m(
+            id: 'r6_es',
+            type: RecoveryMealType.eveningSnack,
+            name: 'Dates + walnuts',
+            description: 'Dates with a few walnuts.',
+            time: '4:30 PM',
+            cal: 170,
+            pro: 4,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'r6_dn',
+            type: RecoveryMealType.dinner,
+            name: 'Grilled chicken + vegetables',
+            description:
+                'Simple grilled chicken with soft vegetables and a small roti.',
+            time: '7:30 PM',
+            cal: 460,
+            pro: 32,
+            image: imgDinner,
+            meat: true,
+            gluten: true,
+          ),
+          _m(
+            id: 'r6_bb',
+            type: RecoveryMealType.beforeBed,
+            name: 'Warm milk',
+            description: 'Optional warm milk.',
+            time: '9:30 PM',
+            cal: 100,
+            pro: 6,
+            image: imgBed,
+            veg: true,
+            dairy: true,
+          ),
+        ],
+      );
+
+  static List<RecoveryMeal> _altsFor(RecoveryMealType type) {
+    switch (type) {
+      case RecoveryMealType.breakfast:
+        return [
+          _m(
+            id: 'alt_bf_oats',
+            type: type,
+            name: 'Oatmeal with Berries & Walnuts',
+            description: 'Oats with milk, berries and walnuts.',
+            time: '8:00 AM',
+            cal: 380,
+            pro: 14,
+            image: imgBreakfast,
+            veg: true,
+            dairy: true,
+            gluten: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'alt_bf_egg',
+            type: type,
+            name: 'Egg & Whole-Grain Toast',
+            description: 'Eggs with whole-grain toast and tomato.',
+            time: '8:00 AM',
+            cal: 400,
+            pro: 22,
+            image: imgBreakfast,
+            egg: true,
+            gluten: true,
+          ),
+          _m(
+            id: 'alt_bf_yogurt',
+            type: type,
+            name: 'Yogurt with fruit',
+            description: 'Plain yogurt with seasonal fruit.',
+            time: '8:00 AM',
+            cal: 320,
+            pro: 16,
+            image: imgBreakfast,
+            veg: true,
+            dairy: true,
+          ),
+        ];
+      case RecoveryMealType.morningSnack:
+      case RecoveryMealType.eveningSnack:
+        return [
+          _m(
+            id: 'alt_sn_apple',
+            type: type,
+            name: 'Apple + almonds',
+            description: 'Apple with almonds.',
+            time: type == RecoveryMealType.morningSnack
+                ? '10:30 AM'
+                : '4:30 PM',
+            cal: 190,
+            pro: 5,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+          _m(
+            id: 'alt_sn_yogurt',
+            type: type,
+            name: 'Greek yogurt + fruit',
+            description: 'Yogurt with fruit.',
+            time: type == RecoveryMealType.morningSnack
+                ? '10:30 AM'
+                : '4:30 PM',
+            cal: 180,
+            pro: 12,
+            image: imgSnack,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'alt_sn_chana',
+            type: type,
+            name: 'Roasted chickpeas',
+            description: 'Seasoned roasted chana.',
+            time: type == RecoveryMealType.morningSnack
+                ? '10:30 AM'
+                : '4:30 PM',
+            cal: 160,
+            pro: 8,
+            image: imgSnack,
+            veg: true,
+          ),
+          _m(
+            id: 'alt_sn_dates',
+            type: type,
+            name: 'Dates + walnuts',
+            description: 'Dates with walnuts.',
+            time: type == RecoveryMealType.morningSnack
+                ? '10:30 AM'
+                : '4:30 PM',
+            cal: 170,
+            pro: 4,
+            image: imgSnack,
+            veg: true,
+            nuts: true,
+          ),
+        ];
+      case RecoveryMealType.lunch:
+        return [
+          _m(
+            id: 'alt_ln_chicken',
+            type: type,
+            name: 'Grilled Chicken + Rice + Vegetables',
+            description: 'Grilled chicken, brown rice and vegetables.',
+            time: '1:00 PM',
+            cal: 520,
+            pro: 34,
+            image: imgLunch,
+            meat: true,
+          ),
+          _m(
+            id: 'alt_ln_daal',
+            type: type,
+            name: 'Daal + Roti + Fresh Salad',
+            description: 'Lentils, roti and salad.',
+            time: '1:00 PM',
+            cal: 480,
+            pro: 20,
+            image: imgLunch,
+            veg: true,
+            gluten: true,
+          ),
+          _m(
+            id: 'alt_ln_fish',
+            type: type,
+            name: 'Grilled Fish + Brown Rice + Vegetables',
+            description: 'Fully cooked fish with rice and vegetables.',
+            time: '1:00 PM',
+            cal: 510,
+            pro: 32,
+            image: imgLunch,
+            fish: true,
+          ),
+          _m(
+            id: 'alt_ln_chana',
+            type: type,
+            name: 'Chickpea Bowl + Yogurt + Salad',
+            description: 'Chickpeas, yogurt and salad.',
+            time: '1:00 PM',
+            cal: 500,
+            pro: 18,
+            image: imgLunch,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'alt_ln_egg',
+            type: type,
+            name: 'Egg Curry & Roti',
+            description: 'Mild egg curry with roti and salad.',
+            time: '1:00 PM',
+            cal: 490,
+            pro: 24,
+            image: imgLunch,
+            egg: true,
+            gluten: true,
+          ),
+        ];
+      case RecoveryMealType.dinner:
+        return [
+          _m(
+            id: 'alt_dn_soup',
+            type: type,
+            name: 'Lentil soup + whole-grain roti',
+            description: 'Warm lentil soup with roti.',
+            time: '7:30 PM',
+            cal: 450,
+            pro: 18,
+            image: imgDinner,
+            veg: true,
+            gluten: true,
+          ),
+          _m(
+            id: 'alt_dn_chicken',
+            type: type,
+            name: 'Chicken soup + vegetables',
+            description: 'Light chicken soup with vegetables.',
+            time: '7:30 PM',
+            cal: 420,
+            pro: 28,
+            image: imgDinner,
+            meat: true,
+          ),
+          _m(
+            id: 'alt_dn_fish',
+            type: type,
+            name: 'Grilled fish + vegetables',
+            description: 'Simple grilled fish with vegetables.',
+            time: '7:30 PM',
+            cal: 440,
+            pro: 30,
+            image: imgDinner,
+            fish: true,
+          ),
+          _m(
+            id: 'alt_dn_daal',
+            type: type,
+            name: 'Daal + rice + salad',
+            description: 'Mild daal with rice and salad.',
+            time: '7:30 PM',
+            cal: 460,
+            pro: 16,
+            image: imgDinner,
+            veg: true,
+          ),
+        ];
+      case RecoveryMealType.beforeBed:
+        return [
+          _m(
+            id: 'alt_bb_milk',
+            type: type,
+            name: 'Warm milk',
+            description: 'A small cup of warm milk.',
+            time: '9:30 PM',
+            cal: 100,
+            pro: 6,
+            image: imgBed,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'alt_bb_yogurt',
+            type: type,
+            name: 'Yogurt',
+            description: 'A few spoons of plain yogurt.',
+            time: '9:30 PM',
+            cal: 80,
+            pro: 6,
+            image: imgBed,
+            veg: true,
+            dairy: true,
+          ),
+          _m(
+            id: 'alt_bb_tea',
+            type: type,
+            name: 'Caffeine-free drink',
+            description: 'A warm caffeine-free drink.',
+            time: '9:30 PM',
+            cal: 10,
+            pro: 0,
+            image: imgBed,
+            veg: true,
+          ),
+        ];
+    }
+  }
+}
+

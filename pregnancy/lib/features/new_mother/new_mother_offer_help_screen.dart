@@ -1,0 +1,298 @@
+import 'package:flutter/material.dart';
+
+import '../../core/services/user_repository.dart';
+import '../../core/theme/app_colors.dart';
+
+class _HelpOption {
+  const _HelpOption({
+    required this.id,
+    required this.label,
+  });
+
+  final String id;
+  final String label;
+}
+
+/// New-mother only: publish what you can offer the community.
+class NewMotherOfferHelpScreen extends StatefulWidget {
+  const NewMotherOfferHelpScreen({
+    super.key,
+    this.journeyId = 'new_mother',
+    this.requestId,
+  });
+
+  final String journeyId;
+  final String? requestId;
+
+  @override
+  State<NewMotherOfferHelpScreen> createState() =>
+      _NewMotherOfferHelpScreenState();
+}
+
+class _NewMotherOfferHelpScreenState extends State<NewMotherOfferHelpScreen> {
+  static const _options = [
+    _HelpOption(id: 'meals', label: 'Cook meals'),
+    _HelpOption(id: 'supplies', label: 'Provide baby supplies'),
+    _HelpOption(id: 'errands', label: 'Help with errands / pickup'),
+    _HelpOption(id: 'support', label: 'Share advice / emotional support'),
+  ];
+
+  final Set<String> _selected = {'meals'};
+  final _note = TextEditingController(
+    text: 'I can cook simple, healthy meals this week for a new mom nearby.',
+  );
+  bool _publishing = false;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _toggle(String id) {
+    setState(() {
+      if (_selected.contains(id)) {
+        if (_selected.length == 1) return;
+        _selected.remove(id);
+      } else {
+        _selected.add(id);
+      }
+    });
+  }
+
+  Future<void> _publish() async {
+    if (_publishing || _selected.isEmpty) return;
+    setState(() => _publishing = true);
+    try {
+      final labels = [
+        for (final option in _options)
+          if (_selected.contains(option.id)) option.label,
+      ];
+      await UserRepository.instance.createHelpOffer(
+        journeyId: widget.journeyId,
+        optionIds: _selected.toList(),
+        optionLabels: labels,
+        note: _note.text.trim(),
+        requestId: widget.requestId,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Your offer was published'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(UserRepository.instance.messageFor(e)),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _publishing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.softPink,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+              child: SizedBox(
+                height: 48,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    const Text(
+                      'Offer Help',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textDark,
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          size: 20,
+                          color: AppColors.textDark,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                children: [
+                  const Text(
+                    'How would you like to help?',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  for (final option in _options) ...[
+                    _HelpCheckRow(
+                      label: option.label,
+                      checked: _selected.contains(option.id),
+                      onTap: () => _toggle(option.id),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Add a note (optional)',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _note,
+                    maxLines: 4,
+                    minLines: 3,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: const Color(0xFFF3F3F5),
+                      contentPadding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(
+                          color: AppColors.magenta,
+                          width: 1.4,
+                        ),
+                      ),
+                    ),
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      height: 1.4,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                8,
+                20,
+                16 + MediaQuery.paddingOf(context).bottom,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                height: 54,
+                child: FilledButton(
+                  onPressed: _publishing ? null : _publish,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.magenta,
+                    foregroundColor: AppColors.white,
+                    disabledBackgroundColor:
+                        AppColors.magenta.withValues(alpha: 0.55),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                  ),
+                  child: _publishing
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: AppColors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Publish Offer',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HelpCheckRow extends StatelessWidget {
+  const _HelpCheckRow({
+    required this.label,
+    required this.checked,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool checked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Row(
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: checked ? AppColors.magenta : AppColors.white,
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(
+                color: checked ? AppColors.magenta : Colors.grey.shade400,
+                width: 1.6,
+              ),
+            ),
+            child: checked
+                ? const Icon(Icons.check_rounded, size: 18, color: Colors.white)
+                : null,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textDark,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

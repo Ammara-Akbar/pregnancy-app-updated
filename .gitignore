@@ -1,0 +1,21 @@
+﻿# Dependencies
+**/node_modules/
+pregnancy/node_modules/
+
+# Flutter / build
+**/build/
+**/.dart_tool/
+**/.flutter-plugins-dependencies
+**/.pub-cache/
+**/.pub/
+**/coverage/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Logs / temp
+*.log
+.git/objects/pack/tmp_pack_*
