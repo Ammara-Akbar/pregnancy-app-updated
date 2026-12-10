@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
+import 'local_support_models.dart';
 import 'new_mother_private_chat_screen.dart';
 import 'new_mother_support_completed_screen.dart';
 
@@ -20,18 +22,7 @@ class _RequestStep {
 
 /// New-mother only: track local offer support requests.
 class NewMotherSupportRequestsScreen extends StatefulWidget {
-  const NewMotherSupportRequestsScreen({
-    super.key,
-    this.title = 'New Mom Meal Support',
-    this.summary = 'Up to 3 days (Free)',
-    this.imageAsset = 'assets/images/nm_meal_lunch.png',
-    this.providerName = 'Happy Kitchen',
-  });
-
-  final String title;
-  final String summary;
-  final String imageAsset;
-  final String providerName;
+  const NewMotherSupportRequestsScreen({super.key});
 
   @override
   State<NewMotherSupportRequestsScreen> createState() =>
@@ -39,15 +30,59 @@ class NewMotherSupportRequestsScreen extends StatefulWidget {
 }
 
 class _NewMotherSupportRequestsScreenState
-    extends State<NewMotherSupportRequestsScreen> {
+    extends State<NewMotherSupportRequestsScreen> with WidgetsBindingObserver {
   int _tab = 0;
+  bool _loading = true;
+  List<NmSupportRequest> _requests = const [];
 
-  Future<void> _contact() async {
-    final name = widget.providerName;
+  List<NmSupportRequest> get _ongoing =>
+      _requests.where((item) => item.isOngoing).toList();
+
+  List<NmSupportRequest> get _past =>
+      _requests.where((item) => item.isPast).toList();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final rows = await UserRepository.instance.getMyLocalSupportRequests();
+      if (!mounted) return;
+      setState(() {
+        _requests = [for (final row in rows) NmSupportRequest.fromMap(row)];
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _contact(NmSupportRequest request) async {
+    final name = request.providerName;
     final initial = name.isEmpty ? 'H' : name[0].toUpperCase();
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => NewMotherPrivateChatScreen(
+          supportRequestId: request.id,
           peerName: name,
           peerInitial: initial,
         ),
@@ -55,14 +90,42 @@ class _NewMotherSupportRequestsScreenState
     );
   }
 
-  Future<void> _markReceived() async {
+  Future<void> _markReceived(NmSupportRequest request) async {
+    if (request.status != 'approved' && request.status != 'delivering') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You can mark this received after it is approved'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => NewMotherSupportCompletedScreen(
-          title: widget.title,
+          requestId: request.id,
+          title: request.title,
         ),
       ),
     );
+    if (!mounted) return;
+    await _load();
+  }
+
+  Future<void> _openFeedback(NmSupportRequest request) async {
+    if (request.status != 'completed') return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NewMotherSupportCompletedScreen(
+          requestId: request.id,
+          title: request.title,
+          initialRating: request.rating == 0 ? 5 : request.rating,
+          initialFeedback: request.feedback,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _load();
   }
 
   @override
@@ -108,7 +171,7 @@ class _NewMotherSupportRequestsScreenState
                 children: [
                   Expanded(
                     child: _SegmentChip(
-                      label: 'Ongoing (1)',
+                      label: 'Ongoing (${_ongoing.length})',
                       selected: _tab == 0,
                       onTap: () => setState(() => _tab = 0),
                     ),
@@ -116,7 +179,7 @@ class _NewMotherSupportRequestsScreenState
                   const SizedBox(width: 8),
                   Expanded(
                     child: _SegmentChip(
-                      label: 'Past',
+                      label: 'Past (${_past.length})',
                       selected: _tab == 1,
                       onTap: () => setState(() => _tab = 1),
                     ),
@@ -125,25 +188,50 @@ class _NewMotherSupportRequestsScreenState
               ),
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                children: [
-                  if (_tab == 0)
-                    _OngoingCard(
-                      title: widget.title,
-                      summary: widget.summary,
-                      imageAsset: widget.imageAsset,
-                      providerName: widget.providerName,
-                      onContact: _contact,
-                      onMarkReceived: _markReceived,
-                    )
-                  else
-                    _PastCard(
-                      title: widget.title,
-                      imageAsset: widget.imageAsset,
-                      onOpenFeedback: _markReceived,
-                    ),
-                ],
+              child: RefreshIndicator(
+                color: AppColors.magenta,
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  children: [
+                    if (_loading)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 36),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: AppColors.magenta,
+                          ),
+                        ),
+                      )
+                    else if (_tab == 0 && _ongoing.isEmpty)
+                      const _EmptyRequests(
+                        message:
+                            'No requests yet. Open an offer and tap Request This Support.',
+                      )
+                    else if (_tab == 1 && _past.isEmpty)
+                      const _EmptyRequests(
+                        message: 'Finished support will show up here.',
+                      )
+                    else if (_tab == 0)
+                      for (final request in _ongoing) ...[
+                        _OngoingCard(
+                          request: request,
+                          onContact: () => _contact(request),
+                          onMarkReceived: () => _markReceived(request),
+                        ),
+                        const SizedBox(height: 12),
+                      ]
+                    else
+                      for (final request in _past) ...[
+                        _PastCard(
+                          request: request,
+                          onOpenFeedback: () => _openFeedback(request),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -195,44 +283,82 @@ class _SegmentChip extends StatelessWidget {
   }
 }
 
+class _EmptyRequests extends StatelessWidget {
+  const _EmptyRequests({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 48, 12, 24),
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 14.5,
+          height: 1.4,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textMuted,
+        ),
+      ),
+    );
+  }
+}
+
 class _OngoingCard extends StatelessWidget {
   const _OngoingCard({
-    required this.title,
-    required this.summary,
-    required this.imageAsset,
-    required this.providerName,
+    required this.request,
     required this.onContact,
     required this.onMarkReceived,
   });
 
-  final String title;
-  final String summary;
-  final String imageAsset;
-  final String providerName;
+  final NmSupportRequest request;
   final VoidCallback onContact;
   final VoidCallback onMarkReceived;
 
   @override
   Widget build(BuildContext context) {
+    final approved = request.status == 'approved';
+    final delivering = request.status == 'delivering';
+    final moving = approved || delivering;
+    final submittedAt = formatSupportStamp(request.createdAtMs);
+    final needDay = formatSupportDay(request.needDateMs);
     final steps = [
-      const _RequestStep(
+      _RequestStep(
         label: 'Request submitted',
-        detail: '12 Feb, 10:20 AM',
+        detail: submittedAt,
         state: _StepState.done,
       ),
       _RequestStep(
-        label: 'Approved by $providerName',
-        detail: '12 Feb, 11:05 AM',
-        state: _StepState.done,
+        label: moving
+            ? 'Approved by ${request.providerName}'
+            : 'Waiting for ${request.providerName}',
+        detail: moving
+            ? 'The offer owner approved this'
+            : 'The person who posted this offer will confirm it',
+        state: moving ? _StepState.done : _StepState.current,
       ),
-      const _RequestStep(
+      _RequestStep(
         label: 'Being prepared',
-        detail: 'Delivery today (2:00 - 4:00 PM)',
-        state: _StepState.current,
+        detail:
+            'Needed $needDay · ${request.days} day${request.days == 1 ? '' : 's'}',
+        state: delivering
+            ? _StepState.done
+            : approved
+                ? _StepState.current
+                : _StepState.upcoming,
       ),
-      const _RequestStep(
+      _RequestStep(
+        label: 'On the way',
+        detail: delivering
+            ? '${request.providerName} is bringing this'
+            : 'After they start delivery',
+        state: delivering ? _StepState.current : _StepState.upcoming,
+      ),
+      _RequestStep(
         label: 'Completed',
-        detail: 'Mark as received',
+        detail: moving ? 'Tap when you have received it' : 'After it is approved',
         state: _StepState.upcoming,
       ),
     ];
@@ -260,7 +386,7 @@ class _OngoingCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Image.asset(
-                  imageAsset,
+                  request.imageAsset,
                   width: 52,
                   height: 52,
                   fit: BoxFit.cover,
@@ -281,7 +407,7 @@ class _OngoingCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
+                      request.title,
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -290,7 +416,7 @@ class _OngoingCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      summary,
+                      request.summary,
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
@@ -304,24 +430,30 @@ class _OngoingCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE8F8EF),
+                  color: moving ? const Color(0xFFE8F8EF) : AppColors.softPink,
                   borderRadius: BorderRadius.circular(99),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.check_circle_rounded,
+                      moving
+                          ? Icons.check_circle_rounded
+                          : Icons.schedule_rounded,
                       size: 14,
-                      color: Color(0xFF2F9E6B),
+                      color: moving
+                          ? const Color(0xFF2F9E6B)
+                          : AppColors.magenta,
                     ),
-                    SizedBox(width: 4),
+                    const SizedBox(width: 4),
                     Text(
-                      'Approved',
+                      request.statusLabel,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800,
-                        color: Color(0xFF2F9E6B),
+                        color: moving
+                            ? const Color(0xFF2F9E6B)
+                            : AppColors.magenta,
                       ),
                     ),
                   ],
@@ -334,8 +466,9 @@ class _OngoingCard extends StatelessWidget {
             _TimelineRow(
               step: steps[i],
               isLast: i == steps.length - 1,
-              onUpcomingTap:
-                  steps[i].state == _StepState.upcoming ? onMarkReceived : null,
+              onUpcomingTap: moving && steps[i].label == 'Completed'
+                  ? onMarkReceived
+                  : null,
             ),
           ],
           const SizedBox(height: 8),
@@ -366,13 +499,11 @@ class _OngoingCard extends StatelessWidget {
 
 class _PastCard extends StatelessWidget {
   const _PastCard({
-    required this.title,
-    required this.imageAsset,
+    required this.request,
     required this.onOpenFeedback,
   });
 
-  final String title;
-  final String imageAsset;
+  final NmSupportRequest request;
   final VoidCallback onOpenFeedback;
 
   @override
@@ -381,7 +512,7 @@ class _PastCard extends StatelessWidget {
       color: AppColors.white,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
-        onTap: onOpenFeedback,
+        onTap: request.status == 'completed' ? onOpenFeedback : null,
         borderRadius: BorderRadius.circular(18),
         child: Container(
           padding: const EdgeInsets.all(14),
@@ -394,7 +525,7 @@ class _PastCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Image.asset(
-                  imageAsset,
+                  request.imageAsset,
                   width: 48,
                   height: 48,
                   fit: BoxFit.cover,
@@ -411,16 +542,20 @@ class _PastCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
+                      request.title,
                       style: const TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textDark,
                       ),
                     ),
-                    const Text(
-                      'Completed · Leave feedback',
-                      style: TextStyle(
+                    Text(
+                      request.status == 'declined'
+                          ? 'Declined'
+                          : request.rating > 0
+                              ? 'Completed · ${request.rating}★'
+                              : 'Completed · Leave feedback',
+                      style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
                         color: AppColors.textMuted,

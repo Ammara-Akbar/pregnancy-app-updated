@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 
 /// New-mother only: rate completed local support.
 class NewMotherSupportCompletedScreen extends StatefulWidget {
   const NewMotherSupportCompletedScreen({
     super.key,
+    this.requestId = '',
     this.title = 'New Mom Meal Support',
+    this.initialRating = 5,
+    this.initialFeedback = '',
   });
 
+  final String requestId;
   final String title;
+  final int initialRating;
+  final String initialFeedback;
 
   @override
   State<NewMotherSupportCompletedScreen> createState() =>
@@ -18,11 +25,20 @@ class NewMotherSupportCompletedScreen extends StatefulWidget {
 
 class _NewMotherSupportCompletedScreenState
     extends State<NewMotherSupportCompletedScreen> {
-  int _rating = 5;
-  final _feedback = TextEditingController(
-    text: 'The meals were fresh and very helpful during my recovery. Thank you!',
-  );
+  late int _rating;
+  late final TextEditingController _feedback;
   bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _rating = widget.initialRating.clamp(1, 5);
+    _feedback = TextEditingController(
+      text: widget.initialFeedback.trim().isEmpty
+          ? ''
+          : widget.initialFeedback,
+    );
+  }
 
   @override
   void dispose() {
@@ -32,18 +48,34 @@ class _NewMotherSupportCompletedScreenState
 
   Future<void> _submit() async {
     if (_submitting) return;
+    if (widget.requestId.isEmpty) {
+      Navigator.of(context).maybePop();
+      return;
+    }
     setState(() => _submitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted) return;
-    setState(() => _submitting = false);
-    final messenger = ScaffoldMessenger.of(context);
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Thanks for your feedback'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    try {
+      await UserRepository.instance.completeLocalSupportRequest(
+        requestId: widget.requestId,
+        rating: _rating,
+        feedback: _feedback.text,
+      );
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Thanks — this support is marked as received'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -132,6 +164,11 @@ class _NewMotherSupportCompletedScreenState
                     maxLines: 4,
                     minLines: 3,
                     decoration: InputDecoration(
+                      hintText: 'What helped? A short note is enough.',
+                      hintStyle: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontWeight: FontWeight.w500,
+                      ),
                       filled: true,
                       fillColor: const Color(0xFFF8F4F7),
                       contentPadding: const EdgeInsets.all(14),

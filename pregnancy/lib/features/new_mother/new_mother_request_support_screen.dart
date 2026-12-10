@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import 'new_mother_support_requests_screen.dart';
 
@@ -8,16 +9,26 @@ import 'new_mother_support_requests_screen.dart';
 class NewMotherRequestSupportScreen extends StatefulWidget {
   const NewMotherRequestSupportScreen({
     super.key,
+    this.offerId = '',
     this.title = 'New Mom Meal Support',
-    this.summary = 'Up to 3 days (Free)',
+    this.summary = 'Up to 3 days',
     this.imageAsset = 'assets/images/nm_meal_lunch.png',
     this.providerName = 'Happy Kitchen',
+    this.partnerId = '',
+    this.catalog = true,
+    this.categories = const [],
+    this.deliveryLabel = 'Within 5 km',
   });
 
+  final String offerId;
   final String title;
   final String summary;
   final String imageAsset;
   final String providerName;
+  final String partnerId;
+  final bool catalog;
+  final List<String> categories;
+  final String deliveryLabel;
 
   @override
   State<NewMotherRequestSupportScreen> createState() =>
@@ -29,12 +40,17 @@ class _NewMotherRequestSupportScreenState
   static const _maxChars = 200;
   static const _dayOptions = [1, 2, 3, 5, 7];
 
-  DateTime? _needDate;
+  late DateTime _needDate;
   int _days = 3;
-  final _note = TextEditingController(
-    text: 'I recently delivered and need meal support for a few days.',
-  );
+  final _note = TextEditingController();
   bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _needDate = DateTime(now.year, now.month, now.day + 1);
+  }
 
   @override
   void dispose() {
@@ -44,7 +60,6 @@ class _NewMotherRequestSupportScreenState
 
   String get _dateLabel {
     final d = _needDate;
-    if (d == null) return 'Select date';
     const months = [
       'Jan',
       'Feb',
@@ -66,7 +81,7 @@ class _NewMotherRequestSupportScreenState
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _needDate ?? DateTime(now.year, now.month, now.day + 1),
+      initialDate: _needDate,
       firstDate: DateTime(now.year, now.month, now.day),
       lastDate: DateTime(now.year + 1),
       helpText: 'When do you need it?',
@@ -142,29 +157,44 @@ class _NewMotherRequestSupportScreenState
 
   Future<void> _submit() async {
     if (_submitting) return;
-    if (_needDate == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a date'),
-          behavior: SnackBarBehavior.floating,
+    setState(() => _submitting = true);
+    try {
+      await UserRepository.instance.createLocalSupportRequest(
+        offerId: widget.offerId,
+        title: widget.title,
+        summary: '$_days day${_days == 1 ? '' : 's'} · ${widget.summary}',
+        imageAsset: widget.imageAsset,
+        providerName: widget.providerName,
+        partnerId: widget.partnerId,
+        catalog: widget.catalog,
+        categories: widget.categories,
+        deliveryLabel: widget.deliveryLabel,
+        needDate: _needDate,
+        days: _days,
+        note: _note.text,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => const NewMotherSupportRequestsScreen(),
         ),
       );
-      return;
+    } catch (e) {
+      if (!mounted) return;
+      final message = UserRepository.instance.messageFor(e);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+      if (message.contains('already have an open request')) {
+        await Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => const NewMotherSupportRequestsScreen(),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
-    setState(() => _submitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted) return;
-    setState(() => _submitting = false);
-    await Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => NewMotherSupportRequestsScreen(
-          title: widget.title,
-          summary: widget.summary,
-          imageAsset: widget.imageAsset,
-          providerName: widget.providerName,
-        ),
-      ),
-    );
   }
 
   @override
@@ -229,7 +259,6 @@ class _NewMotherRequestSupportScreenState
                     icon: Icons.calendar_today_outlined,
                     label: 'When do you need it?',
                     value: _dateLabel,
-                    muted: _needDate == null,
                     onTap: _pickDate,
                   ),
                   const SizedBox(height: 10),
@@ -259,6 +288,14 @@ class _NewMotherRequestSupportScreenState
                       LengthLimitingTextInputFormatter(_maxChars),
                     ],
                     decoration: InputDecoration(
+                      hintText:
+                          'Optional. Example: I just delivered and need meals for a few days.',
+                      hintStyle: const TextStyle(
+                        fontSize: 14,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textMuted,
+                      ),
                       counterText: '$count/$_maxChars',
                       counterStyle: const TextStyle(
                         fontSize: 12,
@@ -457,14 +494,12 @@ class _SelectField extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onTap,
-    this.muted = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
   final VoidCallback onTap;
-  final bool muted;
 
   @override
   Widget build(BuildContext context) {
@@ -499,12 +534,10 @@ class _SelectField extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       value,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,
-                        color: muted
-                            ? AppColors.textMuted
-                            : AppColors.textDark,
+                        color: AppColors.textDark,
                       ),
                     ),
                   ],

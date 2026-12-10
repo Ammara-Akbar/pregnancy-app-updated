@@ -1,20 +1,53 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 
 /// New-mother side: partner impact / stats.
-class NewMotherPartnerImpactScreen extends StatelessWidget {
+class NewMotherPartnerImpactScreen extends StatefulWidget {
   const NewMotherPartnerImpactScreen({super.key});
 
-  static const _stats = [
-    ('Total Mothers Supported', '24'),
-    ('Meals Provided', '72'),
-    ('Baby Essential Kits', '18'),
-    ('Active Offers', '5'),
-  ];
+  @override
+  State<NewMotherPartnerImpactScreen> createState() =>
+      _NewMotherPartnerImpactScreenState();
+}
+
+class _NewMotherPartnerImpactScreenState
+    extends State<NewMotherPartnerImpactScreen> {
+  Map<String, int> _impact = const {
+    'mothers': 0,
+    'meals': 0,
+    'kits': 0,
+    'offers': 0,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final impact = await UserRepository.instance.getPartnerLocalImpact();
+      if (!mounted) return;
+      setState(() => _impact = impact);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final stats = [
+      ('Total Mothers Supported', '${_impact['mothers'] ?? 0}'),
+      ('Meals Provided', '${_impact['meals'] ?? 0}'),
+      ('Baby Essential Kits', '${_impact['kits'] ?? 0}'),
+      ('Active Offers', '${_impact['offers'] ?? 0}'),
+    ];
     return Scaffold(
       backgroundColor: AppColors.white,
       body: SafeArea(
@@ -56,7 +89,7 @@ class NewMotherPartnerImpactScreen extends StatelessWidget {
                 children: [
                   const _ImpactHero(),
                   const SizedBox(height: 24),
-                  for (final s in _stats) ...[
+                  for (final s in stats) ...[
                     Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       padding: const EdgeInsets.symmetric(

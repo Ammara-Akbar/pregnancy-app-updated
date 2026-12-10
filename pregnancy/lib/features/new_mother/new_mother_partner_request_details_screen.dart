@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import 'new_mother_private_chat_screen.dart';
 
@@ -7,6 +8,8 @@ import 'new_mother_private_chat_screen.dart';
 class NewMotherPartnerRequestDetailsScreen extends StatelessWidget {
   const NewMotherPartnerRequestDetailsScreen({
     super.key,
+    this.requestId = '',
+    this.status = 'submitted',
     this.name = 'Ammara S.',
     this.supportLabel = 'New Mom Meal Support (3 days)',
     this.note =
@@ -17,6 +20,8 @@ class NewMotherPartnerRequestDetailsScreen extends StatelessWidget {
     this.avatarAsset = 'assets/images/bride_community_avatar1.png',
   });
 
+  final String requestId;
+  final String status;
   final String name;
   final String supportLabel;
   final String note;
@@ -25,30 +30,49 @@ class NewMotherPartnerRequestDetailsScreen extends StatelessWidget {
   final Color avatarColor;
   final String avatarAsset;
 
-  Future<void> _approve(BuildContext context) async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Approved request from $name'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-    Navigator.of(context).maybePop();
+  Future<void> _setStatus(BuildContext context, String status) async {
+    if (requestId.isEmpty) return;
+    try {
+      await UserRepository.instance.updateLocalSupportStatus(
+        requestId: requestId,
+        status: status,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_statusMessage(status)),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
   }
 
-  Future<void> _decline(BuildContext context) async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Declined request from $name'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-    Navigator.of(context).maybePop();
+  String _statusMessage(String next) {
+    switch (next) {
+      case 'approved':
+        return 'Approved. She will see Preparing on My Requests.';
+      case 'declined':
+        return 'Declined. She will see this on My Requests.';
+      case 'delivering':
+        return 'Marked on the way. She will see this on My Requests.';
+      case 'completed':
+        return 'Marked delivered. She will see this on My Requests.';
+      default:
+        return 'Status updated.';
+    }
   }
 
   Future<void> _message(BuildContext context) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => NewMotherPrivateChatScreen(
+          supportRequestId: requestId,
           peerName: name,
           peerInitial: initial,
           peerAvatarColor: avatarColor,
@@ -213,72 +237,117 @@ class NewMotherPartnerRequestDetailsScreen extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: FilledButton.icon(
-                      onPressed: () => _approve(context),
-                      icon: const Icon(Icons.check_rounded),
-                      label: const Text(
-                        'Approve Request',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF2F9E6B),
-                        foregroundColor: AppColors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
+                  if (status == 'submitted')
+                    _StatusButton(
+                      label: 'Approve Request',
+                      icon: Icons.check_rounded,
+                      filled: true,
+                      color: const Color(0xFF2F9E6B),
+                      onPressed: () => _setStatus(context, 'approved'),
                     ),
-                  ),
+                  if (status == 'approved')
+                    _StatusButton(
+                      label: 'Mark on the way',
+                      icon: Icons.delivery_dining_rounded,
+                      filled: true,
+                      color: AppColors.magenta,
+                      onPressed: () => _setStatus(context, 'delivering'),
+                    ),
+                  if (status == 'delivering')
+                    _StatusButton(
+                      label: 'Mark delivered',
+                      icon: Icons.inventory_2_rounded,
+                      filled: true,
+                      color: const Color(0xFF2F9E6B),
+                      onPressed: () => _setStatus(context, 'completed'),
+                    ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _message(context),
-                      icon: const Icon(Icons.chat_bubble_outline_rounded),
-                      label: const Text(
-                        'Message Mother',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.magenta,
-                        side: const BorderSide(color: AppColors.magenta),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                  _StatusButton(
+                    label: 'Message Mother',
+                    icon: Icons.chat_bubble_outline_rounded,
+                    filled: false,
+                    color: AppColors.magenta,
+                    onPressed: () => _message(context),
+                  ),
+                  if (status == 'submitted') ...[
+                    const SizedBox(height: 10),
+                    _StatusButton(
+                      label: 'Decline Request',
+                      icon: Icons.block_rounded,
+                      filled: false,
+                      color: AppColors.magenta,
+                      onPressed: () => _setStatus(context, 'declined'),
+                    ),
+                  ] else
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(
+                        status == 'approved'
+                            ? 'She sees Preparing on My Requests. Mark it on the way when you leave.'
+                            : status == 'delivering'
+                                ? 'She sees On the way. Mark delivered when she has it.'
+                                : status == 'completed'
+                                    ? 'This support is delivered.'
+                                    : 'This request was declined.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textMuted,
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _decline(context),
-                      icon: const Icon(Icons.block_rounded),
-                      label: const Text(
-                        'Decline Request',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.magenta,
-                        side: const BorderSide(color: AppColors.magenta),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _StatusButton extends StatelessWidget {
+  const _StatusButton({
+    required this.label,
+    required this.icon,
+    required this.filled,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool filled;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = FilledButton.styleFrom(
+      backgroundColor: color,
+      foregroundColor: AppColors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    );
+    final outlined = OutlinedButton.styleFrom(
+      foregroundColor: color,
+      side: BorderSide(color: color),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    );
+    final child = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: 8),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+      ],
+    );
+    return SizedBox(
+      width: double.infinity,
+      height: 50,
+      child: filled
+          ? FilledButton(onPressed: onPressed, style: style, child: child)
+          : OutlinedButton(onPressed: onPressed, style: outlined, child: child),
     );
   }
 }

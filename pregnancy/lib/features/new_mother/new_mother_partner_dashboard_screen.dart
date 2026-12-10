@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
+import 'local_support_models.dart';
 import 'new_mother_create_partner_offer_screen.dart';
+import 'new_mother_my_offers_screen.dart';
 import 'new_mother_partner_impact_screen.dart';
 import 'new_mother_partner_request_details_screen.dart';
 
 class _PartnerRequest {
   const _PartnerRequest({
+    required this.id,
     required this.name,
     required this.support,
     required this.requested,
@@ -14,8 +18,11 @@ class _PartnerRequest {
     required this.avatarColor,
     required this.avatarAsset,
     required this.note,
+    required this.status,
+    required this.deliveryLabel,
   });
 
+  final String id;
   final String name;
   final String support;
   final String requested;
@@ -23,6 +30,39 @@ class _PartnerRequest {
   final Color avatarColor;
   final String avatarAsset;
   final String note;
+  final String status;
+  final String deliveryLabel;
+
+  factory _PartnerRequest.fromSupport(NmSupportRequest request, int index) {
+    const colors = [
+      Color(0xFFE8A0B8),
+      Color(0xFFB8A0D8),
+      Color(0xFFA0C8C0),
+      Color(0xFFD0B090),
+    ];
+    const assets = [
+      'assets/images/bride_community_avatar1.png',
+      'assets/images/bride_community_avatar2.png',
+      'assets/images/bride_community_avatar3.png',
+    ];
+    final name = request.authorName.trim().isEmpty
+        ? 'Mother'
+        : request.authorName.trim();
+    return _PartnerRequest(
+      id: request.id,
+      name: name,
+      support: '${request.title} (${request.days} day${request.days == 1 ? '' : 's'})',
+      requested: formatSupportDay(request.createdAtMs),
+      initial: name.isEmpty ? 'M' : name[0].toUpperCase(),
+      avatarColor: colors[index % colors.length],
+      avatarAsset: assets[index % assets.length],
+      note: request.note.trim().isEmpty
+          ? 'No extra note was added.'
+          : request.note.trim(),
+      status: request.status,
+      deliveryLabel: request.deliveryLabel,
+    );
+  }
 }
 
 /// New-mother side: partner dashboard for offers & requests.
@@ -37,69 +77,20 @@ class NewMotherPartnerDashboardScreen extends StatefulWidget {
 class _NewMotherPartnerDashboardScreenState
     extends State<NewMotherPartnerDashboardScreen> {
   int _tab = 0;
+  bool _loading = true;
+  int _offerCount = 0;
+  List<_PartnerRequest> _all = const [];
 
-  static const _newRequests = [
-    _PartnerRequest(
-      name: 'Ammara S.',
-      support: 'Meal Support (3 days)',
-      requested: '12 Feb',
-      initial: 'A',
-      avatarColor: Color(0xFFE8A0B8),
-      avatarAsset: 'assets/images/bride_community_avatar1.png',
-      note: 'I recently delivered and need meal support for a few days.',
-    ),
-    _PartnerRequest(
-      name: 'Sara K.',
-      support: 'Meal Support (2 days)',
-      requested: '12 Feb',
-      initial: 'S',
-      avatarColor: Color(0xFFB8A0D8),
-      avatarAsset: 'assets/images/bride_community_avatar2.png',
-      note: 'Twins at home — would love dinner help this week.',
-    ),
-    _PartnerRequest(
-      name: 'Zainab R.',
-      support: 'Meal Support (3 days)',
-      requested: '11 Feb',
-      initial: 'Z',
-      avatarColor: Color(0xFFA0C8C0),
-      avatarAsset: 'assets/images/bride_community_avatar3.png',
-      note: 'Recovering after C-section; soft meals would help a lot.',
-    ),
-  ];
+  List<_PartnerRequest> get _newRequests =>
+      _all.where((item) => item.status == 'submitted').toList();
 
-  static const _ongoingRequests = [
-    _PartnerRequest(
-      name: 'Hira M.',
-      support: 'Meal Support (3 days)',
-      requested: '10 Feb',
-      initial: 'H',
-      avatarColor: Color(0xFFD0B090),
-      avatarAsset: 'assets/images/bride_community_avatar1.png',
-      note: 'Delivery confirmed for today afternoon.',
-    ),
-    _PartnerRequest(
-      name: 'Noor F.',
-      support: 'Baby Essentials Kit',
-      requested: '9 Feb',
-      initial: 'N',
-      avatarColor: Color(0xFFE8A0B8),
-      avatarAsset: 'assets/images/bride_community_avatar2.png',
-      note: 'Kit is packed and ready for drop-off.',
-    ),
-  ];
+  List<_PartnerRequest> get _ongoingRequests => _all
+      .where((item) => item.status == 'approved' || item.status == 'delivering')
+      .toList();
 
-  static const _completedRequests = [
-    _PartnerRequest(
-      name: 'Ayesha B.',
-      support: 'Meal Support (3 days)',
-      requested: '5 Feb',
-      initial: 'A',
-      avatarColor: Color(0xFFB8A0D8),
-      avatarAsset: 'assets/images/bride_community_avatar3.png',
-      note: 'Support completed successfully.',
-    ),
-  ];
+  List<_PartnerRequest> get _completedRequests => _all
+      .where((item) => item.status == 'completed' || item.status == 'declined')
+      .toList();
 
   List<_PartnerRequest> get _requests {
     switch (_tab) {
@@ -112,12 +103,54 @@ class _NewMotherPartnerDashboardScreenState
     }
   }
 
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final results = await Future.wait([
+        UserRepository.instance.getPartnerLocalSupportRequests(),
+        UserRepository.instance.getPartnerLocalImpact(),
+      ]);
+      if (!mounted) return;
+      final rows = results[0] as List<Map<String, dynamic>>;
+      final impact = results[1] as Map<String, int>;
+      setState(() {
+        _all = [
+          for (var i = 0; i < rows.length; i++)
+            _PartnerRequest.fromSupport(NmSupportRequest.fromMap(rows[i]), i),
+        ];
+        _offerCount = impact['offers'] ?? 0;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
   Future<void> _openCreateOffer() async {
-    await Navigator.of(context).push(
+    final published = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => const NewMotherCreatePartnerOfferScreen(),
       ),
     );
+    if (published == true) await _load();
+  }
+
+  Future<void> _openMyOffers() async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => const NewMotherMyOffersScreen(),
+      ),
+    );
+    if (changed == true) await _load();
   }
 
   Future<void> _openImpact() async {
@@ -129,18 +162,22 @@ class _NewMotherPartnerDashboardScreenState
   }
 
   Future<void> _openReview(_PartnerRequest request) async {
-    await Navigator.of(context).push(
+    final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => NewMotherPartnerRequestDetailsScreen(
+          requestId: request.id,
+          status: request.status,
           name: request.name,
-          supportLabel: 'New Mom ${request.support}',
+          supportLabel: request.support,
           note: request.note,
+          deliveryArea: request.deliveryLabel,
           initial: request.initial,
           avatarColor: request.avatarColor,
           avatarAsset: request.avatarAsset,
         ),
       ),
     );
+    if (changed == true) await _load();
   }
 
   @override
@@ -199,22 +236,38 @@ class _NewMotherPartnerDashboardScreenState
                 ),
                 child: Row(
                   children: [
-                    const Expanded(
-                      child: _StatCell(value: '12', label: 'Offers'),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: _openMyOffers,
+                        child: _StatCell(value: '$_offerCount', label: 'Offers'),
+                      ),
                     ),
                     Container(width: 1, height: 34, color: AppColors.ringPink),
-                    const Expanded(
+                    Expanded(
                       child: _StatCell(
-                        value: '8',
+                        value: '${_all.length}',
                         label: 'Requests',
                         valueColor: AppColors.magentaBright,
                       ),
                     ),
                     Container(width: 1, height: 34, color: AppColors.ringPink),
-                    const Expanded(
-                      child: _StatCell(value: '5', label: 'Completed'),
+                    Expanded(
+                      child: _StatCell(
+                        value: '${_completedRequests.where((r) => r.status == 'completed').length}',
+                        label: 'Completed',
+                      ),
                     ),
                   ],
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _openMyOffers,
+              child: const Text(
+                'View and edit your offers',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.magenta,
                 ),
               ),
             ),
@@ -249,17 +302,53 @@ class _NewMotherPartnerDashboardScreenState
               ),
             ),
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-                itemCount: requests.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (context, i) {
-                  final r = requests[i];
-                  return _RequestRow(
-                    request: r,
-                    onReview: () => _openReview(r),
-                  );
-                },
+              child: RefreshIndicator(
+                color: AppColors.magenta,
+                onRefresh: _load,
+                child: _loading
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: const [
+                          Padding(
+                            padding: EdgeInsets.only(top: 48),
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                color: AppColors.magenta,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : requests.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(24, 48, 24, 100),
+                            children: const [
+                              Text(
+                                'No requests in this tab yet. Publish an offer and mothers can ask you for it.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.4,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                            itemCount: requests.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, i) {
+                              final r = requests[i];
+                              return _RequestRow(
+                                request: r,
+                                onReview: () => _openReview(r),
+                              );
+                            },
+                          ),
               ),
             ),
           ],
@@ -448,9 +537,9 @@ class _RequestRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            child: const Text(
-              'Review',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+            child: Text(
+              request.status == 'submitted' ? 'Review' : 'Update',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
             ),
           ),
         ],

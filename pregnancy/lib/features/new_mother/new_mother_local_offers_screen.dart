@@ -1,43 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/device_location.dart';
+import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
+import 'local_support_models.dart';
 import 'new_mother_become_partner_screen.dart';
 import 'new_mother_local_offer_details_screen.dart';
+import 'new_mother_my_offers_screen.dart';
 import 'new_mother_support_requests_screen.dart';
 
 enum _OfferCategory { forMe, forBaby, meals, all }
-
-class _LocalOffer {
-  const _LocalOffer({
-    required this.title,
-    required this.subtitle,
-    required this.detailSubtitle,
-    required this.by,
-    required this.providerLabel,
-    required this.imageAsset,
-    required this.categories,
-    this.durationLabel = 'Up to 3 days',
-    this.deliveryLabel = 'Within 5 km',
-    this.included = const [
-      'Fresh, home-cooked meals',
-      'Nutritious & recovery friendly',
-      'Contactless delivery',
-    ],
-    this.sponsored = true,
-  });
-
-  final String title;
-  final String subtitle;
-  final String detailSubtitle;
-  final String by;
-  final String providerLabel;
-  final String imageAsset;
-  final Set<_OfferCategory> categories;
-  final String durationLabel;
-  final String deliveryLabel;
-  final List<String> included;
-  final bool sponsored;
-}
 
 /// New-mother only: nearby store & community offers.
 class NewMotherLocalOffersScreen extends StatefulWidget {
@@ -49,106 +21,149 @@ class NewMotherLocalOffersScreen extends StatefulWidget {
 }
 
 class _NewMotherLocalOffersScreenState
-    extends State<NewMotherLocalOffersScreen> {
-  static const _offers = [
-    _LocalOffer(
-      title: 'New Mom Meal Support',
-      subtitle: 'Free home-cooked meals (3 days)',
-      detailSubtitle:
-          'Free home-cooked meals for new mothers (up to 3 days)',
-      by: 'Happy Kitchen',
-      providerLabel: 'Happy Kitchen (Local Partner)',
-      imageAsset: 'assets/images/nm_meal_lunch.png',
-      categories: {
-        _OfferCategory.forMe,
-        _OfferCategory.meals,
-        _OfferCategory.all,
-      },
-    ),
-    _LocalOffer(
-      title: 'Baby Essentials Kit',
-      subtitle: 'Diapers, wipes & baby care set',
-      detailSubtitle: 'Diapers, wipes & baby care essentials for newborns',
-      by: 'Little Ones Store',
-      providerLabel: 'Little Ones Store (Local Partner)',
-      imageAsset: 'assets/images/new_mother_tool_diaper.png',
-      durationLabel: 'One-time kit',
-      deliveryLabel: 'Within 5 km',
-      included: const [
-        'Diapers & wipes',
-        'Gentle baby care basics',
-        'Contactless delivery',
-      ],
-      categories: {_OfferCategory.forBaby, _OfferCategory.all},
-    ),
-    _LocalOffer(
-      title: '20% off on Baby Products',
-      subtitle: 'Diapers, formula, clothes & more',
-      detailSubtitle: 'Save 20% on diapers, formula, clothes & more',
-      by: 'Baby Mart',
-      providerLabel: 'Baby Mart (Local Partner)',
-      imageAsset: 'assets/images/hospital_bag_hero.png',
-      durationLabel: 'This week only',
-      deliveryLabel: 'In-store & delivery',
-      included: const [
-        'Diapers & formula',
-        'Clothes & accessories',
-        'Valid with local ID',
-      ],
-      categories: {_OfferCategory.forBaby, _OfferCategory.all},
-    ),
-    _LocalOffer(
-      title: 'Postpartum Recovery Pack',
-      subtitle: 'Pads, cooling packs & comfort items',
-      detailSubtitle: 'Comfort kit to support early postpartum recovery',
-      by: 'Care Corner',
-      providerLabel: 'Care Corner (Local Partner)',
-      imageAsset: 'assets/images/new_mother_recovery_physical.png',
-      durationLabel: 'One-time pack',
-      included: const [
-        'Pads & cooling packs',
-        'Comfort essentials',
-        'Contactless delivery',
-      ],
-      categories: {_OfferCategory.forMe, _OfferCategory.all},
-    ),
-    _LocalOffer(
-      title: 'Community Dinner Drop',
-      subtitle: 'Warm dinner for you & baby tonight',
-      detailSubtitle: 'A warm dinner drop for you and baby tonight',
-      by: 'Neighborhood Moms',
-      providerLabel: 'Neighborhood Moms (Community)',
-      imageAsset: 'assets/images/nm_meal_dinner.png',
-      durationLabel: 'Tonight',
-      included: const [
-        'Fresh, home-cooked dinner',
-        'Nutritious & recovery friendly',
-        'Contactless delivery',
-      ],
-      categories: {
-        _OfferCategory.forMe,
-        _OfferCategory.meals,
-        _OfferCategory.all,
-      },
-    ),
-  ];
-
+    extends State<NewMotherLocalOffersScreen> with WidgetsBindingObserver {
   _OfferCategory _category = _OfferCategory.forMe;
-  final Set<int> _favorites = {};
   String _radiusLabel = '5 km';
+  List<NmLocalOffer> _offers = const [];
+  Set<String> _favorites = {};
+  bool _loading = true;
+  DevicePlace? _here;
+  DeviceLocationAccess _access = DeviceLocationAccess.unknown;
 
-  List<_LocalOffer> get _filtered {
-    if (_category == _OfferCategory.all) return _offers;
-    return [
-      for (final o in _offers)
-        if (o.categories.contains(_category)) o,
-    ];
+  int get _radiusKm => int.tryParse(_radiusLabel.split(' ').first) ?? 5;
+
+  String get _categoryId {
+    switch (_category) {
+      case _OfferCategory.forBaby:
+        return 'forBaby';
+      case _OfferCategory.meals:
+        return 'meals';
+      case _OfferCategory.all:
+        return 'all';
+      case _OfferCategory.forMe:
+        return 'forMe';
+    }
   }
 
-  Future<void> _openDetails(_LocalOffer offer) async {
+  List<({NmLocalOffer offer, double km})> get _nearby {
+    final here = _here;
+    if (here == null) return const [];
+    final ranked = <({NmLocalOffer offer, double km})>[];
+    for (final offer in _offers) {
+      if (!offer.hasPlace()) continue;
+      final km = DeviceLocation.kilometers(
+        fromLat: here.latitude,
+        fromLng: here.longitude,
+        toLat: offer.latitude!,
+        toLng: offer.longitude!,
+      );
+      if (!offer.isNear(
+        category: _categoryId,
+        selectedRadiusKm: _radiusKm,
+        distanceKm: km,
+      )) {
+        continue;
+      }
+      ranked.add((offer: offer, km: km));
+    }
+    ranked.sort((a, b) => a.km.compareTo(b.km));
+    return ranked;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final access = await DeviceLocation.instance.refreshAccess();
+      if (!mounted) return;
+      setState(() => _access = access);
+
+      final results = await Future.wait([
+        UserRepository.instance.listLocalOffers(),
+        UserRepository.instance.getLocalOfferFavorites(),
+        DeviceLocation.instance.current(request: false),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _offers = [
+          for (final item in results[0] as List<Map<String, dynamic>>)
+            NmLocalOffer.fromMap(item),
+        ];
+        _favorites = results[1] as Set<String>;
+        _here = results[2] as DevicePlace? ?? DeviceLocation.instance.cached;
+        _access = DeviceLocation.instance.access;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _toggleLike(NmLocalOffer offer) async {
+    final liked = _favorites.contains(offer.id);
+    setState(() {
+      _favorites = {..._favorites};
+      if (liked) {
+        _favorites.remove(offer.id);
+      } else {
+        _favorites.add(offer.id);
+      }
+    });
+    try {
+      final nowLiked = await UserRepository.instance.toggleLocalOfferFavorite(
+        offerId: offer.id,
+        currentlyLiked: liked,
+      );
+      if (!mounted) return;
+      setState(() {
+        _favorites = {..._favorites};
+        if (nowLiked) {
+          _favorites.add(offer.id);
+        } else {
+          _favorites.remove(offer.id);
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _favorites = {..._favorites};
+        if (liked) {
+          _favorites.add(offer.id);
+        } else {
+          _favorites.remove(offer.id);
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _openDetails(NmLocalOffer offer) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => NewMotherLocalOfferDetailsScreen(
+          offerId: offer.id,
           title: offer.title,
           subtitle: offer.detailSubtitle,
           imageAsset: offer.imageAsset,
@@ -157,9 +172,17 @@ class _NewMotherLocalOffersScreenState
           providerLabel: offer.providerLabel,
           included: offer.included,
           sponsored: offer.sponsored,
+          favoriteCount: offer.favoriteCount,
+          initiallyLiked: _favorites.contains(offer.id),
+          partnerId: offer.partnerId,
+          catalog: offer.catalog,
+          categories: offer.categories,
+          providerName: offer.by,
         ),
       ),
     );
+    if (!mounted) return;
+    await _load();
   }
 
   Future<void> _openMyRequests() async {
@@ -168,6 +191,16 @@ class _NewMotherLocalOffersScreenState
         builder: (_) => const NewMotherSupportRequestsScreen(),
       ),
     );
+  }
+
+  Future<void> _openMyOffers() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const NewMotherMyOffersScreen(),
+      ),
+    );
+    if (!mounted) return;
+    await _load();
   }
 
   Future<void> _openBecomePartner() async {
@@ -230,9 +263,20 @@ class _NewMotherLocalOffersScreenState
     setState(() => _radiusLabel = picked);
   }
 
+  Future<void> _enableLocation() async {
+    await DeviceLocation.instance.openSettings();
+  }
+
+  String _distanceLabel(double km) {
+    if (km < 1) return '${(km * 1000).round()} m away';
+    final digits = km < 10 ? 1 : 0;
+    return '${km.toStringAsFixed(digits)} km away';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final filtered = _filtered;
+    final nearby = _nearby;
+    final locationAllowed = _access == DeviceLocationAccess.granted;
 
     return Scaffold(
       backgroundColor: const Color(0xFFFFF8FB),
@@ -264,27 +308,31 @@ class _NewMotherLocalOffersScreenState
                         ),
                       ),
                     ),
-                    TextButton(
-                      onPressed: _openMyRequests,
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.magenta,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: const Text(
-                        'My Requests',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
+                    const SizedBox(width: 48),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _HeaderAction(
+                      label: 'My Offers',
+                      onTap: _openMyOffers,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _HeaderAction(
+                      label: 'My Requests',
+                      onTap: _openMyRequests,
+                    ),
+                  ),
+                ],
+              ),
+            ),
             SizedBox(
               height: 40,
               child: ListView(
@@ -333,7 +381,9 @@ class _NewMotherLocalOffersScreenState
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      'Near You • $_radiusLabel',
+                      locationAllowed
+                          ? 'Nearest offers • $_radiusLabel'
+                          : 'Location needed for nearby offers',
                       style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
@@ -341,55 +391,101 @@ class _NewMotherLocalOffersScreenState
                       ),
                     ),
                   ),
-                  GestureDetector(
-                    onTap: _changeRadius,
-                    child: const Text(
-                      'Change',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.magenta,
-                        decoration: TextDecoration.underline,
-                        decorationColor: AppColors.magenta,
+                  if (locationAllowed)
+                    GestureDetector(
+                      onTap: _changeRadius,
+                      child: const Text(
+                        'Change',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.magenta,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppColors.magenta,
+                        ),
+                      ),
+                    )
+                  else if (!_loading)
+                    GestureDetector(
+                      onTap: _enableLocation,
+                      child: const Text(
+                        'Allow',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.magenta,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppColors.magenta,
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
             Expanded(
-              child: ListView(
+              child: RefreshIndicator(
+                color: AppColors.magenta,
+                onRefresh: _load,
+                child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                 children: [
-                  if (filtered.isEmpty)
+                  if (_loading)
                     const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 28),
+                      padding: EdgeInsets.symmetric(vertical: 36),
                       child: Center(
-                        child: Text(
-                          'No offers in this category yet',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textMuted,
-                          ),
+                        child: CircularProgressIndicator(
+                          color: AppColors.magenta,
+                        ),
+                      ),
+                    )
+                  else if (!locationAllowed)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28, horizontal: 12),
+                      child: Text(
+                        'Allow location to see public offers nearest to you. You can still change the distance after that.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    )
+                  else if (_here == null)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28, horizontal: 12),
+                      child: Text(
+                        'Location is allowed. Change sets how far to look once your position is ready.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    )
+                  else if (nearby.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
+                      child: Text(
+                        'No public offers within $_radiusLabel. Try a wider distance, or publish one from where you are.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
+                          color: AppColors.textMuted,
                         ),
                       ),
                     )
                   else
-                    for (final offer in filtered) ...[
+                    for (final item in nearby) ...[
                       _OfferCard(
-                        offer: offer,
-                        liked: _favorites.contains(_offers.indexOf(offer)),
-                        onTap: () => _openDetails(offer),
-                        onToggleLike: () {
-                          final globalIndex = _offers.indexOf(offer);
-                          setState(() {
-                            if (_favorites.contains(globalIndex)) {
-                              _favorites.remove(globalIndex);
-                            } else {
-                              _favorites.add(globalIndex);
-                            }
-                          });
-                        },
+                        offer: item.offer,
+                        distanceLabel: _distanceLabel(item.km),
+                        liked: _favorites.contains(item.offer.id),
+                        onTap: () => _openDetails(item.offer),
+                        onToggleLike: () => _toggleLike(item.offer),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -397,8 +493,44 @@ class _NewMotherLocalOffersScreenState
                   _PartnerInviteCard(onTap: _openBecomePartner),
                 ],
               ),
+              ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderAction extends StatelessWidget {
+  const _HeaderAction({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.magenta),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: AppColors.magenta,
+            ),
+          ),
         ),
       ),
     );
@@ -449,12 +581,14 @@ class _CategoryChip extends StatelessWidget {
 class _OfferCard extends StatelessWidget {
   const _OfferCard({
     required this.offer,
+    required this.distanceLabel,
     required this.liked,
     required this.onTap,
     required this.onToggleLike,
   });
 
-  final _LocalOffer offer;
+  final NmLocalOffer offer;
+  final String distanceLabel;
   final bool liked;
   final VoidCallback onTap;
   final VoidCallback onToggleLike;
@@ -546,7 +680,7 @@ class _OfferCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            'By ${offer.by}',
+                            '$distanceLabel · ${offer.by}',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,

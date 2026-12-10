@@ -27,9 +27,7 @@ abstract final class _BrideHome {
   static const inkSoft = Color(0xFF6B4A5A);
   static const magenta = Color(0xFFC24D7F);
   static const plum = Color(0xFF8B4F9A);
-  static const teal = Color(0xFF2F8F8A);
   static const green = Color(0xFF2E9E6F);
-  static const blue = Color(0xFF4A90C8);
   static const orange = Color(0xFFE8913A);
 }
 

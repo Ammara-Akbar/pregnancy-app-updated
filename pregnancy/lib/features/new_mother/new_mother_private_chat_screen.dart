@@ -23,6 +23,7 @@ class NewMotherPrivateChatScreen extends StatefulWidget {
   const NewMotherPrivateChatScreen({
     super.key,
     this.offerId,
+    this.supportRequestId,
     this.peerName = 'Helper',
     this.peerInitial = 'H',
     this.peerAvatarAsset = 'assets/images/bride_community_avatar1.png',
@@ -31,6 +32,7 @@ class NewMotherPrivateChatScreen extends StatefulWidget {
   });
 
   final String? offerId;
+  final String? supportRequestId;
   final String peerName;
   final String peerInitial;
   final String peerAvatarAsset;
@@ -57,31 +59,46 @@ class _NewMotherPrivateChatScreenState
     return id;
   }
 
+  String? get _supportRequestId {
+    final id = widget.supportRequestId?.trim();
+    if (id == null || id.isEmpty) return null;
+    return id;
+  }
+
+  void _applyRows(List<Map<String, dynamic>> rows) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (!mounted) return;
+    setState(() {
+      _messages = [
+        for (final row in rows)
+          _ChatMessage(
+            text: row['text']?.toString() ?? '',
+            time: _formatMs((row['createdAtMs'] as num?)?.toInt() ?? 0),
+            isMine: row['authorId']?.toString() == uid,
+          ),
+      ];
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    final supportRequestId = _supportRequestId;
     final offerId = _offerId;
+    if (supportRequestId != null) {
+      _sub = UserRepository.instance
+          .watchLocalSupportMessages(requestId: supportRequestId)
+          .listen(_applyRows);
+      return;
+    }
     if (offerId == null) return;
     _sub = UserRepository.instance
         .watchHelpChatMessages(offerId: offerId)
-        .listen((rows) {
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (!mounted) return;
-      setState(() {
-        _messages = [
-          for (final row in rows)
-            _ChatMessage(
-              text: row['text']?.toString() ?? '',
-              time: _formatMs((row['createdAtMs'] as num?)?.toInt() ?? 0),
-              isMine: row['authorId']?.toString() == uid,
-            ),
-        ];
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_scroll.hasClients) return;
-        _scroll.jumpTo(_scroll.position.maxScrollExtent);
-      });
-    });
+        .listen(_applyRows);
   }
 
   @override
@@ -104,8 +121,9 @@ class _NewMotherPrivateChatScreenState
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
+    final supportRequestId = _supportRequestId;
     final offerId = _offerId;
-    if (offerId == null) {
+    if (supportRequestId == null && offerId == null) {
       setState(() {
         _messages = [
           ..._messages,
@@ -117,10 +135,17 @@ class _NewMotherPrivateChatScreenState
     }
     setState(() => _sending = true);
     try {
-      await UserRepository.instance.sendHelpChatMessage(
-        offerId: offerId,
-        text: text,
-      );
+      if (supportRequestId != null) {
+        await UserRepository.instance.sendLocalSupportMessage(
+          requestId: supportRequestId,
+          text: text,
+        );
+      } else {
+        await UserRepository.instance.sendHelpChatMessage(
+          offerId: offerId!,
+          text: text,
+        );
+      }
       if (!mounted) return;
       _input.clear();
     } catch (e) {

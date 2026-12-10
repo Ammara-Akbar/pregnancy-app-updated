@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/navigation/scroll_to_top.dart';
 import '../../core/preferences/user_preferences.dart';
+import '../../core/services/device_location.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/insta_bottom_bar.dart';
@@ -61,6 +62,8 @@ class _NewMotherHomeShellState extends State<NewMotherHomeShell> {
     _ensurePage(0);
     // Keep Community ready so the bottom-bar tab opens it immediately.
     _ensurePage(3);
+    // Ask for location once the mother home opens, so nearby offers are ready.
+    DeviceLocation.instance.prepare();
     // Hydrate in background — do not block first paint.
     _hydrateFromFirebase();
   }

@@ -15,7 +15,6 @@ abstract final class _BreathPink {
   static const coral = AppColors.magentaBright;
   static const ink = AppColors.textDark;
   static const inkSoft = Color(0xFF6B4A58);
-  static const cream = Color(0xFFFFF9FB);
   static const accent = AppColors.burgundy;
 }
 

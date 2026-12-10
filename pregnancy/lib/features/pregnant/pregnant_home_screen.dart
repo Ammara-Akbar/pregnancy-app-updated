@@ -1409,7 +1409,7 @@ class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     required this.title,
     this.action,
-    this.onAction,
+    this.onAction = null,
   });
 
   final String title;
@@ -1461,6 +1461,7 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _TodayTasksPanel extends StatelessWidget {
   const _TodayTasksPanel({
     required this.tasks,

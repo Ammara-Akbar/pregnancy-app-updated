@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import 'new_mother_request_support_screen.dart';
 
@@ -20,7 +21,13 @@ class NewMotherLocalOfferDetailsScreen extends StatefulWidget {
       'Contactless delivery',
     ],
     this.sponsored = true,
-    this.favoriteCount = 1,
+    this.favoriteCount = 0,
+    this.offerId = '',
+    this.initiallyLiked = false,
+    this.partnerId = '',
+    this.catalog = true,
+    this.categories = const [],
+    this.providerName = 'Happy Kitchen',
   });
 
   final String title;
@@ -32,6 +39,12 @@ class NewMotherLocalOfferDetailsScreen extends StatefulWidget {
   final List<String> included;
   final bool sponsored;
   final int favoriteCount;
+  final String offerId;
+  final bool initiallyLiked;
+  final String partnerId;
+  final bool catalog;
+  final List<String> categories;
+  final String providerName;
 
   @override
   State<NewMotherLocalOfferDetailsScreen> createState() =>
@@ -40,25 +53,65 @@ class NewMotherLocalOfferDetailsScreen extends StatefulWidget {
 
 class _NewMotherLocalOfferDetailsScreenState
     extends State<NewMotherLocalOfferDetailsScreen> {
-  bool _liked = false;
+  late bool _liked;
   bool _requesting = false;
+  bool _savingLike = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _liked = widget.initiallyLiked;
+  }
+
+  Future<void> _toggleLike() async {
+    if (_savingLike || widget.offerId.isEmpty) {
+      setState(() => _liked = !_liked);
+      return;
+    }
+    final wasLiked = _liked;
+    setState(() {
+      _liked = !wasLiked;
+      _savingLike = true;
+    });
+    try {
+      final nowLiked = await UserRepository.instance.toggleLocalOfferFavorite(
+        offerId: widget.offerId,
+        currentlyLiked: wasLiked,
+      );
+      if (!mounted) return;
+      setState(() => _liked = nowLiked);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _liked = wasLiked);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    } finally {
+      if (mounted) setState(() => _savingLike = false);
+    }
+  }
 
   Future<void> _request() async {
     if (_requesting) return;
     setState(() => _requesting = true);
-    final provider = widget.providerLabel
-        .replaceAll('(Local Partner)', '')
-        .replaceAll('(Community)', '')
-        .trim();
+    final provider = widget.providerName.trim().isNotEmpty
+        ? widget.providerName.trim()
+        : widget.providerLabel
+            .replaceAll('(Local Partner)', '')
+            .replaceAll('(Community)', '')
+            .trim();
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => NewMotherRequestSupportScreen(
+          offerId: widget.offerId,
           title: widget.title,
-          summary: widget.durationLabel.contains('Free')
-              ? widget.durationLabel
-              : '${widget.durationLabel} (Free)',
+          summary: widget.durationLabel,
           imageAsset: widget.imageAsset,
-          providerName: provider.isEmpty ? 'Happy Kitchen' : provider,
+          providerName: provider.isEmpty ? 'Local partner' : provider,
+          partnerId: widget.partnerId,
+          catalog: widget.catalog,
+          categories: widget.categories,
+          deliveryLabel: widget.deliveryLabel,
         ),
       ),
     );
@@ -68,7 +121,8 @@ class _NewMotherLocalOfferDetailsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final favCount = widget.favoriteCount + (_liked ? 1 : 0);
+    final base = widget.favoriteCount - (widget.initiallyLiked ? 1 : 0);
+    final favCount = (base + (_liked ? 1 : 0)).clamp(0, 9999);
 
     return Scaffold(
       backgroundColor: AppColors.white,
@@ -104,7 +158,7 @@ class _NewMotherLocalOfferDetailsScreenState
                     Align(
                       alignment: Alignment.centerRight,
                       child: IconButton(
-                        onPressed: () => setState(() => _liked = !_liked),
+                        onPressed: _toggleLike,
                         icon: Stack(
                           clipBehavior: Clip.none,
                           children: [

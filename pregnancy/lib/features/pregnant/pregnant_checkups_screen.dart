@@ -13,7 +13,6 @@ abstract final class _Cu {
   static const ink = Color(0xFF2C2C2E);
   static const muted = Color(0xFF8E8E93);
   static const pink = AppColors.magenta;
-  static const pinkSoft = Color(0xFFF8E4EC);
   static const prepBg = Color(0xFFF3E8F5);
   static const green = Color(0xFF2E9E6F);
   static const greenSoft = Color(0xFFE8F6EF);
@@ -1185,12 +1184,11 @@ class _FormTile extends StatelessWidget {
 class _CheckupDetailResult {
   const _CheckupDetailResult({
     required this.checkup,
-    this.deleted = false,
     this.openedEditor = false,
   });
 
   final _Checkup checkup;
-  final bool deleted;
+  final bool deleted = false;
   final bool openedEditor;
 }
 

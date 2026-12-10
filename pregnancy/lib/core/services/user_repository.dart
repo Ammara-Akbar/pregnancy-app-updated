@@ -10631,6 +10631,640 @@ class UserRepository {
     UserPreferences.instance.setJourneyId(journeyId);
   }
 
+  CollectionReference<Map<String, dynamic>> get _localOffersCol =>
+      _db.collection('localOffers');
+
+  CollectionReference<Map<String, dynamic>> get _localSupportRequestsCol =>
+      _db.collection('localSupportRequests');
+
+  DocumentReference<Map<String, dynamic>> _localFavoritesRef(String uid) =>
+      _journeyRef(uid, 'new_mother').collection('localSupport').doc('favorites');
+
+  String get _localOffersCacheKey => 'local_offers_catalog_v1';
+
+  String get _localSupportCacheKey =>
+      'local_support_requests_${_cacheUid}';
+
+  Map<String, dynamic> _cacheSafeMap(Map<String, dynamic> raw) {
+    final out = <String, dynamic>{};
+    raw.forEach((key, value) {
+      if (value is FieldValue) return;
+      out[key] = value;
+    });
+    return out;
+  }
+
+  Future<void> _writeJsonList(String key, List<Map<String, dynamic>> items) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      key,
+      jsonEncode([for (final item in items) _cacheSafeMap(item)]),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _readJsonList(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(key);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map) Map<String, dynamic>.from(item),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  List<Map<String, dynamic>> _catalogLocalOffers() {
+    const meals = [
+      'Fresh, home-cooked meals',
+      'Nutritious & recovery friendly',
+      'Contactless delivery',
+    ];
+    return [
+      {
+        'id': 'catalog_meal_support',
+        'title': 'New Mom Meal Support',
+        'subtitle': 'Free home-cooked meals (3 days)',
+        'detailSubtitle':
+            'Free home-cooked meals for new mothers (up to 3 days)',
+        'by': 'Happy Kitchen',
+        'providerLabel': 'Happy Kitchen (Local Partner)',
+        'imageAsset': 'assets/images/nm_meal_lunch.png',
+        'categories': ['forMe', 'meals'],
+        'durationLabel': 'Up to 3 days',
+        'deliveryLabel': 'Within 5 km',
+        'included': meals,
+        'sponsored': true,
+        'radiusKm': 5,
+        'offerType': 'Free Support',
+      },
+      {
+        'id': 'catalog_baby_kit',
+        'title': 'Baby Essentials Kit',
+        'subtitle': 'Diapers, wipes & baby care set',
+        'detailSubtitle': 'Diapers, wipes & baby care essentials for newborns',
+        'by': 'Little Ones Store',
+        'providerLabel': 'Little Ones Store (Local Partner)',
+        'imageAsset': 'assets/images/new_mother_tool_diaper.png',
+        'categories': ['forBaby'],
+        'durationLabel': 'One-time kit',
+        'deliveryLabel': 'Within 5 km',
+        'included': const [
+          'Diapers & wipes',
+          'Gentle baby care basics',
+          'Contactless delivery',
+        ],
+        'sponsored': true,
+        'radiusKm': 5,
+        'offerType': 'Free Support',
+      },
+      {
+        'id': 'catalog_baby_discount',
+        'title': '20% off on Baby Products',
+        'subtitle': 'Diapers, formula, clothes & more',
+        'detailSubtitle': 'Save 20% on diapers, formula, clothes & more',
+        'by': 'Baby Mart',
+        'providerLabel': 'Baby Mart (Local Partner)',
+        'imageAsset': 'assets/images/hospital_bag_hero.png',
+        'categories': ['forBaby'],
+        'durationLabel': 'This week only',
+        'deliveryLabel': 'In-store & delivery',
+        'included': const [
+          'Diapers & formula',
+          'Clothes & accessories',
+          'Valid with local ID',
+        ],
+        'sponsored': true,
+        'radiusKm': 10,
+        'offerType': 'Discount',
+      },
+      {
+        'id': 'catalog_recovery_pack',
+        'title': 'Postpartum Recovery Pack',
+        'subtitle': 'Pads, cooling packs & comfort items',
+        'detailSubtitle': 'Comfort kit to support early postpartum recovery',
+        'by': 'Care Corner',
+        'providerLabel': 'Care Corner (Local Partner)',
+        'imageAsset': 'assets/images/new_mother_recovery_physical.png',
+        'categories': ['forMe'],
+        'durationLabel': 'One-time pack',
+        'deliveryLabel': 'Within 5 km',
+        'included': const [
+          'Pads & cooling packs',
+          'Comfort essentials',
+          'Contactless delivery',
+        ],
+        'sponsored': true,
+        'radiusKm': 5,
+        'offerType': 'Free Support',
+      },
+      {
+        'id': 'catalog_community_dinner',
+        'title': 'Community Dinner Drop',
+        'subtitle': 'Warm dinner for you & baby tonight',
+        'detailSubtitle': 'A warm dinner drop for you and baby tonight',
+        'by': 'Neighborhood Moms',
+        'providerLabel': 'Neighborhood Moms (Community)',
+        'imageAsset': 'assets/images/nm_meal_dinner.png',
+        'categories': ['forMe', 'meals'],
+        'durationLabel': 'Tonight',
+        'deliveryLabel': 'Within 5 km',
+        'included': const [
+          'Fresh, home-cooked dinner',
+          'Nutritious & recovery friendly',
+          'Contactless delivery',
+        ],
+        'sponsored': false,
+        'radiusKm': 5,
+        'offerType': 'Free Support',
+      },
+    ];
+  }
+
+  Future<void> ensureLocalOfferCatalog() async {
+    final uid = _uid;
+    if (uid == null) return;
+    final catalog = _catalogLocalOffers();
+    for (var i = 0; i < catalog.length; i++) {
+      final item = catalog[i];
+      final ref = _localOffersCol.doc(item['id'] as String);
+      try {
+        final snap = await ref.get();
+        if (snap.exists) continue;
+        await ref.set({
+          ...item,
+          'authorId': 'catalog',
+          'partnerId': '',
+          'catalog': true,
+          'status': 'active',
+          'favoriteCount': 0,
+          'createdAt': FieldValue.serverTimestamp(),
+          'createdAtMs': 1000 + i,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {}
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> listLocalOffers() async {
+    final cached = await _readJsonList(_localOffersCacheKey);
+    try {
+      await ensureLocalOfferCatalog();
+      final snap = await _localOffersCol.limit(80).get();
+      final remote = [
+        for (final doc in snap.docs)
+          if ((doc.data()['status']?.toString() ?? 'active') != 'hidden')
+            {'id': doc.id, ...doc.data()},
+      ];
+      remote.sort((a, b) {
+        final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+        final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+        return bm.compareTo(am);
+      });
+      if (remote.isNotEmpty) {
+        await _writeJsonList(_localOffersCacheKey, remote);
+        return remote;
+      }
+    } catch (_) {}
+    if (cached.isNotEmpty) return cached;
+    return [
+      for (final item in _catalogLocalOffers())
+        {
+          ...item,
+          'authorId': 'catalog',
+          'partnerId': '',
+          'catalog': true,
+          'favoriteCount': 0,
+          'status': 'active',
+        },
+    ];
+  }
+
+  Future<Set<String>> getLocalOfferFavorites() async {
+    final uid = _uid;
+    if (uid == null) return {};
+    try {
+      final snap = await _localFavoritesRef(uid).get();
+      final raw = snap.data()?['offerIds'];
+      if (raw is! List) return {};
+      return {for (final id in raw) id.toString()};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<bool> toggleLocalOfferFavorite({
+    required String offerId,
+    required bool currentlyLiked,
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to save offers');
+    final next = !currentlyLiked;
+    await _localFavoritesRef(uid).set({
+      'offerIds': next
+          ? FieldValue.arrayUnion([offerId])
+          : FieldValue.arrayRemove([offerId]),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    try {
+      await _localOffersCol.doc(offerId).set({
+        'favoriteCount': FieldValue.increment(next ? 1 : -1),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+    return next;
+  }
+
+  Future<String> createLocalSupportRequest({
+    required String offerId,
+    required String title,
+    required String summary,
+    required String imageAsset,
+    required String providerName,
+    required String partnerId,
+    required bool catalog,
+    required List<String> categories,
+    required String deliveryLabel,
+    required DateTime needDate,
+    required int days,
+    required String note,
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to request support');
+    if (offerId.trim().isEmpty) throw StateError('Choose an offer first');
+    if (days < 1) throw StateError('Choose how many days you need');
+
+    final existing = await getMyLocalSupportRequests();
+    final open = existing.any(
+      (item) =>
+          item['offerId']?.toString() == offerId &&
+          (item['status'] == 'submitted' || item['status'] == 'approved'),
+    );
+    if (open) {
+      throw StateError('You already have an open request for this offer');
+    }
+
+    final meta = await _communityAuthorMeta(journeyType: 'new_mother');
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final autoApprove = catalog || partnerId.trim().isEmpty;
+    final ref = _localSupportRequestsCol.doc();
+    final payload = <String, dynamic>{
+      'offerId': offerId,
+      'title': title.trim(),
+      'summary': summary.trim(),
+      'imageAsset': imageAsset,
+      'providerName': providerName.trim(),
+      'partnerId': partnerId.trim(),
+      'catalog': catalog,
+      'categories': categories,
+      'deliveryLabel': deliveryLabel,
+      'authorId': uid,
+      'authorName': meta['authorName'],
+      'note': note.trim(),
+      'needDateMs': DateTime(needDate.year, needDate.month, needDate.day)
+          .millisecondsSinceEpoch,
+      'days': days,
+      'status': autoApprove ? 'approved' : 'submitted',
+      'rating': 0,
+      'feedback': '',
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdAtMs': nowMs,
+      'updatedAt': FieldValue.serverTimestamp(),
+      if (autoApprove) 'approvedAtMs': nowMs,
+    };
+    await ref.set(payload);
+    final saved = {'id': ref.id, ..._cacheSafeMap(payload), 'createdAtMs': nowMs};
+    final local = await _readJsonList(_localSupportCacheKey);
+    await _writeJsonList(_localSupportCacheKey, [saved, ...local]);
+    return ref.id;
+  }
+
+  Future<List<Map<String, dynamic>>> getMyLocalSupportRequests() async {
+    final local = await _readJsonList(_localSupportCacheKey);
+    final uid = _uid;
+    if (uid == null) return local;
+    try {
+      final snap = await _localSupportRequestsCol
+          .where('authorId', isEqualTo: uid)
+          .limit(40)
+          .get();
+      final remote = [
+        for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
+      ];
+      remote.sort((a, b) {
+        final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+        final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+        return bm.compareTo(am);
+      });
+      await _writeJsonList(_localSupportCacheKey, remote);
+      return remote;
+    } catch (_) {
+      return local.where((item) => item['authorId']?.toString() == uid).toList();
+    }
+  }
+
+  Future<void> completeLocalSupportRequest({
+    required String requestId,
+    required int rating,
+    required String feedback,
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to save feedback');
+    final stars = rating.clamp(1, 5);
+    await _localSupportRequestsCol.doc(requestId).set({
+      'status': 'completed',
+      'rating': stars,
+      'feedback': feedback.trim(),
+      'completedAtMs': DateTime.now().millisecondsSinceEpoch,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    await getMyLocalSupportRequests();
+  }
+
+  Future<void> updateLocalSupportStatus({
+    required String requestId,
+    required String status,
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to update this request');
+    const allowed = {'approved', 'declined', 'delivering', 'completed'};
+    if (!allowed.contains(status)) {
+      throw StateError('That status is not available');
+    }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    await _localSupportRequestsCol.doc(requestId).set({
+      'status': status,
+      if (status == 'approved') 'approvedAtMs': nowMs,
+      if (status == 'declined') 'declinedAtMs': nowMs,
+      if (status == 'delivering') 'deliveringAtMs': nowMs,
+      if (status == 'completed') 'completedAtMs': nowMs,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<String> publishLocalOffer({
+    required String title,
+    required String details,
+    required String category,
+    required String offerType,
+    required bool limitArea,
+    required String imageAsset,
+    required double latitude,
+    required double longitude,
+    String placeLabel = '',
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to publish an offer');
+    final cleanedTitle = title.trim();
+    final cleanedDetails = details.trim();
+    if (cleanedTitle.isEmpty) throw StateError('Add a title for your offer');
+    if (cleanedTitle.length > 120) {
+      throw StateError('Keep the title under 120 characters');
+    }
+    if (cleanedDetails.isEmpty) {
+      throw StateError('Add a short description so mothers know what you offer');
+    }
+
+    final meta = await _communityAuthorMeta(journeyType: 'new_mother');
+    final name = meta['authorName']?.toString() ?? 'Local partner';
+    final categories = switch (category) {
+      'For Baby' => ['forBaby'],
+      'For Me' => ['forMe'],
+      'Essentials' => ['forMe', 'forBaby'],
+      'Discount' => ['forBaby'],
+      _ => ['forMe', 'meals'],
+    };
+    final radiusKm = limitArea ? 5 : 20;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final ref = _localOffersCol.doc();
+    await ref.set({
+      'title': cleanedTitle,
+      'subtitle': cleanedDetails.length > 80
+          ? '${cleanedDetails.substring(0, 77)}...'
+          : cleanedDetails,
+      'detailSubtitle': cleanedDetails,
+      'by': name,
+      'providerLabel': '$name (Local Partner)',
+      'imageAsset': imageAsset,
+      'categories': categories,
+      'durationLabel': offerType == 'Discount' ? 'This week only' : 'Up to 3 days',
+      'deliveryLabel': limitArea ? 'Within 5 km' : 'Wider local area',
+      'included': [
+        cleanedDetails,
+        limitArea ? 'Delivery within 5 km' : 'Wider local delivery',
+        offerType,
+      ],
+      'sponsored': offerType != 'Free Support',
+      'radiusKm': radiusKm,
+      'latitude': latitude,
+      'longitude': longitude,
+      if (placeLabel.trim().isNotEmpty) 'placeLabel': placeLabel.trim(),
+      'offerType': offerType,
+      'category': category,
+      'authorId': uid,
+      'partnerId': uid,
+      'catalog': false,
+      'status': 'active',
+      'favoriteCount': 0,
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdAtMs': nowMs,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return ref.id;
+  }
+
+  Future<List<Map<String, dynamic>>> getMyLocalOffers() async {
+    final uid = _uid;
+    if (uid == null) return const [];
+    final snap = await _localOffersCol
+        .where('authorId', isEqualTo: uid)
+        .limit(40)
+        .get();
+    final remote = [
+      for (final doc in snap.docs)
+        if ((doc.data()['catalog'] == true) == false &&
+            (doc.data()['status']?.toString() ?? 'active') != 'hidden')
+          {'id': doc.id, ...doc.data()},
+    ];
+    remote.sort((a, b) {
+      final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+      final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+      return bm.compareTo(am);
+    });
+    return remote;
+  }
+
+  Future<void> updateLocalOffer({
+    required String offerId,
+    required String title,
+    required String details,
+    required String category,
+    required String offerType,
+    required bool limitArea,
+    required String imageAsset,
+    required double latitude,
+    required double longitude,
+    String placeLabel = '',
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to edit your offer');
+    final cleanedTitle = title.trim();
+    final cleanedDetails = details.trim();
+    if (cleanedTitle.isEmpty) throw StateError('Add a title for your offer');
+    if (cleanedTitle.length > 120) {
+      throw StateError('Keep the title under 120 characters');
+    }
+    if (cleanedDetails.isEmpty) {
+      throw StateError('Add a short description so mothers know what you offer');
+    }
+    final categories = switch (category) {
+      'For Baby' => ['forBaby'],
+      'For Me' => ['forMe'],
+      'Essentials' => ['forMe', 'forBaby'],
+      'Discount' => ['forBaby'],
+      _ => ['forMe', 'meals'],
+    };
+    final radiusKm = limitArea ? 5 : 20;
+    await _localOffersCol.doc(offerId).set({
+      'title': cleanedTitle,
+      'subtitle': cleanedDetails.length > 80
+          ? '${cleanedDetails.substring(0, 77)}...'
+          : cleanedDetails,
+      'detailSubtitle': cleanedDetails,
+      'imageAsset': imageAsset,
+      'categories': categories,
+      'durationLabel': offerType == 'Discount' ? 'This week only' : 'Up to 3 days',
+      'deliveryLabel': limitArea ? 'Within 5 km' : 'Wider local area',
+      'included': [
+        cleanedDetails,
+        limitArea ? 'Delivery within 5 km' : 'Wider local delivery',
+        offerType,
+      ],
+      'sponsored': offerType != 'Free Support',
+      'radiusKm': radiusKm,
+      'latitude': latitude,
+      'longitude': longitude,
+      'placeLabel': placeLabel.trim(),
+      'offerType': offerType,
+      'category': category,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<List<Map<String, dynamic>>> getPartnerLocalSupportRequests() async {
+    final uid = _uid;
+    if (uid == null) return const [];
+    final snap = await _localSupportRequestsCol
+        .where('partnerId', isEqualTo: uid)
+        .limit(60)
+        .get();
+    final remote = [
+      for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
+    ];
+    remote.sort((a, b) {
+      final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+      final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+      return bm.compareTo(am);
+    });
+    return remote;
+  }
+
+  Future<Map<String, int>> getPartnerLocalImpact() async {
+    final uid = _uid;
+    if (uid == null) {
+      return {
+        'offers': 0,
+        'requests': 0,
+        'completed': 0,
+        'mothers': 0,
+        'meals': 0,
+        'kits': 0,
+      };
+    }
+    final offers =
+        await _localOffersCol.where('authorId', isEqualTo: uid).get();
+    final requests = await getPartnerLocalSupportRequests();
+    final completed =
+        requests.where((item) => item['status'] == 'completed').toList();
+    final mothers = <String>{
+      for (final item in completed)
+        if ((item['authorId']?.toString() ?? '').isNotEmpty)
+          item['authorId'].toString(),
+    };
+    var meals = 0;
+    var kits = 0;
+    for (final item in completed) {
+      final categories = item['categories'];
+      if (categories is List && categories.contains('meals')) meals++;
+      if (categories is List && categories.contains('forBaby')) kits++;
+    }
+    return {
+      'offers': offers.docs.length,
+      'requests': requests.length,
+      'completed': completed.length,
+      'mothers': mothers.length,
+      'meals': meals,
+      'kits': kits,
+    };
+  }
+
+  Stream<List<Map<String, dynamic>>> watchLocalSupportMessages({
+    required String requestId,
+    int limit = 120,
+  }) {
+    return _localSupportRequestsCol
+        .doc(requestId)
+        .collection('messages')
+        .orderBy('createdAtMs', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snap) {
+      final items = [
+        for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
+      ];
+      return items.reversed.toList();
+    });
+  }
+
+  Future<void> sendLocalSupportMessage({
+    required String requestId,
+    required String text,
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to send a message');
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) throw StateError('Message cannot be empty');
+    if (cleaned.length > 2000) throw StateError('Message is too long');
+
+    var authorName = 'Member';
+    try {
+      final profile = await getProfile(uid);
+      final name = profile?.displayName.trim();
+      if (name != null && name.isNotEmpty) authorName = name;
+    } catch (_) {
+      final authName = _auth.currentUser?.displayName?.trim();
+      if (authName != null && authName.isNotEmpty) authorName = authName;
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    await _localSupportRequestsCol.doc(requestId).collection('messages').add({
+      'text': cleaned,
+      'authorId': uid,
+      'authorName': authorName,
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdAtMs': nowMs,
+    });
+    await _localSupportRequestsCol.doc(requestId).set({
+      'lastMessageAtMs': nowMs,
+      'lastMessageText': cleaned,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
   String messageFor(Object error) {
     if (error is FirebaseException) {
       switch (error.code) {

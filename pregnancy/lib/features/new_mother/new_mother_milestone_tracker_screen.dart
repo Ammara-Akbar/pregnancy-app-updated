@@ -28,7 +28,6 @@ class _MilestoneItem {
     required this.title,
     required this.status,
     this.achievedAtMs,
-    this.touched = false,
   });
 
   final String id;
@@ -36,7 +35,7 @@ class _MilestoneItem {
   final String title;
   _MilestoneStatus status;
   int? achievedAtMs;
-  bool touched;
+  bool touched = false;
 }
 
 /// Baby Milestone Tracker — monthly stages UI + Firebase progress.
