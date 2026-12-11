@@ -124,13 +124,11 @@ class _NewMotherPrivateChatScreenState
     final supportRequestId = _supportRequestId;
     final offerId = _offerId;
     if (supportRequestId == null && offerId == null) {
-      setState(() {
-        _messages = [
-          ..._messages,
-          _ChatMessage(text: text, time: _nowLabel(), isMine: true),
-        ];
-        _input.clear();
-      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Open Contact Supporter from My Requests to send this.'),
+        ),
+      );
       return;
     }
     setState(() => _sending = true);
@@ -203,15 +201,14 @@ class _NewMotherPrivateChatScreenState
                             color: AppColors.textDark,
                           ),
                         ),
-                        if (widget.online)
-                          const Text(
-                            'Online',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF2F9E6B),
-                            ),
+                        const Text(
+                          'Support chat',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textMuted,
                           ),
+                        ),
                       ],
                     ),
                   ),
@@ -231,15 +228,30 @@ class _NewMotherPrivateChatScreenState
             ),
             const Divider(height: 1, color: Color(0xFFECECEE)),
             Expanded(
-              child: ListView.builder(
-                controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
-                itemCount: _messages.length,
-                itemBuilder: (context, i) {
-                  final msg = _messages[i];
-                  return _Bubble(message: msg);
-                },
-              ),
+              child: _messages.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: Text(
+                          'Message ${widget.peerName} about this support. They will get a notification.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+                      itemCount: _messages.length,
+                      itemBuilder: (context, i) {
+                        final msg = _messages[i];
+                        return _Bubble(message: msg);
+                      },
+                    ),
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(
@@ -250,13 +262,6 @@ class _NewMotherPrivateChatScreenState
               ),
               child: Row(
                 children: [
-                  IconButton(
-                    onPressed: () {},
-                    icon: const Icon(
-                      Icons.mic_none_rounded,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -264,52 +269,49 @@ class _NewMotherPrivateChatScreenState
                         color: const Color(0xFFF3F3F5),
                         borderRadius: BorderRadius.circular(28),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _input,
-                              textInputAction: TextInputAction.send,
-                              onSubmitted: (_) => _send(),
-                              decoration: const InputDecoration(
-                                hintText: 'Type a message...',
-                                hintStyle: TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                                border: InputBorder.none,
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 12,
-                                ),
-                              ),
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.textDark,
-                              ),
-                            ),
+                      child: TextField(
+                        controller: _input,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _send(),
+                        decoration: const InputDecoration(
+                          hintText: 'Type a message...',
+                          hintStyle: TextStyle(
+                            color: AppColors.textMuted,
+                            fontWeight: FontWeight.w500,
                           ),
-                          IconButton(
-                            onPressed: () {},
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(
-                              Icons.emoji_emotions_outlined,
-                              color: AppColors.textMuted,
-                              size: 22,
-                            ),
+                          border: InputBorder.none,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
                           ),
-                          IconButton(
-                            onPressed: () {},
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(
-                              Icons.image_outlined,
-                              color: AppColors.textMuted,
-                              size: 22,
-                            ),
-                          ),
-                        ],
+                        ),
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textDark,
+                        ),
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: AppColors.magenta,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      onPressed: _sending ? null : _send,
+                      icon: _sending
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.send_rounded,
+                              color: AppColors.white,
+                            ),
                     ),
                   ),
                 ],

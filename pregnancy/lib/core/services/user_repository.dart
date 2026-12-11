@@ -36,6 +36,13 @@ class UserRepository {
 
   String? get _uid => _auth.currentUser?.uid;
 
+  /// True when this signed-in mother published the offer.
+  bool ownsLocalOffer({String partnerId = '', String authorId = ''}) {
+    final uid = _uid;
+    if (uid == null) return false;
+    return partnerId.trim() == uid || authorId.trim() == uid;
+  }
+
   /// Local SharedPreferences cache owner — always the signed-in user.
   String get _cacheUid => _uid ?? 'signed_out';
 
@@ -3058,6 +3065,7 @@ class UserRepository {
       'type': raw['type']?.toString() ?? 'system',
       'sourceId': raw['sourceId']?.toString() ?? '',
       'deepLink': raw['deepLink']?.toString() ?? '',
+      'actionStatus': raw['actionStatus']?.toString() ?? '',
       'isRead': raw['isRead'] == true,
       'dismissed': raw['dismissed'] == true,
       'enabled': raw['enabled'] != false,
@@ -10645,13 +10653,35 @@ class UserRepository {
   String get _localSupportCacheKey =>
       'local_support_requests_${_cacheUid}';
 
+  Object? _jsonSafe(Object? value) {
+    if (value == null || value is num || value is String || value is bool) {
+      return value;
+    }
+    if (value is FieldValue) return null;
+    if (value is Timestamp) return value.millisecondsSinceEpoch;
+    if (value is DateTime) return value.millisecondsSinceEpoch;
+    if (value is GeoPoint) {
+      return {'latitude': value.latitude, 'longitude': value.longitude};
+    }
+    if (value is List) {
+      return [for (final item in value) _jsonSafe(item)];
+    }
+    if (value is Map) {
+      final out = <String, dynamic>{};
+      value.forEach((key, item) {
+        if (item is FieldValue) return;
+        out[key.toString()] = _jsonSafe(item);
+      });
+      return out;
+    }
+    return value.toString();
+  }
+
   Map<String, dynamic> _cacheSafeMap(Map<String, dynamic> raw) {
-    final out = <String, dynamic>{};
-    raw.forEach((key, value) {
-      if (value is FieldValue) return;
-      out[key] = value;
-    });
-    return out;
+    final safe = _jsonSafe(raw);
+    if (safe is Map<String, dynamic>) return safe;
+    if (safe is Map) return Map<String, dynamic>.from(safe);
+    return {};
   }
 
   Future<void> _writeJsonList(String key, List<Map<String, dynamic>> items) async {
@@ -10814,7 +10844,7 @@ class UserRepository {
     final cached = await _readJsonList(_localOffersCacheKey);
     try {
       await ensureLocalOfferCatalog();
-      final snap = await _localOffersCol.limit(80).get();
+      final snap = await _localOffersCol.limit(200).get();
       final remote = [
         for (final doc in snap.docs)
           if ((doc.data()['status']?.toString() ?? 'active') != 'hidden')
@@ -10826,7 +10856,23 @@ class UserRepository {
         return bm.compareTo(am);
       });
       if (remote.isNotEmpty) {
-        await _writeJsonList(_localOffersCacheKey, remote);
+        final uid = _uid;
+        if (uid != null) {
+          try {
+            final mine = await getMyLocalOffers();
+            final seen = {
+              for (final item in remote) item['id']?.toString() ?? '',
+            };
+            for (final item in mine) {
+              final id = item['id']?.toString() ?? '';
+              if (id.isEmpty || seen.contains(id)) continue;
+              remote.add(item);
+            }
+          } catch (_) {}
+        }
+        try {
+          await _writeJsonList(_localOffersCacheKey, remote);
+        } catch (_) {}
         return remote;
       }
     } catch (_) {}
@@ -10897,16 +10943,22 @@ class UserRepository {
     if (uid == null) throw StateError('Sign in to request support');
     if (offerId.trim().isEmpty) throw StateError('Choose an offer first');
     if (days < 1) throw StateError('Choose how many days you need');
-
-    final existing = await getMyLocalSupportRequests();
-    final open = existing.any(
-      (item) =>
-          item['offerId']?.toString() == offerId &&
-          (item['status'] == 'submitted' || item['status'] == 'approved'),
-    );
-    if (open) {
-      throw StateError('You already have an open request for this offer');
+    if (ownsLocalOffer(partnerId: partnerId)) {
+      throw StateError('You cannot request your own offer');
     }
+    try {
+      final offer = await _localOffersCol.doc(offerId.trim()).get();
+      final data = offer.data();
+      if (data != null &&
+          ownsLocalOffer(
+            partnerId: data['partnerId']?.toString() ?? '',
+            authorId: data['authorId']?.toString() ?? '',
+          )) {
+        throw StateError('You cannot request your own offer');
+      }
+    } on StateError {
+      rethrow;
+    } catch (_) {}
 
     final meta = await _communityAuthorMeta(journeyType: 'new_mother');
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -10937,6 +10989,33 @@ class UserRepository {
       if (autoApprove) 'approvedAtMs': nowMs,
     };
     await ref.set(payload);
+    if (!autoApprove) {
+      final ownerId = partnerId.trim();
+      if (ownerId.isNotEmpty) {
+        try {
+          final who = meta['authorName']?.toString().trim();
+          final mother = who == null || who.isEmpty ? 'A mother' : who;
+          final dayLabel = days == 1 ? '1 day' : '$days days';
+          await _notificationsCol(ownerId, 'new_mother')
+              .doc('offer_req_${ref.id}')
+              .set({
+            'title': 'New request for your offer',
+            'body': '$mother asked for "${title.trim()}" ($dayLabel).',
+            'type': 'offer_request',
+            'sourceId': ref.id,
+            'deepLink': 'offer_request',
+            'actionStatus': 'pending',
+            'journeyId': 'new_mother',
+            'isRead': false,
+            'dismissed': false,
+            'enabled': true,
+            'createdAtMs': nowMs,
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        } catch (_) {}
+      }
+    }
     final saved = {'id': ref.id, ..._cacheSafeMap(payload), 'createdAtMs': nowMs};
     final local = await _readJsonList(_localSupportCacheKey);
     await _writeJsonList(_localSupportCacheKey, [saved, ...local]);
@@ -10947,24 +11026,32 @@ class UserRepository {
     final local = await _readJsonList(_localSupportCacheKey);
     final uid = _uid;
     if (uid == null) return local;
+    final remote = <Map<String, dynamic>>[];
     try {
       final snap = await _localSupportRequestsCol
           .where('authorId', isEqualTo: uid)
-          .limit(40)
+          .limit(80)
           .get();
-      final remote = [
+      remote.addAll([
         for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
-      ];
-      remote.sort((a, b) {
-        final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
-        final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
-        return bm.compareTo(am);
-      });
-      await _writeJsonList(_localSupportCacheKey, remote);
-      return remote;
-    } catch (_) {
-      return local.where((item) => item['authorId']?.toString() == uid).toList();
+      ]);
+    } catch (_) {}
+    final merged = <String, Map<String, dynamic>>{};
+    for (final item in [...local, ...remote]) {
+      final author = item['authorId']?.toString() ?? '';
+      if (author.isNotEmpty && author != uid) continue;
+      final id = item['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      merged[id] = item;
     }
+    final list = merged.values.toList();
+    list.sort((a, b) {
+      final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+      final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+      return bm.compareTo(am);
+    });
+    await _writeJsonList(_localSupportCacheKey, list);
+    return list;
   }
 
   Future<void> completeLocalSupportRequest({
@@ -11004,6 +11091,31 @@ class UserRepository {
       if (status == 'completed') 'completedAtMs': nowMs,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    if (status == 'approved' || status == 'declined') {
+      await _markOfferRequestNotification(
+        requestId: requestId,
+        accepted: status == 'approved',
+      );
+    }
+  }
+
+  Future<void> _markOfferRequestNotification({
+    required String requestId,
+    required bool accepted,
+  }) async {
+    final uid = _uid;
+    if (uid == null || requestId.isEmpty) return;
+    final ref = _notificationsCol(uid, 'new_mother').doc('offer_req_$requestId');
+    try {
+      final existing = await ref.get();
+      if (!existing.exists) return;
+      await ref.set({
+        'actionStatus': accepted ? 'accepted' : 'declined',
+        'isRead': true,
+        'readAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   Future<String> publishLocalOffer({
@@ -11250,19 +11362,60 @@ class UserRepository {
       if (authName != null && authName.isNotEmpty) authorName = authName;
     }
 
+    final requestRef = _localSupportRequestsCol.doc(requestId);
+    final requestSnap = await requestRef.get();
+    final request = requestSnap.data();
+    if (request == null) {
+      throw StateError('This request is no longer available');
+    }
+    final motherId = request['authorId']?.toString() ?? '';
+    final supplierId = request['partnerId']?.toString() ?? '';
+    if (uid != motherId && uid != supplierId) {
+      throw StateError('You cannot message on this request');
+    }
+
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await _localSupportRequestsCol.doc(requestId).collection('messages').add({
+    final msgRef = requestRef.collection('messages').doc();
+    await msgRef.set({
       'text': cleaned,
       'authorId': uid,
       'authorName': authorName,
       'createdAt': FieldValue.serverTimestamp(),
       'createdAtMs': nowMs,
     });
-    await _localSupportRequestsCol.doc(requestId).set({
+    await requestRef.set({
       'lastMessageAtMs': nowMs,
       'lastMessageText': cleaned,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+
+    final recipientId = uid == motherId ? supplierId : motherId;
+    if (recipientId.isEmpty || recipientId == uid) return;
+    final preview =
+        cleaned.length > 90 ? '${cleaned.substring(0, 87)}...' : cleaned;
+    final toSupplier = uid == motherId;
+    try {
+      await _notificationsCol(recipientId, 'new_mother')
+          .doc('support_msg_${msgRef.id}')
+          .set({
+        'title': toSupplier
+            ? 'New message from a mother'
+            : 'New message from your supporter',
+        'body': '$authorName: $preview',
+        'type': 'support_message',
+        'sourceId': requestId,
+        'messageId': msgRef.id,
+        'peerName': authorName,
+        'deepLink': 'support_chat',
+        'journeyId': 'new_mother',
+        'isRead': false,
+        'dismissed': false,
+        'enabled': true,
+        'createdAtMs': nowMs,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
   }
 
   String messageFor(Object error) {

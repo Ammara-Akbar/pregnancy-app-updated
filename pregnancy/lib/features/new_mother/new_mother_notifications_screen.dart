@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
-import '../../core/theme/app_colors.dart';
 import '../pregnant/pregnant_medicine_reminder_screen.dart';
 import '../pregnant/pregnant_reminders_screen.dart';
 import '../pregnant/pregnant_water_tracker_screen.dart';
 import 'new_mother_feeding_tracker_screen.dart';
 import 'new_mother_plan_screen.dart';
+import 'new_mother_private_chat_screen.dart';
 import 'new_mother_postpartum_checkup_screen.dart';
 import 'new_mother_postpartum_exercises_screen.dart';
 
@@ -48,6 +48,8 @@ class _NewMotherNotificationsScreenState
   bool _loading = false;
   bool _syncing = false;
   bool _markingAll = false;
+  String? _decidingId;
+  List<Map<String, dynamic>> _incoming = const [];
 
   @override
   void initState() {
@@ -55,6 +57,51 @@ class _NewMotherNotificationsScreenState
     UserPreferences.instance.setJourneyId(_journeyId);
     _listenInbox();
     _bootstrapInBackground();
+    _loadIncoming();
+  }
+
+  Future<void> _loadIncoming() async {
+    try {
+      final rows =
+          await UserRepository.instance.getPartnerLocalSupportRequests();
+      if (!mounted) return;
+      setState(() {
+        _incoming = [
+          for (final row in rows)
+            if ((row['status']?.toString() ?? '') == 'submitted')
+              {
+                'id': 'live_${row['id']}',
+                'title': 'New request for your offer',
+                'body':
+                    '${(row['authorName']?.toString().trim().isNotEmpty ?? false) ? row['authorName'] : 'A mother'} asked for "${row['title'] ?? 'your offer'}".',
+                'type': 'offer_request',
+                'sourceId': row['id']?.toString() ?? '',
+                'actionStatus': 'pending',
+                'isRead': false,
+                'createdAtMs': (row['createdAtMs'] as num?)?.toInt() ?? 0,
+              },
+        ];
+      });
+    } catch (_) {}
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    final known = <String>{
+      for (final item in _items)
+        if ((item['sourceId']?.toString() ?? '').isNotEmpty)
+          item['sourceId'].toString(),
+    };
+    final extra = [
+      for (final item in _incoming)
+        if (!known.contains(item['sourceId']?.toString())) item,
+    ];
+    final all = [...extra, ..._items];
+    all.sort((a, b) {
+      final aMs = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+      final bMs = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+      return bMs.compareTo(aMs);
+    });
+    return all;
   }
 
   @override
@@ -105,6 +152,7 @@ class _NewMotherNotificationsScreenState
       await UserRepository.instance.syncJourneyNotificationsInbox(
         journeyId: _journeyId,
       );
+      await _loadIncoming();
     } catch (_) {
     } finally {
       if (mounted) setState(() => _syncing = false);
@@ -125,6 +173,40 @@ class _NewMotherNotificationsScreenState
       );
     } finally {
       if (mounted) setState(() => _markingAll = false);
+    }
+  }
+
+  Future<void> _decideOfferRequest(
+    Map<String, dynamic> item,
+    String status,
+  ) async {
+    final requestId = item['sourceId']?.toString() ?? '';
+    final notificationId = item['id']?.toString() ?? '';
+    if (requestId.isEmpty || _decidingId != null) return;
+    setState(() => _decidingId = notificationId);
+    try {
+      await UserRepository.instance.updateLocalSupportStatus(
+        requestId: requestId,
+        status: status,
+      );
+      await _loadIncoming();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            status == 'approved'
+                ? 'Request accepted. Her My Requests now shows Preparing.'
+                : 'Request cancelled. Her My Requests now shows Declined.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    } finally {
+      if (mounted) setState(() => _decidingId = null);
     }
   }
 
@@ -168,6 +250,17 @@ class _NewMotherNotificationsScreenState
         deepLink == 'meals' ||
         deepLink == 'custom') {
       page = const PregnantRemindersScreen(journeyId: _journeyId);
+    } else if (type == 'support_message' || deepLink == 'support_chat') {
+      final requestId = item['sourceId']?.toString() ?? '';
+      final peer = item['peerName']?.toString().trim() ?? '';
+      final name = peer.isEmpty ? 'Support chat' : peer;
+      if (requestId.isNotEmpty) {
+        page = NewMotherPrivateChatScreen(
+          supportRequestId: requestId,
+          peerName: name,
+          peerInitial: name[0].toUpperCase(),
+        );
+      }
     }
 
     if (page != null) {
@@ -177,7 +270,7 @@ class _NewMotherNotificationsScreenState
     }
   }
 
-  int get _unreadCount => _items.where((e) => e['isRead'] != true).length;
+  int get _unreadCount => _visible.where((e) => e['isRead'] != true).length;
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +318,7 @@ class _NewMotherNotificationsScreenState
                           ),
                           SizedBox(height: 2),
                           Text(
-                            'Reminders, checkups & recovery tips',
+                            'Offer requests, reminders & tips',
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -310,7 +403,7 @@ class _NewMotherNotificationsScreenState
                     : RefreshIndicator(
                         color: _NmNotif.magenta,
                         onRefresh: _refresh,
-                        child: _items.isEmpty
+                        child: _visible.isEmpty
                             ? ListView(
                                 physics: const AlwaysScrollableScrollPhysics(),
                                 padding:
@@ -336,14 +429,33 @@ class _NewMotherNotificationsScreenState
                                 physics: const AlwaysScrollableScrollPhysics(),
                                 padding:
                                     const EdgeInsets.fromLTRB(20, 4, 20, 28),
-                                itemCount: _items.length,
-                                separatorBuilder: (_, __) =>
+                                itemCount: _visible.length,
+                                separatorBuilder: (_, _) =>
                                     const SizedBox(height: 10),
                                 itemBuilder: (context, index) {
-                                  final item = _items[index];
+                                  final item = _visible[index];
+                                  final isOffer =
+                                      item['type']?.toString() == 'offer_request';
+                                  final action =
+                                      item['actionStatus']?.toString() ?? '';
+                                  final pending = isOffer &&
+                                      (action.isEmpty || action == 'pending');
                                   return _NotificationTile(
                                     item: item,
-                                    onTap: () => _openItem(item),
+                                    onTap: pending ? null : () => _openItem(item),
+                                    deciding: _decidingId == item['id']?.toString(),
+                                    onAccept: pending
+                                        ? () => _decideOfferRequest(
+                                              item,
+                                              'approved',
+                                            )
+                                        : null,
+                                    onCancel: pending
+                                        ? () => _decideOfferRequest(
+                                              item,
+                                              'declined',
+                                            )
+                                        : null,
                                   );
                                 },
                               ),
@@ -361,10 +473,16 @@ class _NotificationTile extends StatelessWidget {
   const _NotificationTile({
     required this.item,
     required this.onTap,
+    this.onAccept,
+    this.onCancel,
+    this.deciding = false,
   });
 
   final Map<String, dynamic> item;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final VoidCallback? onAccept;
+  final VoidCallback? onCancel;
+  final bool deciding;
 
   IconData get _icon {
     switch (item['type']?.toString()) {
@@ -374,6 +492,10 @@ class _NotificationTile extends StatelessWidget {
         return Icons.alarm_rounded;
       case 'tip':
         return Icons.auto_awesome_rounded;
+      case 'offer_request':
+        return Icons.volunteer_activism_rounded;
+      case 'support_message':
+        return Icons.chat_bubble_rounded;
       default:
         return Icons.notifications_rounded;
     }
@@ -415,6 +537,8 @@ class _NotificationTile extends StatelessWidget {
     final title = item['title']?.toString() ?? 'Notification';
     final body = item['body']?.toString() ?? '';
     final time = _timeLabel((item['createdAtMs'] as num?)?.toInt() ?? 0);
+    final action = item['actionStatus']?.toString() ?? '';
+    final showActions = onAccept != null && onCancel != null;
 
     return Material(
       color: Colors.white,
@@ -497,15 +621,68 @@ class _NotificationTile extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (showActions) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: deciding ? null : onAccept,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF2F9E6B),
+                                foregroundColor: Colors.white,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                              ),
+                              child: const Text(
+                                'Accept',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: deciding ? null : onCancel,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _NmNotif.magenta,
+                                side: const BorderSide(color: _NmNotif.magenta),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                              ),
+                              child: const Text(
+                                'Cancel',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else if (item['type']?.toString() == 'offer_request' &&
+                        (action == 'accepted' || action == 'declined')) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        action == 'accepted' ? 'Accepted' : 'Cancelled',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: action == 'accepted'
+                              ? const Color(0xFF2F9E6B)
+                              : _NmNotif.magenta,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(width: 4),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: _NmNotif.muted,
-                size: 20,
-              ),
+              if (!showActions) ...[
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: _NmNotif.muted,
+                  size: 20,
+                ),
+              ],
             ],
           ),
         ),

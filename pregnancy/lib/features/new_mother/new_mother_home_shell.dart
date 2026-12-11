@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/scroll_to_top.dart';
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/device_location.dart';
+import '../../core/services/reminder_notification_service.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/insta_bottom_bar.dart';
@@ -47,11 +50,15 @@ class _NewMotherHomeShellState extends State<NewMotherHomeShell> {
   /// Only build a tab the first time it is opened; keep it alive after that.
   final Set<int> _visited = {0};
   final List<Widget?> _pages = List<Widget?>.filled(5, null);
+  StreamSubscription<List<Map<String, dynamic>>>? _offerAlerts;
+  final Set<String> _seenOfferAlerts = {};
+  bool _offerAlertsReady = false;
 
   @override
   void initState() {
     super.initState();
     UserPreferences.instance.setJourneyId('new_mother');
+    _watchOfferRequestAlerts();
     _baby = NewMotherBabyProfileData(
       name: widget.babyName,
       weightKg: widget.babyWeightKg,
@@ -66,6 +73,53 @@ class _NewMotherHomeShellState extends State<NewMotherHomeShell> {
     DeviceLocation.instance.prepare();
     // Hydrate in background — do not block first paint.
     _hydrateFromFirebase();
+  }
+
+  @override
+  void dispose() {
+    _offerAlerts?.cancel();
+    super.dispose();
+  }
+
+  bool _alertsOnPhone(Map<String, dynamic> item) {
+    final type = item['type']?.toString();
+    if (type == 'support_message') return true;
+    if (type != 'offer_request') return false;
+    final action = item['actionStatus']?.toString() ?? '';
+    return action.isEmpty || action == 'pending';
+  }
+
+  void _watchOfferRequestAlerts() {
+    _offerAlerts = UserRepository.instance
+        .watchJourneyNotifications(journeyId: 'new_mother')
+        .listen((items) {
+      final pending = [
+        for (final item in items)
+          if (_alertsOnPhone(item)) item,
+      ];
+      if (!_offerAlertsReady) {
+        _offerAlertsReady = true;
+        for (final item in pending) {
+          final id = item['id']?.toString() ?? '';
+          if (id.isNotEmpty) _seenOfferAlerts.add(id);
+        }
+        return;
+      }
+      for (final item in pending) {
+        final id = item['id']?.toString() ?? '';
+        if (id.isEmpty || !_seenOfferAlerts.add(id)) continue;
+        final message = item['type']?.toString() == 'support_message';
+        ReminderNotificationService.instance.showInstant(
+          id: id.hashCode & 0x7fffffff,
+          title: item['title']?.toString() ??
+              (message ? 'New support message' : 'New offer request'),
+          body: item['body']?.toString() ??
+              (message
+                  ? 'Open Notifications to read it.'
+                  : 'Open Notifications to accept or cancel.'),
+        );
+      }
+    });
   }
 
   Widget _createPage(int i) {

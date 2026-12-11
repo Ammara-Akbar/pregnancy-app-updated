@@ -174,6 +174,13 @@ class _NewMotherRequestSupportScreenState
         note: _note.text,
       );
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Request sent. All of your requests are in My Requests.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => const NewMotherSupportRequestsScreen(),
@@ -181,17 +188,12 @@ class _NewMotherRequestSupportScreenState
       );
     } catch (e) {
       if (!mounted) return;
-      final message = UserRepository.instance.messageFor(e);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+        SnackBar(
+          content: Text(UserRepository.instance.messageFor(e)),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
-      if (message.contains('already have an open request')) {
-        await Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => const NewMotherSupportRequestsScreen(),
-          ),
-        );
-      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

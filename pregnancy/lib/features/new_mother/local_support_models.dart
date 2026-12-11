@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 /// Local offer shown to new mothers. Stored in Firestore `localOffers`.
 class NmLocalOffer {
   const NmLocalOffer({
@@ -63,22 +65,67 @@ class NmLocalOffer {
 
   bool hasPlace() => latitude != null && longitude != null;
 
-  /// Public offers are visible when the mother is inside both her chosen
-  /// search radius and the distance the helper said they can cover.
+  static double? _placeNumber(Object? value) {
+    if (value is num) return value.toDouble();
+    if (value is GeoPoint) return value.latitude;
+    if (value is Map) {
+      final nested = value['latitude'] ?? value['lat'] ?? value['_latitude'];
+      if (nested != null) return _placeNumber(nested);
+    }
+    final text = value?.toString().trim() ?? '';
+    if (text.isEmpty) return null;
+    return double.tryParse(text.split(RegExp(r'[,\s]+')).first);
+  }
+
+  static ({double lat, double lng})? _coordinates(Map<String, dynamic> raw) {
+    final location = raw['location'];
+    if (location is GeoPoint) {
+      return (lat: location.latitude, lng: location.longitude);
+    }
+    if (raw['latitude'] is GeoPoint) {
+      final point = raw['latitude'] as GeoPoint;
+      return (lat: point.latitude, lng: point.longitude);
+    }
+    final lat = _placeNumber(raw['latitude'] ?? raw['lat']);
+    var lng = _placeNumber(raw['longitude'] ?? raw['lng'] ?? raw['lon']);
+    if (raw['longitude'] is GeoPoint) {
+      lng = (raw['longitude'] as GeoPoint).longitude;
+    }
+    if (location is Map) {
+      final mapLat = _placeNumber(
+        location['latitude'] ?? location['lat'] ?? location['_latitude'],
+      );
+      final mapLng = _placeNumber(
+        location['longitude'] ?? location['lng'] ?? location['_longitude'],
+      );
+      if (lat != null && lng != null) return (lat: lat, lng: lng);
+      if (mapLat != null && mapLng != null) return (lat: mapLat, lng: mapLng);
+    }
+    if (lat == null || lng == null) return null;
+    if (lat.abs() > 90 || lng.abs() > 180) return null;
+    return (lat: lat, lng: lng);
+  }
+
+  /// Shown when the offer is inside the distance the mother chose,
+  /// measured from her current location. Closest offers rank first.
   bool isNear({
     required String category,
     required int selectedRadiusKm,
     required double distanceKm,
   }) {
     if (distanceKm > selectedRadiusKm) return false;
-    if (radiusKm > 0 && distanceKm > radiusKm) return false;
     if (category == 'all') return true;
-    return categories.contains(category);
+    if (categories.contains(category)) return true;
+    if (category == 'meals' && categories.contains('forMe') && this.category == 'Meals') {
+      return true;
+    }
+    return false;
   }
 
   factory NmLocalOffer.fromMap(Map<String, dynamic> raw) {
     final includedRaw = raw['included'];
     final categoriesRaw = raw['categories'];
+    final point = _coordinates(raw);
     return NmLocalOffer(
       id: raw['id']?.toString() ?? '',
       title: raw['title']?.toString() ?? 'Local support',
@@ -110,8 +157,8 @@ class NmLocalOffer {
       partnerId: raw['partnerId']?.toString() ?? '',
       catalog: raw['catalog'] == true,
       offerType: raw['offerType']?.toString() ?? 'Free Support',
-      latitude: (raw['latitude'] as num?)?.toDouble(),
-      longitude: (raw['longitude'] as num?)?.toDouble(),
+      latitude: point?.lat,
+      longitude: point?.lng,
       authorId: raw['authorId']?.toString() ?? '',
       placeLabel: raw['placeLabel']?.toString() ?? '',
       category: raw['category']?.toString() ?? '',

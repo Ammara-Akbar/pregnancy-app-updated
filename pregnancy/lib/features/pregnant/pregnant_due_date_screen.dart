@@ -7,7 +7,6 @@ import '../../core/services/user_repository.dart';
 
 abstract final class _DuePeach {
   static const bgTop = Color(0xFFFFE8DC);
-  static const bgMid = Color(0xFFFFD2C2);
   static const cream = Color(0xFFFFF9F5);
   static const magenta = Color(0xFFC24D7F);
   static const coral = Color(0xFFE06A45);
@@ -443,7 +442,7 @@ class _PregnantDueDateScreenState extends State<PregnantDueDateScreen> {
                               title: 'Gestational age at scan',
                               subtitle: 'From your ultrasound report',
                               valueLabel:
-                                  '$_gaWeeksAtScan w ${_gaDaysAtScan} d',
+                                  '$_gaWeeksAtScan w $_gaDaysAtScan d',
                               onMinus: () {
                                 setState(() {
                                   if (_gaDaysAtScan > 0) {

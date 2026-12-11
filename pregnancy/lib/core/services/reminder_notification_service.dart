@@ -160,6 +160,29 @@ class ReminderNotificationService {
         ),
       );
 
+  /// Shows a phone alert right away, for example when an offer request arrives.
+  Future<bool> showInstant({
+    required int id,
+    required String title,
+    required String body,
+  }) async {
+    if (!_ready) await init();
+    if (!_ready) return false;
+    try {
+      await _plugin.show(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: _details,
+        payload: 'offer_request',
+      );
+      return true;
+    } catch (e) {
+      _lastError = e.toString();
+      return false;
+    }
+  }
+
   /// Instant notification so the user can verify device alerts work.
   Future<bool> showTestNotification({
     String title = 'Reminder test',

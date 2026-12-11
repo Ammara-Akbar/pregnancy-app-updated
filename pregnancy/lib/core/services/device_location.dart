@@ -60,6 +60,44 @@ class DeviceLocation {
     return _cached;
   }
 
+  /// Last fix the phone already has, without waiting for a new GPS reading.
+  Future<DevicePlace?> lastKnown() async {
+    await refreshAccess(request: false);
+    if (access != DeviceLocationAccess.granted) return _cached;
+    try {
+      final last = await Geolocator.getLastKnownPosition();
+      if (last == null) return _cached;
+      _cached = DevicePlace(
+        latitude: last.latitude,
+        longitude: last.longitude,
+      );
+      return _cached;
+    } catch (_) {
+      return _cached;
+    }
+  }
+
+  /// Where the mother is right now, used to list same-place and nearest offers.
+  Future<DevicePlace?> hereNow() async {
+    await refreshAccess(request: false);
+    if (access != DeviceLocationAccess.granted) return _cached;
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return _cached;
+    } catch (_) {
+      return _cached;
+    }
+    final position = await _readFreshPosition();
+    if (position != null) {
+      _cached = DevicePlace(
+        latitude: position.latitude,
+        longitude: position.longitude,
+      );
+      return _cached;
+    }
+    return current(request: false);
+  }
+
   /// Fresh fix for a new offer. Saved latitude/longitude come from this.
   Future<DevicePlace> capture() async {
     await refreshAccess(request: true);

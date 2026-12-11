@@ -75,9 +75,10 @@ class NewMotherPartnerDashboardScreen extends StatefulWidget {
 }
 
 class _NewMotherPartnerDashboardScreenState
-    extends State<NewMotherPartnerDashboardScreen> {
+    extends State<NewMotherPartnerDashboardScreen> with WidgetsBindingObserver {
   int _tab = 0;
   bool _loading = true;
+  String? _actingId;
   int _offerCount = 0;
   List<_PartnerRequest> _all = const [];
 
@@ -106,32 +107,79 @@ class _NewMotherPartnerDashboardScreenState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
   Future<void> _load() async {
+    List<Map<String, dynamic>> rows = const [];
+    var offers = 0;
+    Object? failure;
     try {
-      final results = await Future.wait([
-        UserRepository.instance.getPartnerLocalSupportRequests(),
-        UserRepository.instance.getPartnerLocalImpact(),
-      ]);
+      rows = await UserRepository.instance.getPartnerLocalSupportRequests();
+    } catch (e) {
+      failure = e;
+    }
+    try {
+      final mine = await UserRepository.instance.getMyLocalOffers();
+      offers = mine.length;
+    } catch (e) {
+      failure ??= e;
+    }
+    if (!mounted) return;
+    setState(() {
+      _all = [
+        for (var i = 0; i < rows.length; i++)
+          _PartnerRequest.fromSupport(NmSupportRequest.fromMap(rows[i]), i),
+      ];
+      _offerCount = offers;
+      _loading = false;
+    });
+    if (failure != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(failure))),
+      );
+    }
+  }
+
+  Future<void> _setStatus(_PartnerRequest request, String status) async {
+    if (_actingId != null) return;
+    setState(() => _actingId = request.id);
+    try {
+      await UserRepository.instance.updateLocalSupportStatus(
+        requestId: request.id,
+        status: status,
+      );
       if (!mounted) return;
-      final rows = results[0] as List<Map<String, dynamic>>;
-      final impact = results[1] as Map<String, int>;
-      setState(() {
-        _all = [
-          for (var i = 0; i < rows.length; i++)
-            _PartnerRequest.fromSupport(NmSupportRequest.fromMap(rows[i]), i),
-        ];
-        _offerCount = impact['offers'] ?? 0;
-        _loading = false;
-      });
+      final message = switch (status) {
+        'approved' => 'Accepted. She will see Preparing on My Requests.',
+        'declined' => 'Cancelled. She will see Declined on My Requests.',
+        'delivering' => 'Marked on the way.',
+        'completed' => 'Marked delivered.',
+        _ => 'Status updated.',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      await _load();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(UserRepository.instance.messageFor(e))),
       );
+    } finally {
+      if (mounted) setState(() => _actingId = null);
     }
   }
 
@@ -323,11 +371,15 @@ class _NewMotherPartnerDashboardScreenState
                         ? ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.fromLTRB(24, 48, 24, 100),
-                            children: const [
+                            children: [
                               Text(
-                                'No requests in this tab yet. Publish an offer and mothers can ask you for it.',
+                                _tab == 1
+                                    ? 'Accepted requests show here. Mark them on the way, then delivered.'
+                                    : _tab == 2
+                                        ? 'Delivered and cancelled requests show here.'
+                                        : 'New requests show here. Accept or cancel each one. Pull to refresh.',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontWeight: FontWeight.w600,
                                   height: 1.4,
                                   color: AppColors.textMuted,
@@ -345,7 +397,12 @@ class _NewMotherPartnerDashboardScreenState
                               final r = requests[i];
                               return _RequestRow(
                                 request: r,
+                                busy: _actingId == r.id,
                                 onReview: () => _openReview(r),
+                                onAccept: () => _setStatus(r, 'approved'),
+                                onCancel: () => _setStatus(r, 'declined'),
+                                onTheWay: () => _setStatus(r, 'delivering'),
+                                onDelivered: () => _setStatus(r, 'completed'),
                               );
                             },
                           ),
@@ -465,10 +522,20 @@ class _RequestRow extends StatelessWidget {
   const _RequestRow({
     required this.request,
     required this.onReview,
+    required this.onAccept,
+    required this.onCancel,
+    required this.onTheWay,
+    required this.onDelivered,
+    required this.busy,
   });
 
   final _PartnerRequest request;
   final VoidCallback onReview;
+  final VoidCallback onAccept;
+  final VoidCallback onCancel;
+  final VoidCallback onTheWay;
+  final VoidCallback onDelivered;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -479,8 +546,10 @@ class _RequestRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.ringPink),
       ),
-      child: Row(
+      child: Column(
         children: [
+          Row(
+            children: [
           ClipOval(
             child: Image.asset(
               request.avatarAsset,
@@ -527,7 +596,7 @@ class _RequestRow extends StatelessWidget {
             ),
           ),
           OutlinedButton(
-            onPressed: onReview,
+            onPressed: busy ? null : onReview,
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.magenta,
               side: const BorderSide(color: AppColors.magenta),
@@ -538,10 +607,72 @@ class _RequestRow extends StatelessWidget {
               ),
             ),
             child: Text(
-              request.status == 'submitted' ? 'Review' : 'Update',
+              request.status == 'submitted' ? 'Review' : 'Details',
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
             ),
           ),
+            ],
+          ),
+          if (request.status == 'submitted') ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: busy ? null : onAccept,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF2F9E6B),
+                      foregroundColor: AppColors.white,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text(
+                      'Accept',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: busy ? null : onCancel,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.magenta,
+                      side: const BorderSide(color: AppColors.magenta),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (request.status == 'approved' ||
+              request.status == 'delivering') ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: busy
+                    ? null
+                    : request.status == 'approved'
+                        ? onTheWay
+                        : onDelivered,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.magenta,
+                  foregroundColor: AppColors.white,
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(
+                  request.status == 'approved'
+                      ? 'Mark on the way'
+                      : 'Mark delivered',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -140,7 +140,51 @@ service cloud.firestore {
         }
 
         match /notifications/{notificationId} {
-          allow read, write: if request.auth != null && request.auth.uid == userId;
+          allow read, update, delete: if request.auth != null && request.auth.uid == userId;
+          allow create: if request.auth != null && (
+            request.auth.uid == userId
+            || (
+              request.resource.data.type == 'offer_request'
+              && request.resource.data.actionStatus == 'pending'
+              && request.resource.data.sourceId is string
+              && request.resource.data.sourceId.size() > 0
+              && request.resource.data.sourceId.size() <= 128
+              && notificationId == 'offer_req_' + request.resource.data.sourceId
+              && request.resource.data.title is string
+              && request.resource.data.title.size() > 0
+              && request.resource.data.title.size() <= 120
+              && exists(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId))
+              && get(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)).data.partnerId == userId
+              && get(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)).data.authorId == request.auth.uid
+              && get(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)).data.status == 'submitted'
+            )
+            || (
+              request.resource.data.type == 'support_message'
+              && request.resource.data.sourceId is string
+              && request.resource.data.sourceId.size() > 0
+              && request.resource.data.sourceId.size() <= 128
+              && request.resource.data.messageId is string
+              && request.resource.data.messageId.size() > 0
+              && request.resource.data.messageId.size() <= 128
+              && notificationId == 'support_msg_' + request.resource.data.messageId
+              && request.resource.data.title is string
+              && request.resource.data.title.size() > 0
+              && request.resource.data.title.size() <= 120
+              && exists(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId))
+              && exists(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)/messages/$(request.resource.data.messageId))
+              && get(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)/messages/$(request.resource.data.messageId)).data.authorId == request.auth.uid
+              && (
+                (
+                  get(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)).data.authorId == request.auth.uid
+                  && get(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)).data.partnerId == userId
+                )
+                || (
+                  get(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)).data.partnerId == request.auth.uid
+                  && get(/databases/$(database)/documents/localSupportRequests/$(request.resource.data.sourceId)).data.authorId == userId
+                )
+              )
+            )
+          );
         }
 
         match /affirmations/{docId} {
@@ -305,6 +349,7 @@ service cloud.firestore {
       );
       allow create: if request.auth != null
           && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.partnerId != request.auth.uid
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 120;

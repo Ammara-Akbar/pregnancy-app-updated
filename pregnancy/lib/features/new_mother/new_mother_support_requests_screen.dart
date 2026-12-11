@@ -207,13 +207,26 @@ class _NewMotherSupportRequestsScreenState
                     else if (_tab == 0 && _ongoing.isEmpty)
                       const _EmptyRequests(
                         message:
-                            'No requests yet. Open an offer and tap Request This Support.',
+                            'No requests yet. Open an offer and tap Request This Support. You can request as many offers as you need.',
                       )
                     else if (_tab == 1 && _past.isEmpty)
                       const _EmptyRequests(
                         message: 'Finished support will show up here.',
                       )
-                    else if (_tab == 0)
+                    else if (_tab == 0) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          _ongoing.length == 1
+                              ? '1 offer requested'
+                              : '${_ongoing.length} offers requested',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
                       for (final request in _ongoing) ...[
                         _OngoingCard(
                           request: request,
@@ -221,7 +234,8 @@ class _NewMotherSupportRequestsScreenState
                           onMarkReceived: () => _markReceived(request),
                         ),
                         const SizedBox(height: 12),
-                      ]
+                      ],
+                    ]
                     else
                       for (final request in _past) ...[
                         _PastCard(

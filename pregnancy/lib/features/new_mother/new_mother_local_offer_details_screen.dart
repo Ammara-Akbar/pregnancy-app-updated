@@ -25,6 +25,7 @@ class NewMotherLocalOfferDetailsScreen extends StatefulWidget {
     this.offerId = '',
     this.initiallyLiked = false,
     this.partnerId = '',
+    this.authorId = '',
     this.catalog = true,
     this.categories = const [],
     this.providerName = 'Happy Kitchen',
@@ -42,6 +43,7 @@ class NewMotherLocalOfferDetailsScreen extends StatefulWidget {
   final String offerId;
   final bool initiallyLiked;
   final String partnerId;
+  final String authorId;
   final bool catalog;
   final List<String> categories;
   final String providerName;
@@ -91,8 +93,13 @@ class _NewMotherLocalOfferDetailsScreenState
     }
   }
 
+  bool get _ownOffer => UserRepository.instance.ownsLocalOffer(
+        partnerId: widget.partnerId,
+        authorId: widget.authorId,
+      );
+
   Future<void> _request() async {
-    if (_requesting) return;
+    if (_requesting || _ownOffer) return;
     setState(() => _requesting = true);
     final provider = widget.providerName.trim().isNotEmpty
         ? widget.providerName.trim()
@@ -311,7 +318,22 @@ class _NewMotherLocalOfferDetailsScreenState
                 20,
                 16 + MediaQuery.paddingOf(context).bottom,
               ),
-              child: SizedBox(
+              child: _ownOffer
+                  ? const SizedBox(
+                      height: 54,
+                      child: Center(
+                        child: Text(
+                          'This is your offer',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                    )
+                  : SizedBox(
                 width: double.infinity,
                 height: 54,
                 child: FilledButton(
