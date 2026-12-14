@@ -250,6 +250,20 @@ class _NewMotherNotificationsScreenState
         deepLink == 'meals' ||
         deepLink == 'custom') {
       page = const PregnantRemindersScreen(journeyId: _journeyId);
+    } else if (type == 'help_message') {
+      final sourceId = item['sourceId']?.toString() ?? '';
+      final peer = item['peerName']?.toString().trim() ?? '';
+      final name = peer.isEmpty ? 'Mother' : peer;
+      final requestThread =
+          (item['id']?.toString() ?? '').startsWith('help_req_msg_');
+      if (sourceId.isNotEmpty) {
+        page = NewMotherPrivateChatScreen(
+          offerId: requestThread ? null : sourceId,
+          helpRequestId: requestThread ? sourceId : null,
+          peerName: name,
+          peerInitial: name[0].toUpperCase(),
+        );
+      }
     } else if (type == 'support_message' || deepLink == 'support_chat') {
       final requestId = item['sourceId']?.toString() ?? '';
       final peer = item['peerName']?.toString().trim() ?? '';

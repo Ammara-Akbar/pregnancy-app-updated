@@ -3,21 +3,21 @@ import 'package:flutter/services.dart';
 
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
 
 abstract final class _WtPeach {
-  static const bgTop = Color(0xFFFFE8DC);
-  static const bgMid = Color(0xFFFFD2C2);
-  static const cream = Color(0xFFFFF9F5);
-  static const magenta = Color(0xFFC24D7F);
-  static const coral = Color(0xFFE06A45);
-  static const ink = Color(0xFF4A2A24);
-  static const muted = Color(0xFF8A6A62);
-  static const white = Colors.white;
-  static const border = Color(0xFFFFD2C2);
-  static const teal = Color(0xFF2F8F8A);
-  static const warn = Color(0xFFD4783A);
+  static const bgTop = AppColors.softPink;
+  static const cream = AppColors.softPink;
+  static const magenta = AppColors.magenta;
+  static const coral = AppColors.magenta;
+  static const ink = AppColors.textDark;
+  static const muted = AppColors.textMuted;
+  static const white = AppColors.white;
+  static const border = AppColors.ringPink;
+  static const teal = AppColors.iconHealth;
+  static const warn = AppColors.iconMedicine;
 }
 
 class PregnantWeightTrackerScreen extends StatefulWidget {
@@ -655,7 +655,7 @@ class _PregnantWeightTrackerScreenState
                                             ? _WtPeach.teal.withValues(
                                                 alpha: 0.14,
                                               )
-                                            : const Color(0xFFFFF0E4),
+                                            : AppColors.blush,
                                         borderRadius: BorderRadius.circular(20),
                                       ),
                                       child: Text(
@@ -862,8 +862,8 @@ class _PregnantWeightTrackerScreenState
                               decoration: BoxDecoration(
                                 gradient: const LinearGradient(
                                   colors: [
-                                    Color(0xFFFFD2C2),
-                                    Color(0xFFFFE8DC),
+                                    AppColors.blush,
+                                    AppColors.softPink,
                                   ],
                                 ),
                                 borderRadius: BorderRadius.circular(18),
@@ -1041,12 +1041,12 @@ class _PregnantWeightTrackerScreenState
                                   alignment: Alignment.centerRight,
                                   padding: const EdgeInsets.only(right: 18),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFFFE8E8),
+                                    color: AppColors.mistPink,
                                     borderRadius: BorderRadius.circular(14),
                                   ),
                                   child: const Icon(
                                     Icons.delete_outline_rounded,
-                                    color: Color(0xFFD32F2F),
+                                    color: AppColors.magenta,
                                   ),
                                 ),
                                 child: Material(

@@ -199,6 +199,20 @@ service cloud.firestore {
               )
             )
             || (
+              request.resource.data.type == 'help_message'
+              && request.resource.data.sourceId is string
+              && request.resource.data.messageId is string
+              && notificationId == 'help_req_msg_' + request.resource.data.messageId
+              && exists(/databases/$(database)/documents/communityHelpRequests/$(request.resource.data.sourceId))
+              && exists(/databases/$(database)/documents/communityHelpRequests/$(request.resource.data.sourceId)/messages/$(request.resource.data.messageId))
+              && get(/databases/$(database)/documents/communityHelpRequests/$(request.resource.data.sourceId)/messages/$(request.resource.data.messageId)).data.authorId == request.auth.uid
+              && request.auth.uid != userId
+              && (
+                get(/databases/$(database)/documents/communityHelpRequests/$(request.resource.data.sourceId)).data.authorId == userId
+                || get(/databases/$(database)/documents/communityHelpRequests/$(request.resource.data.sourceId)/messages/$(request.resource.data.messageId)).data.toUserId == userId
+              )
+            )
+            || (
               request.resource.data.type == 'help_offer'
               && request.resource.data.sourceId is string
               && request.resource.data.sourceId.size() > 0
@@ -345,6 +359,16 @@ service cloud.firestore {
       allow update: if request.auth != null;
       allow delete: if request.auth != null
           && resource.data.authorId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null
+            && request.resource.data.authorId == request.auth.uid
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 2000;
+        allow update, delete: if false;
+      }
     }
 
     // New-mother help offers + private chat thread.

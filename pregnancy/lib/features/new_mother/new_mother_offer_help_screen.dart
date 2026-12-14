@@ -21,12 +21,16 @@ class NewMotherOfferHelpScreen extends StatefulWidget {
     this.requestId,
     this.needId,
     this.requesterName,
+    this.groupNames = const [],
+    this.groupIdsByName = const {},
   });
 
   final String journeyId;
   final String? requestId;
   final String? needId;
   final String? requesterName;
+  final List<String> groupNames;
+  final Map<String, String> groupIdsByName;
 
   @override
   State<NewMotherOfferHelpScreen> createState() =>
@@ -45,6 +49,7 @@ class _NewMotherOfferHelpScreenState extends State<NewMotherOfferHelpScreen> {
   late final Set<String> _selected;
   final _note = TextEditingController();
   bool _publishing = false;
+  late String _shareWith;
 
   bool get _forRequest => (widget.requestId ?? '').trim().isNotEmpty;
 
@@ -53,7 +58,25 @@ class _NewMotherOfferHelpScreenState extends State<NewMotherOfferHelpScreen> {
     super.initState();
     final need = widget.needId?.trim() ?? '';
     _selected = {need.isEmpty ? 'meals' : need};
+    _shareWith = _shareOptions.first;
   }
+
+  List<String> get _shareOptions {
+    final named = <String>[];
+    for (final entry in widget.groupIdsByName.entries) {
+      final name = entry.key.trim();
+      if (name.isEmpty || entry.value.trim().isEmpty) continue;
+      if (named.contains(name)) continue;
+      named.add(name);
+    }
+    if (named.isNotEmpty) return named;
+    final groups = widget.groupNames.where((e) => e.trim().isNotEmpty).toList();
+    if (groups.isEmpty) return const ['My Local Moms Group'];
+    return groups;
+  }
+
+  String get _selectedGroupId =>
+      widget.groupIdsByName[_shareWith]?.trim() ?? '';
 
   @override
   void dispose() {
@@ -75,6 +98,15 @@ class _NewMotherOfferHelpScreenState extends State<NewMotherOfferHelpScreen> {
 
   Future<void> _publish() async {
     if (_publishing || _selected.isEmpty) return;
+    if (!_forRequest && _selectedGroupId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Choose a community to send this offer to'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     setState(() => _publishing = true);
     try {
       final labels = [
@@ -87,6 +119,8 @@ class _NewMotherOfferHelpScreenState extends State<NewMotherOfferHelpScreen> {
         optionLabels: labels,
         note: _note.text.trim(),
         requestId: widget.requestId,
+        groupId: _forRequest ? '' : _selectedGroupId,
+        shareWith: _forRequest ? '' : _shareWith,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -95,7 +129,7 @@ class _NewMotherOfferHelpScreenState extends State<NewMotherOfferHelpScreen> {
           content: Text(
             _forRequest
                 ? 'Your offer was sent. They can accept it from My Requests.'
-                : 'Your offer is visible to other mothers.',
+                : 'Your offer is posted',
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -183,6 +217,48 @@ class _NewMotherOfferHelpScreenState extends State<NewMotherOfferHelpScreen> {
                       onTap: () => _toggle(option.id),
                     ),
                     const SizedBox(height: 14),
+                  ],
+                  if (!_forRequest) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Send to community',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textDark,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: _shareOptions.contains(_shareWith)
+                          ? _shareWith
+                          : _shareOptions.first,
+                      items: [
+                        for (final name in _shareOptions)
+                          DropdownMenuItem(value: name, child: Text(name)),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _shareWith = value);
+                      },
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: AppColors.white,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(color: AppColors.ringPink),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(color: AppColors.ringPink),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                   ],
                   const SizedBox(height: 10),
                   const Text(

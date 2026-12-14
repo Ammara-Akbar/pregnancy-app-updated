@@ -3049,6 +3049,7 @@ class UserRepository {
       'type': raw['type']?.toString() ?? 'system',
       'sourceId': raw['sourceId']?.toString() ?? '',
       'screen': raw['screen']?.toString() ?? '',
+      'peerName': raw['peerName']?.toString() ?? '',
       'deepLink': raw['deepLink']?.toString() ?? '',
       'actionStatus': raw['actionStatus']?.toString() ?? '',
       'isRead': raw['isRead'] == true,
@@ -9541,6 +9542,7 @@ class UserRepository {
     String? replyToId,
     String? replyToText,
     String? replyToAuthorName,
+    Map<String, String>? card,
   }) async {
     final uid = _uid;
     if (uid == null) throw StateError('No signed-in user');
@@ -9589,6 +9591,9 @@ class UserRepository {
         'replyToText': replyToText,
       if (replyToAuthorName != null && replyToAuthorName.isNotEmpty)
         'replyToAuthorName': replyToAuthorName,
+      if (card != null)
+        for (final entry in card.entries)
+          if (entry.value.isNotEmpty) entry.key: entry.value,
     };
 
     final batch = _db.batch();
@@ -10609,6 +10614,7 @@ class UserRepository {
     required String needLabel,
     required String details,
     required String shareWith,
+    String groupId = '',
     required int startMs,
     required int endMs,
   }) async {
@@ -10631,6 +10637,7 @@ class UserRepository {
       'needLabel': needLabel,
       'details': cleaned,
       'shareWith': shareWith,
+      'groupId': groupId.trim(),
       'startMs': startMs,
       'endMs': endMs,
       'status': 'open',
@@ -10862,6 +10869,8 @@ class UserRepository {
     required List<String> optionLabels,
     required String note,
     String? requestId,
+    String groupId = '',
+    String shareWith = '',
   }) async {
     final uid = _uid;
     if (uid == null) throw StateError('No signed-in user');
@@ -10874,6 +10883,8 @@ class UserRepository {
     String toUserName = '';
     String needLabel = optionLabels.isNotEmpty ? optionLabels.first : 'Help';
     var linkedRequestId = requestId?.trim() ?? '';
+    var linkedGroupId = groupId.trim();
+    var linkedShare = shareWith.trim();
 
     if (linkedRequestId.isNotEmpty) {
       final existing = await _helpOffersCol
@@ -10891,7 +10902,16 @@ class UserRepository {
         toUserId = data['authorId']?.toString() ?? '';
         toUserName = data['authorName']?.toString() ?? '';
         needLabel = data['needLabel']?.toString() ?? needLabel;
+        if (linkedGroupId.isEmpty) {
+          linkedGroupId = data['groupId']?.toString().trim() ?? '';
+        }
+        if (linkedShare.isEmpty) {
+          linkedShare = data['shareWith']?.toString().trim() ?? '';
+        }
       }
+    }
+    if (linkedRequestId.isEmpty && linkedGroupId.isEmpty) {
+      throw StateError('Choose a community to send this offer to');
     }
 
     final payload = <String, dynamic>{
@@ -10905,6 +10925,8 @@ class UserRepository {
       'optionLabels': optionLabels,
       'note': note.trim(),
       'requestId': linkedRequestId,
+      'groupId': linkedGroupId,
+      'shareWith': linkedShare,
       'toUserId': toUserId,
       'toUserName': toUserName,
       'needLabel': needLabel,
@@ -10970,8 +10992,19 @@ class UserRepository {
     }
   }
 
+  bool _helpRequestVisibleTo(
+    Map<String, dynamic> data,
+    Set<String> joinedGroupIds,
+  ) {
+    final groupId = data['groupId']?.toString().trim() ?? '';
+    if (groupId.isEmpty) return true;
+    return joinedGroupIds.contains(groupId);
+  }
+
   Future<List<Map<String, dynamic>>> getOpenHelpRequests() async {
     final uid = _uid;
+    final joined = (await getJoinedCommunityGroups(journeyId: 'new_mother'))
+        .toSet();
     try {
       final snap = await _helpRequestsCol
           .where('status', isEqualTo: 'open')
@@ -10981,7 +11014,8 @@ class UserRepository {
         for (final doc in snap.docs)
           if ((doc.data()['journeyType']?.toString() ?? 'new_mother') ==
                   'new_mother' &&
-              doc.data()['authorId']?.toString() != uid)
+              doc.data()['authorId']?.toString() != uid &&
+              _helpRequestVisibleTo(doc.data(), joined))
             {'id': doc.id, ...doc.data()},
       ];
       items.sort((a, b) {
@@ -11043,6 +11077,15 @@ class UserRepository {
     } else {
       await _writeLocalHelpOffers(journeyId, byId.values.toList());
     }
+    final joined = (await getJoinedCommunityGroups(journeyId: 'new_mother'))
+        .toSet();
+    byId.removeWhere((_, data) {
+      final group = data['groupId']?.toString().trim() ?? '';
+      if (group.isEmpty) return false;
+      if (data['authorId']?.toString() == uid) return false;
+      if (data['toUserId']?.toString() == uid) return false;
+      return !joined.contains(group);
+    });
     final items = byId.values.toList();
     items.sort((a, b) {
       final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
@@ -11256,6 +11299,94 @@ class UserRepository {
       body: '$authorName: ${_alertPreview(cleaned)}',
       type: 'help_message',
       sourceId: offerId,
+      screen: 'chat',
+      messageId: msgRef.id,
+      peerName: authorName,
+    );
+  }
+
+  Stream<List<Map<String, dynamic>>> watchHelpRequestMessages({
+    required String requestId,
+    int limit = 120,
+  }) {
+    return _helpRequestsCol
+        .doc(requestId)
+        .collection('messages')
+        .orderBy('createdAtMs', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snap) {
+          final items = [
+            for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
+          ];
+          return items.reversed.toList();
+        });
+  }
+
+  Future<void> sendHelpRequestMessage({
+    required String requestId,
+    required String text,
+    String peerId = '',
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('No signed-in user');
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) throw StateError('Message cannot be empty');
+    if (cleaned.length > 2000) throw StateError('Message is too long');
+
+    final requestSnap = await _helpRequestsCol.doc(requestId).get();
+    final request = requestSnap.data() ?? const <String, dynamic>{};
+    final authorId = request['authorId']?.toString() ?? '';
+    var recipientId = uid == authorId ? peerId.trim() : authorId;
+    if (uid == authorId && recipientId.isEmpty) {
+      final earlier = await _helpRequestsCol
+          .doc(requestId)
+          .collection('messages')
+          .limit(30)
+          .get();
+      var latest = 0;
+      for (final doc in earlier.docs) {
+        final other = doc.data()['authorId']?.toString() ?? '';
+        final ms = (doc.data()['createdAtMs'] as num?)?.toInt() ?? 0;
+        if (other.isEmpty || other == uid || ms < latest) continue;
+        latest = ms;
+        recipientId = other;
+      }
+    }
+    if (recipientId.isEmpty || recipientId == uid) {
+      throw StateError('This person cannot be messaged');
+    }
+
+    var authorName = 'Member';
+    try {
+      final profile = await getProfile(uid);
+      final name = profile?.displayName.trim();
+      if (name != null && name.isNotEmpty) authorName = name;
+    } catch (_) {
+      final authName = _auth.currentUser?.displayName?.trim();
+      if (authName != null && authName.isNotEmpty) authorName = authName;
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final msgRef = _helpRequestsCol.doc(requestId).collection('messages').doc();
+    await msgRef.set({
+      'text': cleaned,
+      'authorId': uid,
+      'authorName': authorName,
+      'toUserId': recipientId,
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdAtMs': nowMs,
+    });
+    await _writeCommunityAlert(
+      recipientId: recipientId,
+      journeyId: request['journeyId']?.toString().isNotEmpty == true
+          ? request['journeyId'].toString()
+          : 'new_mother',
+      notificationId: 'help_req_msg_${msgRef.id}',
+      title: 'New message',
+      body: '$authorName: ${_alertPreview(cleaned)}',
+      type: 'help_message',
+      sourceId: requestId,
       screen: 'chat',
       messageId: msgRef.id,
       peerName: authorName,

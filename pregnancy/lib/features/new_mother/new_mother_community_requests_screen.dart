@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
+import 'community_help_card.dart';
 import 'new_mother_community_help_request_screen.dart';
 import 'new_mother_community_request_detail_screen.dart';
 import 'new_mother_private_chat_screen.dart';
@@ -26,12 +27,16 @@ class NewMotherCommunityRequestsScreen extends StatefulWidget {
     this.showBack = true,
     this.embedded = false,
     this.groupNames = const ['My Local Moms Group'],
+    this.groupIdsByName = const {},
+    this.focusId = '',
   });
 
   final String journeyId;
   final bool showBack;
   final bool embedded;
   final List<String> groupNames;
+  final Map<String, String> groupIdsByName;
+  final String focusId;
 
   @override
   State<NewMotherCommunityRequestsScreen> createState() =>
@@ -41,6 +46,7 @@ class NewMotherCommunityRequestsScreen extends StatefulWidget {
 class _NewMotherCommunityRequestsScreenState
     extends State<NewMotherCommunityRequestsScreen> {
   int _tab = 0;
+  final _focusKey = GlobalKey();
   bool _loading = true;
   List<Map<String, dynamic>> _requests = const [];
   Map<String, List<Map<String, dynamic>>> _offers = const {};
@@ -71,11 +77,32 @@ class _NewMotherCommunityRequestsScreenState
             await UserRepository.instance.getHelpOffersForRequest(id);
       }
       if (!mounted) return;
+      final focus = widget.focusId.trim();
+      var tab = _tab;
+      if (focus.isNotEmpty) {
+        for (final request in items) {
+          if (request['id']?.toString() != focus) continue;
+          final status = request['status']?.toString() ?? 'open';
+          tab = status == 'completed' || status == 'cancelled' ? 1 : 0;
+        }
+      }
       setState(() {
         _requests = items;
         _offers = offers;
+        _tab = tab;
         _loading = false;
       });
+      if (focus.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final target = _focusKey.currentContext;
+          if (target == null) return;
+          Scrollable.ensureVisible(
+            target,
+            alignment: 0.15,
+            duration: const Duration(milliseconds: 280),
+          );
+        });
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -113,16 +140,7 @@ class _NewMotherCommunityRequestsScreenState
     return '${day(start)} – ${day(end)}';
   }
 
-  IconData _iconForNeed(String needId) {
-    return switch (needId) {
-      'meals' => Icons.dinner_dining_rounded,
-      'groceries' => Icons.shopping_cart_outlined,
-      'baby' => Icons.child_care_outlined,
-      'errands' => Icons.directions_car_outlined,
-      'emotional' => Icons.favorite_border_rounded,
-      _ => Icons.volunteer_activism_rounded,
-    };
-  }
+  IconData _iconForNeed(String needId) => helpNeedIcon(needId);
 
   String _formatWhen(int ms) {
     if (ms <= 0) return '';
@@ -341,6 +359,7 @@ class _NewMotherCommunityRequestsScreenState
         builder: (_) => NewMotherCommunityHelpRequestScreen(
           journeyId: widget.journeyId,
           groupNames: widget.groupNames,
+          groupIdsByName: widget.groupIdsByName,
         ),
       ),
     );
@@ -483,6 +502,12 @@ class _NewMotherCommunityRequestsScreenState
                         ),
                         children: [
                           for (final request in items) ...[
+                            KeyedSubtree(
+                              key: request['id']?.toString() == widget.focusId
+                                  ? _focusKey
+                                  : ValueKey(request['id']),
+                              child: Column(
+                                children: [
                             if ((request['status']?.toString() ?? '') ==
                                     'matched' ||
                                 (request['status']?.toString() ?? '') ==
@@ -543,6 +568,9 @@ class _NewMotherCommunityRequestsScreenState
                                 onDelete: () => _delete(request),
                               ),
                             const SizedBox(height: 12),
+                                ],
+                              ),
+                            ),
                           ],
                         ],
                       ),
@@ -827,72 +855,14 @@ class _AwaitingCard extends StatelessWidget {
       if (when.isNotEmpty) when,
       if (group.trim().isNotEmpty) group.trim(),
     ].join(' · ');
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onOpen,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 4, 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.ringPink),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppColors.softPink,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: AppColors.iconFamily, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    if (meta.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        meta,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.magenta,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              _RequestMenu(onOpen: onOpen, onDelete: onDelete),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.35,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textMuted,
-            ),
-          ),
+    return CommunityRequestCard(
+      title: title,
+      subtitle: subtitle,
+      icon: icon,
+      meta: meta,
+      onTap: onOpen,
+      trailing: _RequestMenu(onOpen: onOpen, onDelete: onDelete),
+      children: [
           if (offers.isNotEmpty) ...[
             const SizedBox(height: 12),
             const Text(
@@ -929,10 +899,7 @@ class _AwaitingCard extends StatelessWidget {
               ),
             ),
           ],
-        ],
-      ),
-        ),
-      ),
+      ],
     );
   }
 }

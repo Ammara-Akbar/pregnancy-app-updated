@@ -3,23 +3,23 @@ import 'package:flutter/services.dart';
 
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
 
 abstract final class _BpPeach {
-  static const bgTop = Color(0xFFFFE8DC);
-  static const bgMid = Color(0xFFFFD2C2);
-  static const cream = Color(0xFFFFF9F5);
-  static const magenta = Color(0xFFC24D7F);
-  static const coral = Color(0xFFE06A45);
-  static const ink = Color(0xFF4A2A24);
-  static const muted = Color(0xFF8A6A62);
-  static const white = Colors.white;
-  static const border = Color(0xFFFFD2C2);
-  static const teal = Color(0xFF2F8F8A);
-  static const warn = Color(0xFFD4783A);
-  static const urgent = Color(0xFFD64545);
-  static const softBlue = Color(0xFF5B8FB8);
+  static const bgTop = AppColors.softPink;
+  static const cream = AppColors.softPink;
+  static const magenta = AppColors.magenta;
+  static const coral = AppColors.magenta;
+  static const ink = AppColors.textDark;
+  static const muted = AppColors.textMuted;
+  static const white = AppColors.white;
+  static const border = AppColors.ringPink;
+  static const teal = AppColors.iconHealth;
+  static const warn = AppColors.iconMedicine;
+  static const urgent = AppColors.burgundy;
+  static const softBlue = AppColors.iconBlue;
 }
 
 enum _BpCategory { low, normal, elevated, high }
@@ -1437,7 +1437,7 @@ class _BpReadingSheetState extends State<_BpReadingSheet> {
                           }
                         });
                       },
-                      selectedColor: const Color(0xFFFFF0E4),
+                      selectedColor: AppColors.blush,
                       checkmarkColor: _BpPeach.urgent,
                       labelStyle: TextStyle(
                         fontSize: 12.5,
@@ -1461,7 +1461,7 @@ class _BpReadingSheetState extends State<_BpReadingSheet> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF0E4),
+                  color: AppColors.blush,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: _BpPeach.urgent.withValues(alpha: 0.35),

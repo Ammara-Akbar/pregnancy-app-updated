@@ -22,10 +22,12 @@ class NewMotherCommunityHelpRequestScreen extends StatefulWidget {
     super.key,
     this.journeyId = 'new_mother',
     this.groupNames = const ['My Local Moms Group'],
+    this.groupIdsByName = const {},
   });
 
   final String journeyId;
   final List<String> groupNames;
+  final Map<String, String> groupIdsByName;
 
   @override
   State<NewMotherCommunityHelpRequestScreen> createState() =>
@@ -83,8 +85,8 @@ class _NewMotherCommunityHelpRequestScreenState
   @override
   void initState() {
     super.initState();
-    final groups = widget.groupNames.where((e) => e.trim().isNotEmpty).toList();
-    _shareWith = groups.isEmpty ? 'My Local Moms Group' : groups.first;
+    final groups = _shareOptions;
+    _shareWith = groups.first;
     final start = DateTime.now();
     final today = DateTime(start.year, start.month, start.day);
     _dates = DateTimeRange(
@@ -159,10 +161,21 @@ class _NewMotherCommunityHelpRequestScreenState
   }
 
   List<String> get _shareOptions {
+    final named = <String>[];
+    for (final entry in widget.groupIdsByName.entries) {
+      final name = entry.key.trim();
+      if (name.isEmpty || entry.value.trim().isEmpty) continue;
+      if (named.contains(name)) continue;
+      named.add(name);
+    }
+    if (named.isNotEmpty) return named;
     final groups = widget.groupNames.where((e) => e.trim().isNotEmpty).toList();
     if (groups.isEmpty) return const ['My Local Moms Group'];
     return groups;
   }
+
+  String get _selectedGroupId =>
+      widget.groupIdsByName[_shareWith]?.trim() ?? '';
 
   Future<void> _pickDates() async {
     final now = DateTime.now();
@@ -219,6 +232,15 @@ class _NewMotherCommunityHelpRequestScreenState
       );
       return;
     }
+    if (_selectedGroupId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Choose a community to send this request to'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     setState(() => _posting = true);
     try {
       final need = _needs.firstWhere(
@@ -231,14 +253,15 @@ class _NewMotherCommunityHelpRequestScreenState
         needLabel: need.label,
         details: details,
         shareWith: _shareWith,
+        groupId: _selectedGroupId,
         startMs: range.start.millisecondsSinceEpoch,
         endMs: range.end.millisecondsSinceEpoch,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Help request posted to your group'),
+        SnackBar(
+          content: const Text('Help request posted'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -490,7 +513,7 @@ class _NewMotherCommunityHelpRequestScreenState
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    'Share with',
+                    'Send to community',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,

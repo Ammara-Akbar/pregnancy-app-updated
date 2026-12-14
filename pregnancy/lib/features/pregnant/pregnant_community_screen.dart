@@ -322,6 +322,7 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
 
   Future<void> _openHelpRequest() async {
     final names = _communityGroupNames();
+    final ids = _communityGroupIdsByName();
     final posted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => NewMotherCommunityHelpRequestScreen(
@@ -329,6 +330,7 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
           groupNames: names.isEmpty
               ? const ['My Local Moms Group']
               : names,
+          groupIdsByName: ids,
         ),
       ),
     );
@@ -442,7 +444,11 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
   Future<void> _openOfferHelp() async {
     final offered = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => NewMotherOfferHelpScreen(journeyId: _journeyId),
+        builder: (_) => NewMotherOfferHelpScreen(
+          journeyId: _journeyId,
+          groupNames: _communityGroupNames(),
+          groupIdsByName: _communityGroupIdsByName(),
+        ),
       ),
     );
     if (offered == true && mounted) {
@@ -885,12 +891,15 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
                       showBack: false,
                       embedded: true,
                       groupNames: _communityGroupNames(),
+                      groupIdsByName: _communityGroupIdsByName(),
                     )
                   : _tab == 3 && _isNewMother
                       ? NewMotherCommunityOffersScreen(
                           journeyId: _journeyId,
                           showBack: false,
                           embedded: true,
+                          groupNames: _communityGroupNames(),
+                          groupIdsByName: _communityGroupIdsByName(),
                         )
                       : RefreshIndicator(
                           color: AppColors.magenta,

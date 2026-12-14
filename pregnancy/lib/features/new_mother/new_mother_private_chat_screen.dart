@@ -24,6 +24,8 @@ class NewMotherPrivateChatScreen extends StatefulWidget {
     super.key,
     this.offerId,
     this.supportRequestId,
+    this.helpRequestId,
+    this.peerId,
     this.peerName = 'Helper',
     this.peerInitial = 'H',
     this.peerAvatarAsset = 'assets/images/bride_community_avatar1.png',
@@ -33,6 +35,8 @@ class NewMotherPrivateChatScreen extends StatefulWidget {
 
   final String? offerId;
   final String? supportRequestId;
+  final String? helpRequestId;
+  final String? peerId;
   final String peerName;
   final String peerInitial;
   final String peerAvatarAsset;
@@ -65,6 +69,12 @@ class _NewMotherPrivateChatScreenState
     return id;
   }
 
+  String? get _helpRequestId {
+    final id = widget.helpRequestId?.trim();
+    if (id == null || id.isEmpty) return null;
+    return id;
+  }
+
   void _applyRows(List<Map<String, dynamic>> rows) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (!mounted) return;
@@ -88,7 +98,19 @@ class _NewMotherPrivateChatScreenState
   void initState() {
     super.initState();
     final supportRequestId = _supportRequestId;
+    final helpRequestId = _helpRequestId;
     final offerId = _offerId;
+    if (helpRequestId != null) {
+      UserRepository.instance.markCommunityAlertsSeen(
+        journeyId: 'new_mother',
+        screen: 'chat',
+        sourceId: helpRequestId,
+      );
+      _sub = UserRepository.instance
+          .watchHelpRequestMessages(requestId: helpRequestId)
+          .listen(_applyRows);
+      return;
+    }
     if (supportRequestId != null) {
       UserRepository.instance.markCommunityAlertsSeen(
         journeyId: 'new_mother',
@@ -115,7 +137,14 @@ class _NewMotherPrivateChatScreenState
   void dispose() {
     final offerId = _offerId;
     final supportRequestId = _supportRequestId;
-    if (supportRequestId != null) {
+    final helpRequestId = _helpRequestId;
+    if (helpRequestId != null) {
+      UserRepository.instance.markCommunityAlertsSeen(
+        journeyId: 'new_mother',
+        screen: 'chat',
+        sourceId: helpRequestId,
+      );
+    } else if (supportRequestId != null) {
       UserRepository.instance.markCommunityAlertsSeen(
         journeyId: 'new_mother',
         screen: 'chat',
@@ -147,8 +176,9 @@ class _NewMotherPrivateChatScreenState
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
     final supportRequestId = _supportRequestId;
+    final helpRequestId = _helpRequestId;
     final offerId = _offerId;
-    if (supportRequestId == null && offerId == null) {
+    if (supportRequestId == null && helpRequestId == null && offerId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Open Contact Supporter from My Requests to send this.'),
@@ -158,7 +188,13 @@ class _NewMotherPrivateChatScreenState
     }
     setState(() => _sending = true);
     try {
-      if (supportRequestId != null) {
+      if (helpRequestId != null) {
+        await UserRepository.instance.sendHelpRequestMessage(
+          requestId: helpRequestId,
+          text: text,
+          peerId: widget.peerId ?? '',
+        );
+      } else if (supportRequestId != null) {
         await UserRepository.instance.sendLocalSupportMessage(
           requestId: supportRequestId,
           text: text,

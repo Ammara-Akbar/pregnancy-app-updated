@@ -4,6 +4,11 @@ import 'package:flutter/services.dart';
 
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
+import '../new_mother/community_help_card.dart';
+import '../new_mother/new_mother_community_offers_screen.dart';
+import '../new_mother/new_mother_community_requests_screen.dart';
+import '../new_mother/new_mother_offer_help_screen.dart';
+import '../new_mother/new_mother_private_chat_screen.dart';
 
 class BrideGroupChatScreen extends StatefulWidget {
   const BrideGroupChatScreen({
@@ -246,6 +251,84 @@ class _BrideGroupChatScreenState extends State<BrideGroupChatScreen> {
     final da = DateTime.fromMillisecondsSinceEpoch(a);
     final db = DateTime.fromMillisecondsSinceEpoch(b);
     return da.year == db.year && da.month == db.month && da.day == db.day;
+  }
+
+  bool _isHelpCard(Map<String, dynamic> message) {
+    final kind = message['cardKind']?.toString() ?? '';
+    return kind == 'help_request' || kind == 'help_offer';
+  }
+
+  Future<void> _openPostedCard(Map<String, dynamic> message) async {
+    final kind = message['cardKind']?.toString() ?? '';
+    final id = message['cardId']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final mine = message['authorId']?.toString() == _uid;
+    final page = kind == 'help_request' && mine
+        ? NewMotherCommunityRequestsScreen(
+            journeyId: widget.journeyId,
+            focusId: id,
+          )
+        : NewMotherCommunityOffersScreen(
+            journeyId: widget.journeyId,
+            focusId: id,
+            initialTab: kind == 'help_offer' ? 1 : 0,
+          );
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => page),
+    );
+  }
+
+  Future<void> _runPostedCardAction(Map<String, dynamic> message) async {
+    final kind = message['cardKind']?.toString() ?? '';
+    final id = message['cardId']?.toString() ?? '';
+    if (id.isEmpty) return;
+    if (kind == 'help_request') {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => NewMotherOfferHelpScreen(
+            journeyId: widget.journeyId,
+            requestId: id,
+            needId: message['cardNeedId']?.toString(),
+            requesterName: message['cardPeerName']?.toString(),
+          ),
+        ),
+      );
+      return;
+    }
+    try {
+      await UserRepository.instance.acceptHelpOffer(
+        offerId: id,
+        journeyId: widget.journeyId,
+      );
+      if (!mounted) return;
+      await _messagePostedCard(message);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _messagePostedCard(Map<String, dynamic> message) async {
+    final peerId = message['authorId']?.toString() ?? '';
+    if (peerId.isEmpty || peerId == _uid) return;
+    final name = message['cardPeerName']?.toString().trim().isNotEmpty == true
+        ? message['cardPeerName'].toString().trim()
+        : (message['authorName']?.toString() ?? 'Mother');
+    final kind = message['cardKind']?.toString() ?? '';
+    final id = message['cardId']?.toString() ?? '';
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NewMotherPrivateChatScreen(
+          offerId: kind == 'help_offer' ? id : null,
+          helpRequestId: kind == 'help_request' ? id : null,
+          peerId: peerId,
+          peerName: name,
+          peerInitial: name[0].toUpperCase(),
+        ),
+      ),
+    );
   }
 
   void _setReply(Map<String, dynamic> message) {
@@ -671,6 +754,106 @@ class _BrideGroupChatScreenState extends State<BrideGroupChatScreen> {
                         );
                     final isFirstInStreak = prev == null ||
                         prev['authorId']?.toString() != authorId;
+
+                    if (_isHelpCard(message)) {
+                      final mine = authorId == _uid;
+                      return Column(
+                        children: [
+                          if (showDayChip)
+                            _DayChip(
+                              label: _dayLabel(
+                                (message['createdAtMs'] as num?)?.toInt(),
+                              ),
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                            child: message['cardKind']?.toString() ==
+                                    'help_request'
+                                ? CommunityRequestCard(
+                                    title: message['cardSubtitle']
+                                                ?.toString()
+                                                .trim()
+                                                .isNotEmpty ==
+                                            true
+                                        ? message['cardSubtitle'].toString()
+                                        : 'Help request',
+                                    subtitle:
+                                        message['cardBody']?.toString() ?? '',
+                                    icon: helpNeedIcon(
+                                      message['cardNeedId']?.toString() ?? '',
+                                    ),
+                                    meta: message['cardMeta']?.toString() ?? '',
+                                    onTap: () => _openPostedCard(message),
+                                    children: [
+                                      if (!mine) ...[
+                                        const SizedBox(height: 10),
+                                        Padding(
+                                          padding: const EdgeInsets.only(right: 10),
+                                          child: SizedBox(
+                                            width: double.infinity,
+                                            child: OutlinedButton.icon(
+                                              onPressed: () =>
+                                                  _messagePostedCard(message),
+                                              icon: const Icon(
+                                                Icons.chat_bubble_outline_rounded,
+                                                size: 18,
+                                              ),
+                                              label: const Text('Message'),
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor: AppColors.magenta,
+                                                side: const BorderSide(
+                                                  color: AppColors.magenta,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if ((message['cardAction']?.toString() ?? '')
+                                            .isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          Padding(
+                                            padding: const EdgeInsets.only(right: 10),
+                                            child: SizedBox(
+                                              width: double.infinity,
+                                              child: FilledButton(
+                                                onPressed: () =>
+                                                    _runPostedCardAction(message),
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor: AppColors.magenta,
+                                                ),
+                                                child: Text(
+                                                  message['cardAction'].toString(),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ],
+                                  )
+                                : CommunityHelpCard(
+                                    title: message['cardTitle']?.toString() ??
+                                        'Help',
+                                    subtitle: message['cardSubtitle']
+                                            ?.toString() ??
+                                        'Help',
+                                    body: message['cardBody']?.toString() ?? '',
+                                    meta: message['cardMeta']?.toString() ?? '',
+                                    actionLabel: mine
+                                        ? null
+                                        : message['cardAction']?.toString(),
+                                    onAction: mine
+                                        ? null
+                                        : () => _runPostedCardAction(message),
+                                    onMessage: mine
+                                        ? null
+                                        : () => _messagePostedCard(message),
+                                    onTap: () => _openPostedCard(message),
+                                  ),
+                          ),
+                        ],
+                      );
+                    }
 
                     return Column(
                       children: [
