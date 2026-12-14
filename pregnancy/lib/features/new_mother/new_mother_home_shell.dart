@@ -53,6 +53,7 @@ class _NewMotherHomeShellState extends State<NewMotherHomeShell> {
   StreamSubscription<List<Map<String, dynamic>>>? _offerAlerts;
   final Set<String> _seenOfferAlerts = {};
   bool _offerAlertsReady = false;
+  bool _communityDot = false;
 
   @override
   void initState() {
@@ -83,7 +84,13 @@ class _NewMotherHomeShellState extends State<NewMotherHomeShell> {
 
   bool _alertsOnPhone(Map<String, dynamic> item) {
     final type = item['type']?.toString();
-    if (type == 'support_message') return true;
+    if (type == 'support_message' ||
+        type == 'help_message' ||
+        type == 'help_offer' ||
+        type == 'community_reply' ||
+        type == 'group_message') {
+      return true;
+    }
     if (type != 'offer_request') return false;
     final action = item['actionStatus']?.toString() ?? '';
     return action.isEmpty || action == 'pending';
@@ -93,9 +100,13 @@ class _NewMotherHomeShellState extends State<NewMotherHomeShell> {
     _offerAlerts = UserRepository.instance
         .watchJourneyNotifications(journeyId: 'new_mother')
         .listen((items) {
+      final dot = items.any(UserRepository.instance.isCommunityAlert);
+      if (dot != _communityDot && mounted) {
+        setState(() => _communityDot = dot);
+      }
       final pending = [
         for (final item in items)
-          if (_alertsOnPhone(item)) item,
+          if (_alertsOnPhone(item) && item['isRead'] != true) item,
       ];
       if (!_offerAlertsReady) {
         _offerAlertsReady = true;
@@ -338,10 +349,11 @@ class _NewMotherHomeShellState extends State<NewMotherHomeShell> {
             icon: Icons.grid_view_outlined,
             selectedIcon: Icons.grid_view_rounded,
           ),
-          const InstaBottomBarItem(
+          InstaBottomBarItem(
             label: 'Community',
             icon: Icons.chat_bubble_outline_rounded,
             selectedIcon: Icons.chat_bubble_rounded,
+            showDot: _communityDot,
           ),
           InstaBottomBarItem(
             label: 'Profile',

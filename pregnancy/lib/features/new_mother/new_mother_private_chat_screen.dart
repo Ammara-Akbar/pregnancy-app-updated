@@ -90,12 +90,22 @@ class _NewMotherPrivateChatScreenState
     final supportRequestId = _supportRequestId;
     final offerId = _offerId;
     if (supportRequestId != null) {
+      UserRepository.instance.markCommunityAlertsSeen(
+        journeyId: 'new_mother',
+        screen: 'chat',
+        sourceId: supportRequestId,
+      );
       _sub = UserRepository.instance
           .watchLocalSupportMessages(requestId: supportRequestId)
           .listen(_applyRows);
       return;
     }
     if (offerId == null) return;
+    UserRepository.instance.markCommunityAlertsSeen(
+      journeyId: 'new_mother',
+      screen: 'chat',
+      sourceId: offerId,
+    );
     _sub = UserRepository.instance
         .watchHelpChatMessages(offerId: offerId)
         .listen(_applyRows);
@@ -103,6 +113,21 @@ class _NewMotherPrivateChatScreenState
 
   @override
   void dispose() {
+    final offerId = _offerId;
+    final supportRequestId = _supportRequestId;
+    if (supportRequestId != null) {
+      UserRepository.instance.markCommunityAlertsSeen(
+        journeyId: 'new_mother',
+        screen: 'chat',
+        sourceId: supportRequestId,
+      );
+    } else if (offerId != null) {
+      UserRepository.instance.markCommunityAlertsSeen(
+        journeyId: 'new_mother',
+        screen: 'chat',
+        sourceId: offerId,
+      );
+    }
     _sub?.cancel();
     _input.dispose();
     _scroll.dispose();

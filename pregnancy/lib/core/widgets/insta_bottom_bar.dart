@@ -188,11 +188,13 @@ class InstaBottomBarItem {
     required this.icon,
     required this.selectedIcon,
     this.profileInitial,
+    this.showDot = false,
   });
 
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+  final bool showDot;
 
   /// When set, renders as a circular profile avatar instead of an icon.
   final String? profileInitial;
@@ -249,10 +251,21 @@ class _Tab extends StatelessWidget {
                             initial: item.profileInitial!,
                             selected: selected,
                           )
-                        : Icon(
-                            selected ? item.selectedIcon : item.icon,
-                            size: 24,
-                            color: color,
+                        : Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(
+                                selected ? item.selectedIcon : item.icon,
+                                size: 24,
+                                color: color,
+                              ),
+                              if (item.showDot)
+                                const Positioned(
+                                  right: -3,
+                                  top: -2,
+                                  child: _AlertDot(),
+                                ),
+                            ],
                           ),
                   ),
                   const SizedBox(height: 3),
@@ -277,6 +290,23 @@ class _Tab extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _AlertDot extends StatelessWidget {
+  const _AlertDot();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 9,
+      height: 9,
+      decoration: BoxDecoration(
+        color: AppColors.magenta,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.white, width: 1.4),
       ),
     );
   }

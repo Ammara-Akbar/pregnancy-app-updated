@@ -113,11 +113,16 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
   bool _postsLoading = true;
   final Set<String> _joinedGroups = {};
   final Set<String> _busyGroups = {};
+  final Set<String> _likeBusy = {};
   final Set<String> _unreadGroups = {};
   late List<PregnantCommunityGroup> _groups;
   List<_CommunityPost> _posts = const [];
   StreamSubscription<List<Map<String, dynamic>>>? _groupsSub;
   StreamSubscription<List<Map<String, dynamic>>>? _postsSub;
+  StreamSubscription<List<Map<String, dynamic>>>? _alertsSub;
+  bool _requestsDot = false;
+  bool _offersDot = false;
+  bool _groupsAlertDot = false;
 
   int _tab = 0;
   /// 0 = Recommended, 1 = My Groups (inside Groups tab).
@@ -177,12 +182,48 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
           journeyId: _journeyId,
         )
         .listen(_onPostsSnapshot);
+    _alertsSub = UserRepository.instance
+        .watchJourneyNotifications(journeyId: _journeyId)
+        .listen(_onAlerts);
+  }
+
+  void _onAlerts(List<Map<String, dynamic>> items) {
+    var requests = false;
+    var offers = false;
+    var groups = false;
+    for (final item in items) {
+      if (!UserRepository.instance.isCommunityAlert(item)) continue;
+      final screen = item['screen']?.toString() ?? '';
+      final type = item['type']?.toString() ?? '';
+      if (screen == 'requests' || type == 'help_message') requests = true;
+      if (screen == 'offers' || type == 'help_message') offers = true;
+      if (screen == 'groups' || type == 'group_message') groups = true;
+    }
+    if (!mounted) return;
+    if (requests == _requestsDot &&
+        offers == _offersDot &&
+        groups == _groupsAlertDot) {
+      return;
+    }
+    setState(() {
+      _requestsDot = requests;
+      _offersDot = offers;
+      _groupsAlertDot = groups;
+    });
+  }
+
+  bool _tabHasNew(int index) {
+    if (index == 1) return _unreadGroups.isNotEmpty || _groupsAlertDot;
+    if (index == 2) return _requestsDot;
+    if (index == 3) return _offersDot;
+    return false;
   }
 
   @override
   void dispose() {
     _groupsSub?.cancel();
     _postsSub?.cancel();
+    _alertsSub?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -218,6 +259,13 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
         : (name.isNotEmpty ? name[0].toUpperCase() : 'M');
     return _CommunityPost(
       id: map['id']?.toString() ?? '',
+      authorId: map['authorId']?.toString() ?? '',
+      postType: map['postType']?.toString() ?? 'question',
+      groupId: map['groupId']?.toString() ?? '',
+      mediaAssets: [
+        for (final item in (map['mediaAssets'] as List? ?? const []))
+          if (item != null && item.toString().isNotEmpty) item.toString(),
+      ],
       name: name,
       timeAgo: _timeAgo((map['createdAtMs'] as num?)?.toInt() ?? 0),
       badge: map['badge']?.toString().isNotEmpty == true
@@ -289,6 +337,11 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
     }
   }
 
+  bool _ownsPost(_CommunityPost post) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    return uid != null && uid.isNotEmpty && post.authorId == uid;
+  }
+
   Future<void> _openCreatePost() async {
     final groups = _communityGroupNames();
     final ids = _communityGroupIdsByName();
@@ -310,6 +363,79 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
     if (posted == true && mounted) {
       setState(() => _tab = 0);
       await _loadPosts();
+    }
+  }
+
+  Future<void> _editPost(_CommunityPost post) async {
+    if (post.id.isEmpty) return;
+    final groups = _communityGroupNames();
+    final ids = _communityGroupIdsByName();
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _isNewMother
+            ? NewMotherCreatePostScreen(
+                journeyId: _journeyId,
+                groupNames: groups,
+                groupIdsByName: ids,
+                initialGroup: post.groupTitle,
+                postId: post.id,
+                initialBody: post.body,
+                initialPostType: post.postType,
+                initialMedia: post.mediaAssets,
+              )
+            : PregnantCreatePostScreen(
+                journeyId: _journeyId,
+                groupNames: groups,
+                groupIdsByName: ids,
+                initialGroup: post.groupTitle,
+                postId: post.id,
+                initialBody: post.body,
+                initialPostType: post.postType,
+                initialMedia: post.mediaAssets,
+              ),
+      ),
+    );
+    if (saved == true && mounted) await _loadPosts();
+  }
+
+  Future<void> _deletePost(_CommunityPost post) async {
+    if (post.id.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this post?'),
+        content: const Text('This removes the post from the community.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: AppColors.magenta),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final previous = _posts;
+    setState(() {
+      _posts = [for (final item in _posts) if (item.id != post.id) item];
+    });
+    try {
+      await UserRepository.instance.deleteCommunityPost(
+        journeyType: _journeyType,
+        postId: post.id,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _posts = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
     }
   }
 
@@ -351,8 +477,9 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
   }
 
   Future<void> _toggleLike(_CommunityPost post) async {
-    if (post.id.isEmpty) return;
+    if (post.id.isEmpty || !_likeBusy.add(post.id)) return;
     final nextLiked = !post.liked;
+    final previousLikes = post.likes;
     setState(() {
       _posts = [
         for (final p in _posts)
@@ -379,7 +506,7 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
             if (p.id == post.id)
               p.copyWith(
                 liked: post.liked,
-                likes: post.likes,
+                likes: previousLikes,
               )
             else
               p,
@@ -388,6 +515,8 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(UserRepository.instance.messageFor(e))),
       );
+    } finally {
+      _likeBusy.remove(post.id);
     }
   }
 
@@ -430,6 +559,8 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
 
   Future<void> _openComments(_CommunityPost post) async {
     if (post.id.isEmpty) return;
+    var liveCount = post.comments;
+    var sawLiveCount = false;
     final count = await showCommunityPostCommentsSheet(
       context: context,
       postId: post.id,
@@ -437,17 +568,20 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
       postBody: post.body,
       authorName: post.name,
       initialCommentsCount: post.comments,
+      onLiveCount: (next) {
+        liveCount = next;
+        sawLiveCount = true;
+      },
     );
     if (!mounted) return;
-    if (count != null) {
+    final nextCount = count ?? (sawLiveCount ? liveCount : null);
+    if (nextCount != null) {
       setState(() {
         _posts = [
           for (final p in _posts)
-            if (p.id == post.id) p.copyWith(comments: count) else p,
+            if (p.id == post.id) p.copyWith(comments: nextCount) else p,
         ];
       });
-    } else {
-      await _loadPosts();
     }
   }
 
@@ -676,7 +810,11 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
                 itemBuilder: (context, i) {
                   final on = _tab == i;
                   return ChoiceChip(
-                    label: Text(_tabs[i]),
+                    label: _TabLabel(
+                      text: _tabs[i],
+                      showDot: _tabHasNew(i),
+                      selected: on,
+                    ),
                     selected: on,
                     onSelected: (_) => setState(() {
                       _tab = i.clamp(0, _tabs.length - 1);
@@ -746,6 +884,7 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
                       journeyId: _journeyId,
                       showBack: false,
                       embedded: true,
+                      groupNames: _communityGroupNames(),
                     )
                   : _tab == 3 && _isNewMother
                       ? NewMotherCommunityOffersScreen(
@@ -837,6 +976,12 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
                                       onLike: () => _toggleLike(post),
                                       onComment: () => _openComments(post),
                                       onBookmark: () => _toggleBookmark(post),
+                                      onEdit: _ownsPost(post)
+                                          ? () => _editPost(post)
+                                          : null,
+                                      onDelete: _ownsPost(post)
+                                          ? () => _deletePost(post)
+                                          : null,
                                     ),
                                     const Divider(
                                       height: 1,
@@ -912,6 +1057,7 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
               child: _GroupsPaneChip(
                 label: 'My Groups',
                 selected: _groupsPane == 1,
+                showDot: _unreadGroups.isNotEmpty || _groupsAlertDot,
                 onTap: () => setState(() => _groupsPane = 1),
               ),
             ),
@@ -987,16 +1133,62 @@ class _PregnantCommunityScreenState extends State<PregnantCommunityScreen> {
   }
 }
 
+class _TabLabel extends StatelessWidget {
+  const _TabLabel({
+    required this.text,
+    required this.showDot,
+    required this.selected,
+    this.fontSize = 13.5,
+    this.fontWeight = FontWeight.w700,
+  });
+
+  final String text;
+  final bool showDot;
+  final bool selected;
+  final double fontSize;
+  final FontWeight fontWeight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: fontWeight,
+            color: selected ? AppColors.white : AppColors.textDark,
+          ),
+        ),
+        if (showDot) ...[
+          const SizedBox(width: 6),
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: selected ? AppColors.white : AppColors.magenta,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _GroupsPaneChip extends StatelessWidget {
   const _GroupsPaneChip({
     required this.label,
     required this.selected,
     required this.onTap,
+    this.showDot = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool showDot;
 
   @override
   Widget build(BuildContext context) {
@@ -1015,13 +1207,12 @@ class _GroupsPaneChip extends StatelessWidget {
               color: selected ? AppColors.magenta : const Color(0xFFE0D6DC),
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: selected ? AppColors.white : AppColors.textDark,
-            ),
+          child: _TabLabel(
+            text: label,
+            showDot: showDot,
+            selected: selected,
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
           ),
         ),
       ),
@@ -1309,6 +1500,7 @@ class _CommunityHeader extends StatelessWidget {
 class _CommunityPost {
   const _CommunityPost({
     required this.id,
+    required this.authorId,
     required this.name,
     required this.timeAgo,
     required this.badge,
@@ -1318,12 +1510,19 @@ class _CommunityPost {
     required this.tag,
     required this.avatarColor,
     required this.initial,
+    this.postType = 'question',
+    this.groupId = '',
+    this.mediaAssets = const [],
     this.liked = false,
     this.bookmarked = false,
     this.groupTitle = '',
   });
 
   final String id;
+  final String authorId;
+  final String postType;
+  final String groupId;
+  final List<String> mediaAssets;
   final String name;
   final String timeAgo;
   final String badge;
@@ -1345,6 +1544,10 @@ class _CommunityPost {
   }) {
     return _CommunityPost(
       id: id,
+      authorId: authorId,
+      postType: postType,
+      groupId: groupId,
+      mediaAssets: mediaAssets,
       name: name,
       timeAgo: timeAgo,
       badge: badge,
@@ -1367,12 +1570,16 @@ class _PostCard extends StatelessWidget {
     required this.onLike,
     required this.onComment,
     required this.onBookmark,
+    this.onEdit,
+    this.onDelete,
   });
 
   final _CommunityPost post;
   final VoidCallback onLike;
   final VoidCallback onComment;
   final VoidCallback onBookmark;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1451,6 +1658,29 @@ class _PostCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onEdit != null || onDelete != null)
+                PopupMenuButton<String>(
+                  icon: const Icon(
+                    Icons.more_horiz_rounded,
+                    color: AppColors.textMuted,
+                  ),
+                  onSelected: (value) {
+                    if (value == 'edit') onEdit?.call();
+                    if (value == 'delete') onDelete?.call();
+                  },
+                  itemBuilder: (context) => [
+                    if (onEdit != null)
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit'),
+                      ),
+                    if (onDelete != null)
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Delete'),
+                      ),
+                  ],
+                ),
             ],
           ),
           const SizedBox(height: 12),

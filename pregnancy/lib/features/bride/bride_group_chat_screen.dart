@@ -46,6 +46,11 @@ class _BrideGroupChatScreenState extends State<BrideGroupChatScreen> {
       joined: true,
     );
     UserRepository.instance.markCommunityGroupOpened(groupId: widget.groupId);
+    UserRepository.instance.markCommunityAlertsSeen(
+      journeyId: widget.journeyId,
+      screen: 'groups',
+      sourceId: widget.groupId,
+    );
     _loadMembers();
     _loadHidden();
   }
@@ -78,6 +83,11 @@ class _BrideGroupChatScreenState extends State<BrideGroupChatScreen> {
   @override
   void dispose() {
     UserRepository.instance.markCommunityGroupOpened(groupId: widget.groupId);
+    UserRepository.instance.markCommunityAlertsSeen(
+      journeyId: widget.journeyId,
+      screen: 'groups',
+      sourceId: widget.groupId,
+    );
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
+
 /// New Mother app settings — reminders, privacy, and content region.
 class NewMotherSettingsScreen extends StatefulWidget {
   const NewMotherSettingsScreen({super.key});
@@ -54,13 +54,13 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
   }
 
   Map<String, dynamic> get _payload => {
-        'pushNotifications': _push,
-        'feedingReminders': _feedingReminders,
-        'recoveryReminders': _recoveryReminders,
-        'appointmentAlerts': _appointmentAlerts,
-        'communityAlerts': _communityAlerts,
-        'privateProfile': _privateProfile,
-      };
+    'pushNotifications': _push,
+    'feedingReminders': _feedingReminders,
+    'recoveryReminders': _recoveryReminders,
+    'appointmentAlerts': _appointmentAlerts,
+    'communityAlerts': _communityAlerts,
+    'privateProfile': _privateProfile,
+  };
 
   Future<void> _persist() async {
     if (_saving) return;
@@ -154,8 +154,7 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
                       title: 'Feeding & baby care',
                       subtitle: 'Feed, diaper, and sleep nudges',
                       value: _feedingReminders,
-                      onChanged: (v) =>
-                          _setToggle(() => _feedingReminders = v),
+                      onChanged: (v) => _setToggle(() => _feedingReminders = v),
                     ),
                     _ToggleRow(
                       title: 'Recovery reminders',
@@ -175,8 +174,7 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
                       title: 'Community',
                       subtitle: 'Group and expert updates',
                       value: _communityAlerts,
-                      onChanged: (v) =>
-                          _setToggle(() => _communityAlerts = v),
+                      onChanged: (v) => _setToggle(() => _communityAlerts = v),
                       showDivider: false,
                     ),
                   ],
@@ -197,8 +195,7 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
                       title: 'Private profile',
                       subtitle: 'Hide personal details in community',
                       value: _privateProfile,
-                      onChanged: (v) =>
-                          _setToggle(() => _privateProfile = v),
+                      onChanged: (v) => _setToggle(() => _privateProfile = v),
                       showDivider: false,
                     ),
                   ],

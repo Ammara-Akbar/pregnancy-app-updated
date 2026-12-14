@@ -8,10 +8,7 @@ import '../../core/utils/doctor_share.dart';
 
 /// Baby Temperature — simple home log for tired moms (Firebase-backed).
 class NewMotherBabyTemperatureScreen extends StatefulWidget {
-  const NewMotherBabyTemperatureScreen({
-    super.key,
-    this.babyName = 'Baby',
-  });
+  const NewMotherBabyTemperatureScreen({super.key, this.babyName = 'Baby'});
 
   final String babyName;
 
@@ -120,16 +117,17 @@ class _NewMotherBabyTemperatureScreenState
         repo.hydrateLocalFromJourney(_journeyId),
       ]);
       final data = results[0] as Map<String, dynamic>;
-      final journey = results[1] as Map<String, dynamic>?;
+      final journey = results[1];
 
-      var name =
-          widget.babyName.trim().isNotEmpty ? widget.babyName.trim() : 'Baby';
+      var name = widget.babyName.trim().isNotEmpty
+          ? widget.babyName.trim()
+          : 'Baby';
       if (journey != null) {
         final personalize = journey['personalize'];
         if (personalize is Map) {
-          final bn = Map<String, dynamic>.from(personalize)['babyName']
-              ?.toString()
-              .trim();
+          final bn = Map<String, dynamic>.from(
+            personalize,
+          )['babyName']?.toString().trim();
           if (bn != null && bn.isNotEmpty) name = bn;
         }
         final jBaby = journey['babyName']?.toString().trim();
@@ -167,7 +165,8 @@ class _NewMotherBabyTemperatureScreenState
           break;
         }
       }
-      final today = existing ??
+      final today =
+          existing ??
           <String, dynamic>{
             'id': todayKey,
             'title': 'Baby care $todayKey',
@@ -270,7 +269,10 @@ class _NewMotherBabyTemperatureScreenState
   Future<void> _deleteEntry(_TempEntry entry) async {
     final previous = List<_TempEntry>.from(_logs);
     setState(() {
-      _logs = [for (final e in _logs) if (e.id != entry.id) e];
+      _logs = [
+        for (final e in _logs)
+          if (e.id != entry.id) e,
+      ];
       _saving = true;
     });
     try {
@@ -619,8 +621,9 @@ class _NewMotherBabyTemperatureScreenState
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.textMuted
-                                        .withValues(alpha: 0.9),
+                                    color: AppColors.textMuted.withValues(
+                                      alpha: 0.9,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -652,9 +655,11 @@ class _NewMotherBabyTemperatureScreenState
                                   )
                                 : Column(
                                     children: [
-                                      for (var i = 0;
-                                          i < recent.length;
-                                          i++) ...[
+                                      for (
+                                        var i = 0;
+                                        i < recent.length;
+                                        i++
+                                      ) ...[
                                         if (i > 0)
                                           Divider(
                                             height: 1,
@@ -674,8 +679,9 @@ class _NewMotherBabyTemperatureScreenState
                                                 padding: const EdgeInsets.only(
                                                   right: 16,
                                                 ),
-                                                color: const Color(0xFFD45A5A)
-                                                    .withValues(alpha: 0.12),
+                                                color: const Color(
+                                                  0xFFD45A5A,
+                                                ).withValues(alpha: 0.12),
                                                 child: const Icon(
                                                   Icons.delete_outline_rounded,
                                                   color: Color(0xFFD45A5A),
@@ -686,11 +692,11 @@ class _NewMotherBabyTemperatureScreenState
                                               child: Padding(
                                                 padding:
                                                     const EdgeInsets.fromLTRB(
-                                                  16,
-                                                  14,
-                                                  16,
-                                                  14,
-                                                ),
+                                                      16,
+                                                      14,
+                                                      16,
+                                                      14,
+                                                    ),
                                                 child: Row(
                                                   children: [
                                                     Expanded(
@@ -850,10 +856,7 @@ class _GuideLine extends StatelessWidget {
               children: [
                 TextSpan(
                   text: '$title · ',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                  ),
+                  style: TextStyle(fontWeight: FontWeight.w800, color: color),
                 ),
                 TextSpan(
                   text: detail,
@@ -884,7 +887,8 @@ class _TempEntry {
   final String? method;
 
   factory _TempEntry.fromMap(Map<String, dynamic> raw) {
-    final ms = (raw['createdAtMs'] as num?)?.toInt() ??
+    final ms =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final note = (raw['note'] ?? '').toString().trim();
     final method = (raw['method'] ?? '').toString().trim();
@@ -1112,8 +1116,8 @@ class _AddTempSheetState extends State<_AddTempSheet> {
                   color: preview == null
                       ? AppColors.textDark
                       : (preview >= 36.0 && preview <= 37.5
-                          ? AppColors.iconHealth
-                          : AppColors.iconMedicine),
+                            ? AppColors.iconHealth
+                            : AppColors.iconMedicine),
                 ),
               ),
               const SizedBox(height: 14),
@@ -1134,8 +1138,7 @@ class _AddTempSheetState extends State<_AddTempSheet> {
                     ChoiceChip(
                       label: Text(m),
                       selected: _method == m,
-                      onSelected: (v) =>
-                          setState(() => _method = v ? m : null),
+                      onSelected: (v) => setState(() => _method = v ? m : null),
                       selectedColor: AppColors.magenta.withValues(alpha: 0.16),
                       labelStyle: TextStyle(
                         fontWeight: FontWeight.w700,

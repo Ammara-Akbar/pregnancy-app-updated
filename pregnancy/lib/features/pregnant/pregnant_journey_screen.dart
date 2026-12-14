@@ -109,8 +109,18 @@ class _PregnantJourneyScreenState extends State<PregnantJourneyScreen> {
 
   String _formatDate(DateTime date) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
@@ -196,29 +206,35 @@ class _PregnantJourneyScreenState extends State<PregnantJourneyScreen> {
   Future<void> _openTarget(PregnantJourneyActionTarget target) async {
     final weeks = _weeks;
     final Widget page = switch (target) {
-      PregnantJourneyActionTarget.checkups =>
-        PregnantCheckupsScreen(weeksPregnant: weeks),
+      PregnantJourneyActionTarget.checkups => PregnantCheckupsScreen(
+        weeksPregnant: weeks,
+      ),
       PregnantJourneyActionTarget.vitamins => PregnantVitaminsScreen(
-          weeksPregnant: weeks,
-        ),
-      PregnantJourneyActionTarget.diet =>
-        PregnantDietScreen(weeksPregnant: weeks),
-      PregnantJourneyActionTarget.water =>
-        const PregnantWaterTrackerScreen(journeyId: 'pregnant'),
-      PregnantJourneyActionTarget.gentleMove =>
-        PregnantGentleMovementScreen(weeksPregnant: weeks),
+        weeksPregnant: weeks,
+      ),
+      PregnantJourneyActionTarget.diet => PregnantDietScreen(
+        weeksPregnant: weeks,
+      ),
+      PregnantJourneyActionTarget.water => const PregnantWaterTrackerScreen(
+        journeyId: 'pregnant',
+      ),
+      PregnantJourneyActionTarget.gentleMove => PregnantGentleMovementScreen(
+        weeksPregnant: weeks,
+      ),
       PregnantJourneyActionTarget.kicks => PregnantKickAwarenessScreen(
         weeksPregnant: weeks,
       ),
-      PregnantJourneyActionTarget.symptoms =>
-        PregnantSymptomsScreen(weeksPregnant: weeks),
+      PregnantJourneyActionTarget.symptoms => PregnantSymptomsScreen(
+        weeksPregnant: weeks,
+      ),
       PregnantJourneyActionTarget.hospitalBag =>
         const PregnantHospitalBagScreen(journeyId: 'pregnant'),
-      PregnantJourneyActionTarget.birthPlan =>
-        const PregnantBirthPlanScreen(journeyId: 'pregnant'),
+      PregnantJourneyActionTarget.birthPlan => const PregnantBirthPlanScreen(
+        journeyId: 'pregnant',
+      ),
       PregnantJourneyActionTarget.plan => PregnantTodaysPlanScreen(
-          weeksPregnant: weeks,
-        ),
+        weeksPregnant: weeks,
+      ),
     };
 
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
@@ -351,8 +367,9 @@ class _PregnantJourneyScreenState extends State<PregnantJourneyScreen> {
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color:
-                                      AppColors.magenta.withValues(alpha: 0.12),
+                                  color: AppColors.magenta.withValues(
+                                    alpha: 0.12,
+                                  ),
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Text(
@@ -682,12 +699,7 @@ class _TrimesterTimeline extends StatelessWidget {
 
   final int activeIndex;
 
-  static const _labels = [
-    '1st',
-    '2nd',
-    '3rd',
-    'Delivery',
-  ];
+  static const _labels = ['1st', '2nd', '3rd', 'Delivery'];
 
   @override
   Widget build(BuildContext context) {
@@ -704,8 +716,9 @@ class _TrimesterTimeline extends StatelessWidget {
                   shape: BoxShape.circle,
                   color: i <= activeIndex ? AppColors.magenta : AppColors.white,
                   border: Border.all(
-                    color:
-                        i <= activeIndex ? AppColors.magenta : AppColors.ringPink,
+                    color: i <= activeIndex
+                        ? AppColors.magenta
+                        : AppColors.ringPink,
                     width: 2,
                   ),
                 ),
@@ -742,8 +755,9 @@ class _TrimesterTimeline extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 10,
-                    fontWeight:
-                        i == activeIndex ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: i == activeIndex
+                        ? FontWeight.w700
+                        : FontWeight.w500,
                     color: i == activeIndex
                         ? AppColors.magenta
                         : AppColors.textMuted,
@@ -833,14 +847,13 @@ class _PhaseCard extends StatelessWidget {
                 ),
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: completed
                       ? AppColors.iconHealth.withValues(alpha: 0.14)
                       : active
-                          ? AppColors.magenta.withValues(alpha: 0.12)
-                          : AppColors.softPink,
+                      ? AppColors.magenta.withValues(alpha: 0.12)
+                      : AppColors.softPink,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
@@ -851,8 +864,8 @@ class _PhaseCard extends StatelessWidget {
                     color: completed
                         ? AppColors.iconHealth
                         : active
-                            ? AppColors.magenta
-                            : AppColors.textMuted,
+                        ? AppColors.magenta
+                        : AppColors.textMuted,
                   ),
                 ),
               ),
@@ -1000,7 +1013,11 @@ class _MilestoneTile extends StatelessWidget {
                 ),
               ),
               child: done
-                  ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
+                  ? const Icon(
+                      Icons.check_rounded,
+                      size: 14,
+                      color: Colors.white,
+                    )
                   : null,
             ),
           ],
@@ -1020,8 +1037,9 @@ class _JourneyNoteSheet extends StatefulWidget {
 }
 
 class _JourneyNoteSheetState extends State<_JourneyNoteSheet> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.initialNote);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialNote,
+  );
 
   @override
   void dispose() {
@@ -1121,7 +1139,7 @@ class _PhaseDetailScreen extends StatefulWidget {
 }
 
 class _PhaseDetailScreenState extends State<_PhaseDetailScreen> {
-  late Map<String, bool> _done = Map.of(widget.initialDone);
+  late final Map<String, bool> _done = Map.of(widget.initialDone);
 
   @override
   Widget build(BuildContext context) {
@@ -1237,8 +1255,11 @@ class _PhaseDetailScreenState extends State<_PhaseDetailScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.tips_and_updates_outlined,
-                      size: 18, color: phase.accent),
+                  Icon(
+                    Icons.tips_and_updates_outlined,
+                    size: 18,
+                    color: phase.accent,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

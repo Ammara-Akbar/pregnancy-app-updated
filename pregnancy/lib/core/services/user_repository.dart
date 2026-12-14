@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -6,6 +7,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../location/geohash.dart';
+import '../location/offer_pricing.dart';
 import '../models/app_user_profile.dart';
 import '../preferences/user_preferences.dart';
 
@@ -15,9 +18,9 @@ class UserRepository {
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
     FirebaseStorage? storage,
-  })  : _db = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance,
-        _storage = storage ?? FirebaseStorage.instance;
+  }) : _db = firestore ?? FirebaseFirestore.instance,
+       _auth = auth ?? FirebaseAuth.instance,
+       _storage = storage ?? FirebaseStorage.instance;
 
   final FirebaseFirestore _db;
   final FirebaseAuth _auth;
@@ -31,8 +34,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _journeyRef(
     String uid,
     String journeyId,
-  ) =>
-      _userRef(uid).collection('journeys').doc(journeyId);
+  ) => _userRef(uid).collection('journeys').doc(journeyId);
 
   String? get _uid => _auth.currentUser?.uid;
 
@@ -218,8 +220,7 @@ class UserRepository {
     if (uid == null) throw StateError('No signed-in user');
 
     UserPreferences.instance.setJourneyId(journeyId);
-    final region =
-        UserPreferences.instance.isDesi ? 'desi' : 'international';
+    final region = UserPreferences.instance.isDesi ? 'desi' : 'international';
 
     // Only clear onboarding when switching to a different journey.
     // Re-selecting the same journey must not lock the user out of home.
@@ -229,25 +230,17 @@ class UserRepository {
         sameJourney && (existing?.onboardingComplete ?? false);
 
     final batch = _db.batch();
-    batch.set(
-      _userRef(uid),
-      {
-        'activeJourneyId': journeyId,
-        'onboardingComplete': keepOnboarding,
-        'region': region,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
-    batch.set(
-      _journeyRef(uid, journeyId),
-      {
-        'journeyId': journeyId,
-        'startedAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    batch.set(_userRef(uid), {
+      'activeJourneyId': journeyId,
+      'onboardingComplete': keepOnboarding,
+      'region': region,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    batch.set(_journeyRef(uid, journeyId), {
+      'journeyId': journeyId,
+      'startedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
     await batch.commit();
   }
 
@@ -310,7 +303,7 @@ class UserRepository {
       await ref.set({
         'journeyId': journeyId,
         'dates': dates,
-        if (weeksPregnant != null) 'weeksPregnant': weeksPregnant,
+        'weeksPregnant': ?weeksPregnant,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     }
@@ -334,28 +327,17 @@ class UserRepository {
     if (uid == null) throw StateError('No signed-in user');
 
     final batch = _db.batch();
-    batch.set(
-      _userRef(uid),
-      {
-        'activeJourneyId': journeyId,
-        'planTier': planTier,
-        'planYearly': planYearly,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
-    batch.set(
-      _journeyRef(uid, journeyId),
-      {
-        'journeyId': journeyId,
-        'plan': {
-          'tier': planTier,
-          'yearly': planYearly,
-        },
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    batch.set(_userRef(uid), {
+      'activeJourneyId': journeyId,
+      'planTier': planTier,
+      'planYearly': planYearly,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    batch.set(_journeyRef(uid, journeyId), {
+      'journeyId': journeyId,
+      'plan': {'tier': planTier, 'yearly': planYearly},
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
     await batch.commit();
   }
 
@@ -370,8 +352,7 @@ class UserRepository {
     final uid = _uid;
     if (uid == null) throw StateError('No signed-in user');
 
-    final region =
-        UserPreferences.instance.isDesi ? 'desi' : 'international';
+    final region = UserPreferences.instance.isDesi ? 'desi' : 'international';
 
     // Merge with existing personalize so we don't wipe other fields.
     final existingJourney = await getJourney(journeyId);
@@ -420,7 +401,11 @@ class UserRepository {
 
     final batch = _db.batch();
     batch.set(_userRef(uid), userPatch, SetOptions(merge: true));
-    batch.set(_journeyRef(uid, journeyId), journeyPatch, SetOptions(merge: true));
+    batch.set(
+      _journeyRef(uid, journeyId),
+      journeyPatch,
+      SetOptions(merge: true),
+    );
     await batch.commit();
 
     final name = displayName?.trim();
@@ -455,8 +440,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('dailyTasks').doc(dateKey);
+  ) => _journeyRef(uid, journeyId).collection('dailyTasks').doc(dateKey);
 
   String _localDailyTasksKey(String journeyId, String dateKey) =>
       'daily_tasks_${_cacheUid}_${journeyId}_$dateKey';
@@ -512,7 +496,7 @@ class UserRepository {
     if (uid == null) return local;
 
     try {
-    final snap = await _dailyTasksRef(uid, journeyId, key).get();
+      final snap = await _dailyTasksRef(uid, journeyId, key).get();
       if (!snap.exists || snap.data() == null) return local;
 
       final remote = _parseTaskMap(snap.data()!['tasks']);
@@ -570,15 +554,15 @@ class UserRepository {
     if (uid == null) return;
 
     final doneCount = local.values.where((v) => v).length;
-    final total = totalCount ??
-        (local.length > doneCount ? local.length : doneCount);
+    final total =
+        totalCount ?? (local.length > doneCount ? local.length : doneCount);
 
     await _dailyTasksRef(uid, journeyId, key).set({
       'date': key,
       'journeyId': journeyId,
       'tasks.$taskId': done,
       'completedCount': doneCount,
-      if (totalCount != null) 'totalCount': totalCount,
+      'totalCount': ?totalCount,
       if (totalCount == null && total > 0) 'totalCount': total,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
@@ -616,9 +600,11 @@ class UserRepository {
               tasks = remote;
               await _writeLocalDailyTasks(journeyId, key, remote);
             }
-            completedCount = (data['completedCount'] as num?)?.toInt() ??
+            completedCount =
+                (data['completedCount'] as num?)?.toInt() ??
                 tasks.values.where((v) => v).length;
-            totalCount = (data['totalCount'] as num?)?.toInt() ??
+            totalCount =
+                (data['totalCount'] as num?)?.toInt() ??
                 (tasks.isEmpty ? fallbackTotal : tasks.length);
             if (totalCount < completedCount) totalCount = completedCount;
             if (totalCount <= 0) totalCount = fallbackTotal;
@@ -626,7 +612,9 @@ class UserRepository {
           }
         } catch (_) {}
       } else if (tasks.isNotEmpty) {
-        totalCount = tasks.length > fallbackTotal ? tasks.length : fallbackTotal;
+        totalCount = tasks.length > fallbackTotal
+            ? tasks.length
+            : fallbackTotal;
         if (totalCount < completedCount) totalCount = completedCount;
       }
 
@@ -650,8 +638,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _reportGuideRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('reportGuide').doc('selections');
+  ) => _journeyRef(uid, journeyId).collection('reportGuide').doc('selections');
 
   String _localReportGuideKey(String journeyId) =>
       'report_guide_selections_${_cacheUid}_$journeyId';
@@ -668,9 +655,7 @@ class UserRepository {
             if (test.value == true) test.key.toString(),
         };
       } else if (value is List) {
-        result[categoryId] = {
-          for (final item in value) item.toString(),
-        };
+        result[categoryId] = {for (final item in value) item.toString()};
       }
     }
     return result;
@@ -695,13 +680,9 @@ class UserRepository {
   ) async {
     final prefs = await SharedPreferences.getInstance();
     final encoded = {
-      for (final entry in selections.entries)
-        entry.key: entry.value.toList(),
+      for (final entry in selections.entries) entry.key: entry.value.toList(),
     };
-    await prefs.setString(
-      _localReportGuideKey(journeyId),
-      jsonEncode(encoded),
-    );
+    await prefs.setString(_localReportGuideKey(journeyId), jsonEncode(encoded));
   }
 
   /// CategoryId → selected testIds for the health reports guide.
@@ -781,8 +762,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('mealPlans').doc(dateKey);
+  ) => _journeyRef(uid, journeyId).collection('mealPlans').doc(dateKey);
 
   String _localMealPlanKey(String journeyId, String planId, String dateKey) =>
       'meal_plan_${_cacheUid}_${journeyId}_${planId}_$dateKey';
@@ -891,8 +871,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _nutritionSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('nutrition').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('nutrition').doc('settings');
 
   String _localNutritionSettingsKey(String journeyId) =>
       'nutrition_settings_${_cacheUid}_$journeyId';
@@ -1028,10 +1007,7 @@ class UserRepository {
     required Map<String, dynamic> entry,
   }) async {
     final existing = await getNutritionMealState(journeyId: journeyId);
-    existing[mealId] = {
-      ...?existing[mealId],
-      ...entry,
-    };
+    existing[mealId] = {...?existing[mealId], ...entry};
     await _saveNutritionSettings(
       journeyId: journeyId,
       patch: {'mealState': existing},
@@ -1089,8 +1065,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _affirmationSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('affirmations').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('affirmations').doc('settings');
 
   String _localAffirmationSettingsKey(String journeyId) =>
       'affirmation_settings_${_cacheUid}_$journeyId';
@@ -1163,8 +1138,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _meditationSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('meditation').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('meditation').doc('settings');
 
   String _localMeditationSettingsKey(String journeyId) =>
       'meditation_settings_${_cacheUid}_$journeyId';
@@ -1274,14 +1248,12 @@ class UserRepository {
     String uid,
     String journeyId,
     String entryId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('journalEntries').doc(entryId);
+  ) => _journeyRef(uid, journeyId).collection('journalEntries').doc(entryId);
 
   DocumentReference<Map<String, dynamic>> _journalSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('journal').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('journal').doc('settings');
 
   String _localJournalEntriesKey(String journeyId) =>
       'journal_entries_${_cacheUid}_$journeyId';
@@ -1293,18 +1265,18 @@ class UserRepository {
     Map<String, dynamic> raw, {
     String? id,
   }) {
-    final entryId = (raw['id'] ?? id)?.toString() ??
+    final entryId =
+        (raw['id'] ?? id)?.toString() ??
         DateTime.now().millisecondsSinceEpoch.toString();
     var createdAtMs = (raw['createdAtMs'] as num?)?.toInt();
     if (createdAtMs == null) {
       final iso = raw['createdAt']?.toString();
       createdAtMs = iso != null
           ? (DateTime.tryParse(iso)?.millisecondsSinceEpoch ??
-              DateTime.now().millisecondsSinceEpoch)
+                DateTime.now().millisecondsSinceEpoch)
           : DateTime.now().millisecondsSinceEpoch;
     }
-    final updatedAtMs =
-        (raw['updatedAtMs'] as num?)?.toInt() ?? createdAtMs;
+    final updatedAtMs = (raw['updatedAtMs'] as num?)?.toInt() ?? createdAtMs;
     return <String, dynamic>{
       'id': entryId,
       'text': raw['text']?.toString() ?? '',
@@ -1351,28 +1323,34 @@ class UserRepository {
     final uid = _uid;
     if (uid == null) {
       return [...local]..sort(
-          (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-              .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
-        );
+        (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+          (a['createdAtMs'] as num?)?.toInt() ?? 0,
+        ),
+      );
     }
 
     try {
-      final snap =
-          await _journeyRef(uid, journeyId).collection('journalEntries').get();
-      final remote = [
-        for (final doc in snap.docs)
-          _normalizeJournalEntry(doc.data(), id: doc.id),
-      ]..sort(
-          (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-              .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
-        );
+      final snap = await _journeyRef(
+        uid,
+        journeyId,
+      ).collection('journalEntries').get();
+      final remote =
+          [
+            for (final doc in snap.docs)
+              _normalizeJournalEntry(doc.data(), id: doc.id),
+          ]..sort(
+            (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+              (a['createdAtMs'] as num?)?.toInt() ?? 0,
+            ),
+          );
       await _writeLocalJournalEntries(journeyId, remote);
       return remote;
     } catch (_) {
       return [...local]..sort(
-          (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-              .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
-        );
+        (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+          (a['createdAtMs'] as num?)?.toInt() ?? 0,
+        ),
+      );
     }
   }
 
@@ -1488,8 +1466,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _dailyPlanSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('dailyPlan').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('dailyPlan').doc('settings');
 
   String _localDailyPlanSettingsKey(String journeyId) =>
       'daily_plan_settings_${_cacheUid}_$journeyId';
@@ -1607,8 +1584,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('workouts').doc(dateKey);
+  ) => _journeyRef(uid, journeyId).collection('workouts').doc(dateKey);
 
   String _localWorkoutDayKey(String journeyId, String dateKey) =>
       'workout_day_${_cacheUid}_${journeyId}_$dateKey';
@@ -1687,8 +1663,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _workoutPlanSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('workoutPlan').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('workoutPlan').doc('settings');
 
   String _localWorkoutPlanSettingsKey(String journeyId) =>
       'workout_plan_settings_${_cacheUid}_$journeyId';
@@ -1805,8 +1780,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _budgetPlanRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('budget').doc('plan');
+  ) => _journeyRef(uid, journeyId).collection('budget').doc('plan');
 
   String _localBudgetPlanKey(String journeyId) =>
       'budget_plan_${_cacheUid}_$journeyId';
@@ -1830,10 +1804,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBudgetPlanKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBudgetPlanKey(journeyId), jsonEncode(data));
   }
 
   /// Bridal wedding budget plan (total + expense categories).
@@ -1879,8 +1850,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _venuesShortlistRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('venues').doc('shortlist');
+  ) => _journeyRef(uid, journeyId).collection('venues').doc('shortlist');
 
   String _localVenuesShortlistKey(String journeyId) =>
       'venues_shortlist_${_cacheUid}_$journeyId';
@@ -1913,9 +1883,7 @@ class UserRepository {
   }
 
   /// Saved bridal venue shortlist IDs.
-  Future<List<String>> getVenueShortlist({
-    required String journeyId,
-  }) async {
+  Future<List<String>> getVenueShortlist({required String journeyId}) async {
     final local = await _readLocalVenueShortlist(journeyId);
     final uid = _uid;
     if (uid == null) return local;
@@ -1955,8 +1923,10 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _weddingChecklistRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('weddingChecklist').doc('progress');
+  ) => _journeyRef(
+    uid,
+    journeyId,
+  ).collection('weddingChecklist').doc('progress');
 
   String _localWeddingChecklistKey(String journeyId) =>
       'wedding_checklist_${_cacheUid}_$journeyId';
@@ -2000,8 +1970,7 @@ class UserRepository {
       if (!snap.exists || snap.data() == null) return local;
       final remote = snap.data()!;
       // Don't persist Timestamp objects into SharedPreferences JSON.
-      final sanitized = Map<String, dynamic>.from(remote)
-        ..remove('updatedAt');
+      final sanitized = Map<String, dynamic>.from(remote)..remove('updatedAt');
       await _writeLocalWeddingChecklist(journeyId, sanitized);
       return sanitized;
     } catch (_) {
@@ -2032,8 +2001,8 @@ class UserRepository {
 
     await _weddingChecklistRef(uid, journeyId).set({
       'journeyId': journeyId,
-        'tasks.$taskId': done,
-        'updatedAt': FieldValue.serverTimestamp(),
+      'tasks.$taskId': done,
+      'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
@@ -2093,15 +2062,12 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _bridalJourneyRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('bridalJourney').doc('progress');
+  ) => _journeyRef(uid, journeyId).collection('bridalJourney').doc('progress');
 
   String _localBridalJourneyKey(String journeyId) =>
       'bridal_journey_${_cacheUid}_$journeyId';
 
-  Future<Map<String, dynamic>> _readLocalBridalJourney(
-    String journeyId,
-  ) async {
+  Future<Map<String, dynamic>> _readLocalBridalJourney(String journeyId) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_localBridalJourneyKey(journeyId));
     if (raw == null || raw.isEmpty) return {};
@@ -2120,10 +2086,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBridalJourneyKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBridalJourneyKey(journeyId), jsonEncode(data));
   }
 
   /// Bridal My Journey progress (start date + phase milestones).
@@ -2349,8 +2312,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String toolType,
-  ) =>
-      _journeyRef(uid, journeyId).collection('profileTools').doc(toolType);
+  ) => _journeyRef(uid, journeyId).collection('profileTools').doc(toolType);
 
   String _localProfileToolsKey(String journeyId, String toolType) =>
       'profile_tools_${_cacheUid}_${journeyId}_$toolType';
@@ -2453,6 +2415,38 @@ class UserRepository {
       };
     }
 
+    if (toolType == 'baby_checkups') {
+      final prep = <String>[];
+      final rawPrep = e['prepDone'];
+      if (rawPrep is List) {
+        for (final item in rawPrep) {
+          final text = item?.toString().trim() ?? '';
+          if (text.isNotEmpty) prep.add(text);
+        }
+      }
+      return <String, dynamic>{
+        'id': id,
+        'title': title.isEmpty ? 'Baby checkup' : title,
+        'typeId': (e['typeId'] ?? 'well_baby').toString(),
+        'note': (e['note'] ?? '').toString(),
+        'hospital': (e['hospital'] ?? e['place'] ?? e['doctor'] ?? '')
+            .toString(),
+        'done': e['done'] == true,
+        'kind': 'baby_checkup',
+        'reminderEnabled': e['reminderEnabled'] == true,
+        if (e['dateMs'] != null) 'dateMs': (e['dateMs'] as num?)?.toInt(),
+        if (e['hour'] != null) 'hour': (e['hour'] as num?)?.toInt(),
+        if (e['minute'] != null) 'minute': (e['minute'] as num?)?.toInt(),
+        if (e['reminderHour'] != null)
+          'reminderHour': (e['reminderHour'] as num?)?.toInt(),
+        if (e['reminderMinute'] != null)
+          'reminderMinute': (e['reminderMinute'] as num?)?.toInt(),
+        if (e['guideId'] != null && e['guideId'].toString().trim().isNotEmpty)
+          'guideId': e['guideId'].toString(),
+        'prepDone': prep,
+      };
+    }
+
     if (toolType == 'reminders') {
       return <String, dynamic>{
         'id': id,
@@ -2512,8 +2506,8 @@ class UserRepository {
         'id': id,
         'title': title.isEmpty
             ? (toolType == 'recovery_movement'
-                ? 'Recovery movement'
-                : 'Pelvic exercise')
+                  ? 'Recovery movement'
+                  : 'Pelvic exercise')
             : title,
         'kind': (e['kind'] ?? 'exercise').toString(),
         'note': (e['note'] ?? '').toString(),
@@ -2641,8 +2635,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _recoverySettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('motherRecovery').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('motherRecovery').doc('settings');
 
   String _localRecoverySettingsKey(String journeyId) =>
       'mother_recovery_settings_${_cacheUid}_$journeyId';
@@ -2753,22 +2746,19 @@ class UserRepository {
     String uid,
     String journeyId,
     String noteId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('notes').doc(noteId);
+  ) => _journeyRef(uid, journeyId).collection('notes').doc(noteId);
 
   String _localNotesKey(String journeyId) =>
       'notes_list_${_cacheUid}_$journeyId';
 
-  Map<String, dynamic> _normalizeNote(
-    Map<String, dynamic> raw, {
-    String? id,
-  }) {
-    final noteId = (raw['id'] ?? id)?.toString() ??
+  Map<String, dynamic> _normalizeNote(Map<String, dynamic> raw, {String? id}) {
+    final noteId =
+        (raw['id'] ?? id)?.toString() ??
         DateTime.now().millisecondsSinceEpoch.toString();
-    final updatedAtMs = (raw['updatedAtMs'] as num?)?.toInt() ??
+    final updatedAtMs =
+        (raw['updatedAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
-    final createdAtMs =
-        (raw['createdAtMs'] as num?)?.toInt() ?? updatedAtMs;
+    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ?? updatedAtMs;
     return <String, dynamic>{
       'id': noteId,
       'title': raw['title']?.toString() ?? '',
@@ -2787,8 +2777,7 @@ class UserRepository {
       if (decoded is! List) return const [];
       return [
         for (final item in decoded)
-          if (item is Map)
-            _normalizeNote(Map<String, dynamic>.from(item)),
+          if (item is Map) _normalizeNote(Map<String, dynamic>.from(item)),
       ];
     } catch (_) {
       return const [];
@@ -2810,27 +2799,29 @@ class UserRepository {
     final uid = _uid;
     if (uid == null) {
       return [...local]..sort(
-          (a, b) => ((b['updatedAtMs'] as num?)?.toInt() ?? 0)
-              .compareTo((a['updatedAtMs'] as num?)?.toInt() ?? 0),
-        );
+        (a, b) => ((b['updatedAtMs'] as num?)?.toInt() ?? 0).compareTo(
+          (a['updatedAtMs'] as num?)?.toInt() ?? 0,
+        ),
+      );
     }
 
     try {
       final snap = await _journeyRef(uid, journeyId).collection('notes').get();
-      final remote = [
-        for (final doc in snap.docs)
-          _normalizeNote(doc.data(), id: doc.id),
-      ]..sort(
-          (a, b) => ((b['updatedAtMs'] as num?)?.toInt() ?? 0)
-              .compareTo((a['updatedAtMs'] as num?)?.toInt() ?? 0),
-        );
+      final remote =
+          [for (final doc in snap.docs) _normalizeNote(doc.data(), id: doc.id)]
+            ..sort(
+              (a, b) => ((b['updatedAtMs'] as num?)?.toInt() ?? 0).compareTo(
+                (a['updatedAtMs'] as num?)?.toInt() ?? 0,
+              ),
+            );
       await _writeLocalNotes(journeyId, remote);
       return remote;
     } catch (_) {
       return [...local]..sort(
-          (a, b) => ((b['updatedAtMs'] as num?)?.toInt() ?? 0)
-              .compareTo((a['updatedAtMs'] as num?)?.toInt() ?? 0),
-        );
+        (a, b) => ((b['updatedAtMs'] as num?)?.toInt() ?? 0).compareTo(
+          (a['updatedAtMs'] as num?)?.toInt() ?? 0,
+        ),
+      );
     }
   }
 
@@ -2898,8 +2889,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _appSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('appSettings').doc('preferences');
+  ) => _journeyRef(uid, journeyId).collection('appSettings').doc('preferences');
 
   String _localAppSettingsKey(String journeyId) =>
       'app_settings_${_cacheUid}_$journeyId';
@@ -2959,10 +2949,7 @@ class UserRepository {
 
     final cleaned = _normalizeAppSettings(settings);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localAppSettingsKey(journeyId),
-      jsonEncode(cleaned),
-    );
+    await prefs.setString(_localAppSettingsKey(journeyId), jsonEncode(cleaned));
 
     await _appSettingsRef(uid, journeyId).set({
       'journeyId': journeyId,
@@ -2975,9 +2962,7 @@ class UserRepository {
     required String journeyId,
   }) async {
     const types = ['reminders', 'notes', 'bookmarks', 'calendar'];
-    final out = <String, int>{
-      for (final t in types) t: 0,
-    };
+    final out = <String, int>{for (final t in types) t: 0};
     for (final type in types) {
       if (type == 'reminders') {
         final reminders = await getAllUserReminders(journeyId: journeyId);
@@ -3046,8 +3031,7 @@ class UserRepository {
   CollectionReference<Map<String, dynamic>> _notificationsCol(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('notifications');
+  ) => _journeyRef(uid, journeyId).collection('notifications');
 
   Map<String, dynamic> _normalizeJourneyNotification(
     Map<String, dynamic> raw, {
@@ -3064,6 +3048,7 @@ class UserRepository {
       'body': raw['body']?.toString() ?? '',
       'type': raw['type']?.toString() ?? 'system',
       'sourceId': raw['sourceId']?.toString() ?? '',
+      'screen': raw['screen']?.toString() ?? '',
       'deepLink': raw['deepLink']?.toString() ?? '',
       'actionStatus': raw['actionStatus']?.toString() ?? '',
       'isRead': raw['isRead'] == true,
@@ -3084,12 +3069,12 @@ class UserRepository {
         .limit(limit)
         .snapshots()
         .map((snap) {
-      return [
-        for (final doc in snap.docs)
-          if (doc.data()['dismissed'] != true)
-            _normalizeJourneyNotification(doc.data(), id: doc.id),
-      ];
-    });
+          return [
+            for (final doc in snap.docs)
+              if (doc.data()['dismissed'] != true)
+                _normalizeJourneyNotification(doc.data(), id: doc.id),
+          ];
+        });
   }
 
   Stream<int> watchUnreadNotificationCount({required String journeyId}) {
@@ -3108,9 +3093,10 @@ class UserRepository {
     final uid = _uid;
     if (uid == null) return 0;
     try {
-      final snap = await _notificationsCol(uid, journeyId)
-          .where('isRead', isEqualTo: false)
-          .get();
+      final snap = await _notificationsCol(
+        uid,
+        journeyId,
+      ).where('isRead', isEqualTo: false).get();
       return snap.docs.where((d) => d.data()['dismissed'] != true).length;
     } catch (_) {
       return 0;
@@ -3132,21 +3118,18 @@ class UserRepository {
   Future<void> markAllNotificationsRead({required String journeyId}) async {
     final uid = _uid;
     if (uid == null) return;
-    final snap = await _notificationsCol(uid, journeyId)
-        .where('isRead', isEqualTo: false)
-        .get();
+    final snap = await _notificationsCol(
+      uid,
+      journeyId,
+    ).where('isRead', isEqualTo: false).get();
     if (snap.docs.isEmpty) return;
     final batch = _db.batch();
     for (final doc in snap.docs) {
       if (doc.data()['dismissed'] == true) continue;
-      batch.set(
-        doc.reference,
-        {
-          'isRead': true,
-          'readAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      batch.set(doc.reference, {
+        'isRead': true,
+        'readAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     }
     await batch.commit();
   }
@@ -3226,6 +3209,101 @@ class UserRepository {
     });
   }
 
+  static const communityAlertTypes = {
+    'help_message',
+    'help_offer',
+    'community_reply',
+    'group_message',
+    'support_message',
+  };
+
+  bool isCommunityAlert(Map<String, dynamic> item) {
+    return communityAlertTypes.contains(item['type']?.toString()) &&
+        item['isRead'] != true &&
+        item['dismissed'] != true;
+  }
+
+  String _alertPreview(String text) {
+    final cleaned = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (cleaned.length <= 90) return cleaned;
+    return '${cleaned.substring(0, 87)}...';
+  }
+
+  Future<void> _writeCommunityAlert({
+    required String recipientId,
+    required String journeyId,
+    required String notificationId,
+    required String title,
+    required String body,
+    required String type,
+    required String sourceId,
+    required String screen,
+    String messageId = '',
+    String peerName = '',
+  }) async {
+    final uid = _uid;
+    if (uid == null || recipientId.isEmpty || recipientId == uid) return;
+    if (notificationId.isEmpty || journeyId.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await _notificationsCol(recipientId, journeyId).doc(notificationId).set({
+        'title': title,
+        'body': body,
+        'type': type,
+        'sourceId': sourceId,
+        'screen': screen,
+        'messageId': messageId,
+        'peerName': peerName,
+        'deepLink': screen,
+        'journeyId': journeyId,
+        'isRead': false,
+        'dismissed': false,
+        'enabled': true,
+        'createdAtMs': nowMs,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  /// Clears community alerts for one screen. A source id limits that to one
+  /// chat, post, or group, so the bottom-bar dot stays until each is opened.
+  Future<void> markCommunityAlertsSeen({
+    required String journeyId,
+    required String screen,
+    String sourceId = '',
+  }) async {
+    final uid = _uid;
+    if (uid == null || journeyId.isEmpty || screen.isEmpty) return;
+    try {
+      final snap = await _notificationsCol(uid, journeyId)
+          .where('isRead', isEqualTo: false)
+          .limit(80)
+          .get();
+      final batch = _db.batch();
+      var count = 0;
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        if (data['dismissed'] == true) continue;
+        final type = data['type']?.toString() ?? '';
+        if (!communityAlertTypes.contains(type)) continue;
+        if (sourceId.isNotEmpty && data['sourceId']?.toString() != sourceId) {
+          continue;
+        }
+        final itemScreen = data['screen']?.toString() ?? '';
+        final chat = screen == 'chat' &&
+            (itemScreen == 'chat' || type == 'support_message');
+        if (itemScreen != screen && !chat) continue;
+        batch.set(doc.reference, {
+          'isRead': true,
+          'readAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        count++;
+      }
+      if (count > 0) await batch.commit();
+    } catch (_) {}
+  }
+
   /// Seeds / refreshes inbox *events* (not schedule settings).
   /// Reminders screen = schedules; this inbox = due/upcoming alerts.
   Future<void> syncJourneyNotificationsInbox({
@@ -3247,8 +3325,10 @@ class UserRepository {
       for (final doc in legacy.docs) {
         final id = doc.id;
         final type = doc.data()['type']?.toString() ?? '';
-        final isLegacyReminder = id.startsWith('reminder_') && type == 'reminder';
-        final isOldDue = id.startsWith('due_') &&
+        final isLegacyReminder =
+            id.startsWith('reminder_') && type == 'reminder';
+        final isOldDue =
+            id.startsWith('due_') &&
             !id.startsWith('due_${dateKey}_') &&
             type == 'reminder';
         if (isLegacyReminder || isOldDue) {
@@ -3291,11 +3371,11 @@ class UserRepository {
           title: isPast ? titleText : 'Upcoming: $titleText',
           body: isPast
               ? (subtitleText.isNotEmpty
-                  ? '$subtitleText · Due at $clock'
-                  : 'Was due at $clock · Tap to manage')
+                    ? '$subtitleText · Due at $clock'
+                    : 'Was due at $clock · Tap to manage')
               : (subtitleText.isNotEmpty
-                  ? '$subtitleText · Today at $clock'
-                  : 'Today at $clock'),
+                    ? '$subtitleText · Today at $clock'
+                    : 'Today at $clock'),
           type: 'reminder',
           sourceId: id,
           deepLink: source,
@@ -3325,9 +3405,11 @@ class UserRepository {
           final d = DateTime.fromMillisecondsSinceEpoch(dateMs);
           body =
               '${d.day}/${d.month}/${d.year} · ${c['note']?.toString() ?? 'Appointment'}';
-          final days = DateTime(d.year, d.month, d.day)
-              .difference(DateTime(now.year, now.month, now.day))
-              .inDays;
+          final days = DateTime(
+            d.year,
+            d.month,
+            d.day,
+          ).difference(DateTime(now.year, now.month, now.day)).inDays;
           if (days < 0) {
             body = 'Past due · $body';
           } else if (days == 0) {
@@ -3383,8 +3465,8 @@ class UserRepository {
       final tipBody = daysPp <= 14
           ? 'Rest when baby sleeps and sip water with every feed.'
           : daysPp <= 42
-              ? 'Short walks and protein-rich meals support healing.'
-              : 'Keep gentle pelvic work and check in on your mood.';
+          ? 'Short walks and protein-rich meals support healing.'
+          : 'Keep gentle pelvic work and check in on your mood.';
       await _upsertJourneyNotification(
         uid: uid,
         journeyId: journeyId,
@@ -3432,10 +3514,10 @@ class UserRepository {
       final tipBody = daysLoss <= 7
           ? 'Rest is healing. Soft foods, water, and short rests are enough today.'
           : daysLoss <= 21
-              ? 'Gentle walks and warm meals can help energy return slowly.'
-              : daysLoss <= 42
-                  ? 'Keep follow-up checkups and notice how your body feels day by day.'
-                  : 'When you feel ready, talk with your clinician about next steps.';
+          ? 'Gentle walks and warm meals can help energy return slowly.'
+          : daysLoss <= 42
+          ? 'Keep follow-up checkups and notice how your body feels day by day.'
+          : 'When you feel ready, talk with your clinician about next steps.';
       await _upsertJourneyNotification(
         uid: uid,
         journeyId: journeyId,
@@ -3497,18 +3579,35 @@ class UserRepository {
 
     // Fetch every source in parallel so the Reminders screen opens quickly.
     final results = await Future.wait<Object?>([
-      getVitaminReminders(journeyId: journeyId).catchError((_) => <Map<String, dynamic>>[]),
-      getMedicineReminders(journeyId: journeyId).catchError((_) => <Map<String, dynamic>>[]),
-      getNutritionReminders(journeyId: journeyId).catchError((_) => <Map<String, dynamic>>[]),
-      getWorkoutReminders(journeyId: journeyId).catchError((_) => <Map<String, dynamic>>[]),
-      getPlanReminders(journeyId: journeyId).catchError((_) => <Map<String, dynamic>>[]),
-      getAffirmationSettings(journeyId: journeyId).catchError((_) => <String, dynamic>{}),
-      getProfileToolItems(journeyId: journeyId, toolType: 'checkups')
-          .catchError((_) => <Map<String, dynamic>>[]),
-      getWaterSettings(journeyId: journeyId)
-          .catchError((_) => <String, dynamic>{}),
-      getProfileToolItems(journeyId: journeyId, toolType: 'reminders')
-          .catchError((_) => <Map<String, dynamic>>[]),
+      getVitaminReminders(
+        journeyId: journeyId,
+      ).catchError((_) => <Map<String, dynamic>>[]),
+      getMedicineReminders(
+        journeyId: journeyId,
+      ).catchError((_) => <Map<String, dynamic>>[]),
+      getNutritionReminders(
+        journeyId: journeyId,
+      ).catchError((_) => <Map<String, dynamic>>[]),
+      getWorkoutReminders(
+        journeyId: journeyId,
+      ).catchError((_) => <Map<String, dynamic>>[]),
+      getPlanReminders(
+        journeyId: journeyId,
+      ).catchError((_) => <Map<String, dynamic>>[]),
+      getAffirmationSettings(
+        journeyId: journeyId,
+      ).catchError((_) => <String, dynamic>{}),
+      getProfileToolItems(
+        journeyId: journeyId,
+        toolType: 'checkups',
+      ).catchError((_) => <Map<String, dynamic>>[]),
+      getWaterSettings(
+        journeyId: journeyId,
+      ).catchError((_) => <String, dynamic>{}),
+      getProfileToolItems(
+        journeyId: journeyId,
+        toolType: 'reminders',
+      ).catchError((_) => <Map<String, dynamic>>[]),
     ]);
 
     addMapped(
@@ -3556,7 +3655,8 @@ class UserRepository {
         'minute': minute,
         'enabled': affirm['reminderOn'] == true,
         'days': _parseReminderDays(affirm['reminderDays']),
-        'createdAtMs': (affirm['updatedAtMs'] as num?)?.toInt() ??
+        'createdAtMs':
+            (affirm['updatedAtMs'] as num?)?.toInt() ??
             (affirm['createdAtMs'] as num?)?.toInt() ??
             0,
         'raw': affirm,
@@ -3571,10 +3671,12 @@ class UserRepository {
       if (id.isEmpty) continue;
       final dateMs = (c['dateMs'] as num?)?.toInt() ?? 0;
       if (dateMs <= 0) continue;
-      final hour = (c['reminderHour'] as num?)?.toInt() ??
+      final hour =
+          (c['reminderHour'] as num?)?.toInt() ??
           (c['hour'] as num?)?.toInt() ??
           9;
-      final minute = (c['reminderMinute'] as num?)?.toInt() ??
+      final minute =
+          (c['reminderMinute'] as num?)?.toInt() ??
           (c['minute'] as num?)?.toInt() ??
           0;
       final when = DateTime.fromMillisecondsSinceEpoch(dateMs);
@@ -3596,6 +3698,47 @@ class UserRepository {
         'raw': c,
       });
     }
+
+    try {
+      final babyCheckups = await getProfileToolItems(
+        journeyId: journeyId,
+        toolType: 'baby_checkups',
+      );
+      for (final c in babyCheckups) {
+        if (c['done'] == true) continue;
+        if (c['reminderEnabled'] != true) continue;
+        final id = c['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        final dateMs = (c['dateMs'] as num?)?.toInt() ?? 0;
+        if (dateMs <= 0) continue;
+        final hour =
+            (c['reminderHour'] as num?)?.toInt() ??
+            (c['hour'] as num?)?.toInt() ??
+            10;
+        final minute =
+            (c['reminderMinute'] as num?)?.toInt() ??
+            (c['minute'] as num?)?.toInt() ??
+            0;
+        final when = DateTime.fromMillisecondsSinceEpoch(dateMs);
+        final dateLabel =
+            '${when.day}/${when.month}/${when.year} · ${_formatReminderClock(hour, minute)}';
+        items.add({
+          'id': id,
+          'source': 'baby_checkups',
+          'sourceLabel': 'Baby checkup',
+          'title': c['title']?.toString() ?? 'Baby checkup',
+          'subtitle': 'Baby checkup · $dateLabel',
+          'hour': hour,
+          'minute': minute,
+          'dateMs': dateMs,
+          'oneShot': true,
+          'enabled': true,
+          'days': const <int>[],
+          'createdAtMs': dateMs,
+          'raw': c,
+        });
+      }
+    } catch (_) {}
 
     final waterRaw = results[7];
     if (waterRaw is Map) {
@@ -3734,6 +3877,23 @@ class UserRepository {
         await saveProfileToolItems(
           journeyId: journeyId,
           toolType: 'checkups',
+          items: next,
+        );
+      case 'baby_checkups':
+        final list = await getProfileToolItems(
+          journeyId: journeyId,
+          toolType: 'baby_checkups',
+        );
+        final next = [
+          for (final r in list)
+            if (r['id']?.toString() == reminderId)
+              {...r, 'reminderEnabled': enabled}
+            else
+              r,
+        ];
+        await saveProfileToolItems(
+          journeyId: journeyId,
+          toolType: 'baby_checkups',
           items: next,
         );
       case 'water':
@@ -3914,6 +4074,30 @@ class UserRepository {
                 r,
           ],
         );
+      case 'baby_checkups':
+        final list = await getProfileToolItems(
+          journeyId: journeyId,
+          toolType: 'baby_checkups',
+        );
+        await saveProfileToolItems(
+          journeyId: journeyId,
+          toolType: 'baby_checkups',
+          items: [
+            for (final r in list)
+              if (r['id']?.toString() == reminderId)
+                {
+                  ...r,
+                  'reminderHour': h,
+                  'reminderMinute': m,
+                  'hour': h,
+                  'minute': m,
+                  'days': cleanedDays,
+                  'reminderEnabled': true,
+                }
+              else
+                r,
+          ],
+        );
       case 'water':
         final settings = await getWaterSettings(journeyId: journeyId);
         await saveWaterSettings(
@@ -4071,6 +4255,22 @@ class UserRepository {
                 r,
           ],
         );
+      case 'baby_checkups':
+        final list = await getProfileToolItems(
+          journeyId: journeyId,
+          toolType: 'baby_checkups',
+        );
+        await saveProfileToolItems(
+          journeyId: journeyId,
+          toolType: 'baby_checkups',
+          items: [
+            for (final r in list)
+              if (r['id']?.toString() == reminderId)
+                {...r, 'reminderEnabled': false}
+              else
+                r,
+          ],
+        );
       case 'custom':
         final list = await getProfileToolItems(
           journeyId: journeyId,
@@ -4104,15 +4304,12 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _cycleSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('cycle').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('cycle').doc('settings');
 
   String _localCycleSettingsKey(String journeyId) =>
       'cycle_settings_${_cacheUid}_$journeyId';
 
-  Future<Map<String, dynamic>> _readLocalCycleSettings(
-    String journeyId,
-  ) async {
+  Future<Map<String, dynamic>> _readLocalCycleSettings(String journeyId) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_localCycleSettingsKey(journeyId));
     if (raw == null || raw.isEmpty) return {};
@@ -4131,10 +4328,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localCycleSettingsKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localCycleSettingsKey(journeyId), jsonEncode(data));
   }
 
   /// Cycle tracker settings (period start + lengths).
@@ -4162,32 +4356,20 @@ class UserRepository {
     } catch (_) {}
 
     if (uid == null) {
-      return {
-        ...fromJourney,
-        ...local,
-      };
+      return {...fromJourney, ...local};
     }
 
     try {
       final snap = await _cycleSettingsRef(uid, journeyId).get();
       if (!snap.exists || snap.data() == null) {
-        return {
-          ...fromJourney,
-          ...local,
-        };
+        return {...fromJourney, ...local};
       }
       final remote = Map<String, dynamic>.from(snap.data()!)
         ..remove('updatedAt');
       await _writeLocalCycleSettings(journeyId, remote);
-      return {
-        ...fromJourney,
-        ...remote,
-      };
+      return {...fromJourney, ...remote};
     } catch (_) {
-      return {
-        ...fromJourney,
-        ...local,
-      };
+      return {...fromJourney, ...local};
     }
   }
 
@@ -4197,7 +4379,11 @@ class UserRepository {
     int cycleLength = 28,
     int periodLength = 5,
   }) async {
-    final clean = DateTime(periodStart.year, periodStart.month, periodStart.day);
+    final clean = DateTime(
+      periodStart.year,
+      periodStart.month,
+      periodStart.day,
+    );
     final iso =
         '${clean.year.toString().padLeft(4, '0')}-${clean.month.toString().padLeft(2, '0')}-${clean.day.toString().padLeft(2, '0')}';
     final cycle = cycleLength.clamp(21, 45);
@@ -4233,15 +4419,13 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _vitaminsPlanRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('vitamins').doc('plan');
+  ) => _journeyRef(uid, journeyId).collection('vitamins').doc('plan');
 
   DocumentReference<Map<String, dynamic>> _vitaminsDailyRef(
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('vitamins').doc('daily_$dateKey');
+  ) => _journeyRef(uid, journeyId).collection('vitamins').doc('daily_$dateKey');
 
   String _localVitaminsPlanKey(String journeyId) =>
       'vitamins_plan_${_cacheUid}_$journeyId';
@@ -4266,9 +4450,7 @@ class UserRepository {
   }
 
   /// Selected vitamins / supplements in the bridal plan.
-  Future<Map<String, bool>> getVitaminPlan({
-    required String journeyId,
-  }) async {
+  Future<Map<String, bool>> getVitaminPlan({required String journeyId}) async {
     final local = await _readLocalBoolMap(_localVitaminsPlanKey(journeyId));
     final uid = _uid;
     if (uid == null) return local;
@@ -4310,8 +4492,9 @@ class UserRepository {
     String? dateKey,
   }) async {
     final key = dateKey ?? dailyTaskDateKey();
-    final local =
-        await _readLocalBoolMap(_localVitaminsDailyKey(journeyId, key));
+    final local = await _readLocalBoolMap(
+      _localVitaminsDailyKey(journeyId, key),
+    );
     final uid = _uid;
     if (uid == null) return local;
 
@@ -4343,7 +4526,7 @@ class UserRepository {
 
     await _vitaminsDailyRef(uid, journeyId, key).set({
       'journeyId': journeyId,
-        'date': key,
+      'date': key,
       'taken': map,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
@@ -4402,7 +4585,8 @@ class UserRepository {
     final cleaned = [
       for (final r in reminders)
         <String, dynamic>{
-          'id': r['id']?.toString() ??
+          'id':
+              r['id']?.toString() ??
               DateTime.now().millisecondsSinceEpoch.toString(),
           'supplementId': r['supplementId']?.toString() ?? '',
           'title': r['title']?.toString() ?? 'Vitamin reminder',
@@ -4420,24 +4604,22 @@ class UserRepository {
     );
 
     await _vitaminsPlanRef(uid, journeyId).set({
-        'journeyId': journeyId,
+      'journeyId': journeyId,
       'reminders': cleaned,
-        'updatedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
   DocumentReference<Map<String, dynamic>> _medicineRemindersRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('medicine').doc('reminders');
+  ) => _journeyRef(uid, journeyId).collection('medicine').doc('reminders');
 
   DocumentReference<Map<String, dynamic>> _medicineTakenRef(
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('medicine').doc('taken_$dateKey');
+  ) => _journeyRef(uid, journeyId).collection('medicine').doc('taken_$dateKey');
 
   String _localMedicineRemindersKey(String journeyId) =>
       'medicine_reminders_${_cacheUid}_$journeyId';
@@ -4447,7 +4629,8 @@ class UserRepository {
 
   Map<String, dynamic> _normalizeMedicineReminder(Map<String, dynamic> raw) {
     return <String, dynamic>{
-      'id': raw['id']?.toString() ??
+      'id':
+          raw['id']?.toString() ??
           DateTime.now().millisecondsSinceEpoch.toString(),
       'name': raw['name']?.toString() ?? 'Medicine',
       'dose': raw['dose']?.toString() ?? '1 tablet',
@@ -4507,9 +4690,7 @@ class UserRepository {
     required String journeyId,
     required List<Map<String, dynamic>> reminders,
   }) async {
-    final cleaned = [
-      for (final r in reminders) _normalizeMedicineReminder(r),
-    ];
+    final cleaned = [for (final r in reminders) _normalizeMedicineReminder(r)];
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -4532,8 +4713,9 @@ class UserRepository {
     String? dateKey,
   }) async {
     final key = dateKey ?? dailyTaskDateKey();
-    final local =
-        await _readLocalBoolMap(_localMedicineTakenKey(journeyId, key));
+    final local = await _readLocalBoolMap(
+      _localMedicineTakenKey(journeyId, key),
+    );
     final uid = _uid;
     if (uid == null) return local;
 
@@ -4575,8 +4757,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('symptomLogs').doc(dateKey);
+  ) => _journeyRef(uid, journeyId).collection('symptomLogs').doc(dateKey);
 
   String _localSymptomLogKey(String journeyId, String dateKey) =>
       'symptom_log_${_cacheUid}_${journeyId}_$dateKey';
@@ -4630,8 +4811,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('sleep').doc(dateKey);
+  ) => _journeyRef(uid, journeyId).collection('sleep').doc(dateKey);
 
   String _localSleepLogKey(String journeyId, String dateKey) =>
       'sleep_log_${_cacheUid}_${journeyId}_$dateKey';
@@ -4782,8 +4962,7 @@ class UserRepository {
 
       final remoteByKey = <String, Map<String, dynamic>>{};
       for (final doc in snap.docs) {
-        remoteByKey[doc.id] =
-            _normalizeSleepLog(doc.data(), dateKey: doc.id);
+        remoteByKey[doc.id] = _normalizeSleepLog(doc.data(), dateKey: doc.id);
         await _writeLocalSleepLog(journeyId, doc.id, remoteByKey[doc.id]!);
       }
 
@@ -4837,15 +5016,13 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _waterSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('water').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('water').doc('settings');
 
   DocumentReference<Map<String, dynamic>> _waterDailyRef(
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('water').doc('daily_$dateKey');
+  ) => _journeyRef(uid, journeyId).collection('water').doc('daily_$dateKey');
 
   String _localWaterSettingsKey(String journeyId) =>
       'water_settings_${_cacheUid}_$journeyId';
@@ -4912,7 +5089,7 @@ class UserRepository {
       ...settings,
       'updatedAtMs':
           (settings['updatedAtMs'] as num?)?.toInt() ??
-              DateTime.now().millisecondsSinceEpoch,
+          DateTime.now().millisecondsSinceEpoch,
     });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -4934,18 +5111,17 @@ class UserRepository {
     final key = dateKey ?? dailyTaskDateKey();
     final prefs = await SharedPreferences.getInstance();
     final localRaw = prefs.getString(_localWaterDailyKey(journeyId, key));
-    var local = <String, dynamic>{
-      'date': key,
-      'glasses': 0,
-    };
+    var local = <String, dynamic>{'date': key, 'glasses': 0};
     if (localRaw != null && localRaw.isNotEmpty) {
       try {
         final decoded = jsonDecode(localRaw);
         if (decoded is Map) {
           local = {
             'date': key,
-            'glasses':
-                ((decoded['glasses'] as num?)?.toInt() ?? 0).clamp(0, 30),
+            'glasses': ((decoded['glasses'] as num?)?.toInt() ?? 0).clamp(
+              0,
+              30,
+            ),
           };
         }
       } catch (_) {}
@@ -4959,8 +5135,10 @@ class UserRepository {
       if (!snap.exists || snap.data() == null) return local;
       final remote = <String, dynamic>{
         'date': key,
-        'glasses':
-            ((snap.data()!['glasses'] as num?)?.toInt() ?? 0).clamp(0, 30),
+        'glasses': ((snap.data()!['glasses'] as num?)?.toInt() ?? 0).clamp(
+          0,
+          30,
+        ),
       };
       await prefs.setString(
         _localWaterDailyKey(journeyId, key),
@@ -5021,8 +5199,10 @@ class UserRepository {
       try {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
-          localByKey[key] =
-              ((decoded['glasses'] as num?)?.toInt() ?? 0).clamp(0, 30);
+          localByKey[key] = ((decoded['glasses'] as num?)?.toInt() ?? 0).clamp(
+            0,
+            30,
+          );
         }
       } catch (_) {}
     }
@@ -5043,8 +5223,10 @@ class UserRepository {
           if (!doc.id.startsWith('daily_')) continue;
           final dateKey = doc.id.substring('daily_'.length);
           if (!keys.contains(dateKey)) continue;
-          final glasses =
-              ((doc.data()['glasses'] as num?)?.toInt() ?? 0).clamp(0, 30);
+          final glasses = ((doc.data()['glasses'] as num?)?.toInt() ?? 0).clamp(
+            0,
+            30,
+          );
           glassesByKey[dateKey] = glasses;
           await prefs.setString(
             _localWaterDailyKey(journeyId, dateKey),
@@ -5058,10 +5240,7 @@ class UserRepository {
 
     return [
       for (final key in keys)
-        <String, dynamic>{
-          'date': key,
-          'glasses': glassesByKey[key] ?? 0,
-        },
+        <String, dynamic>{'date': key, 'glasses': glassesByKey[key] ?? 0},
     ];
   }
 
@@ -5069,21 +5248,24 @@ class UserRepository {
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('kickCounter').doc('daily_$dateKey');
+  ) => _journeyRef(
+    uid,
+    journeyId,
+  ).collection('kickCounter').doc('daily_$dateKey');
 
   String _localKickCounterKey(String journeyId, String dateKey) =>
       'kick_counter_${_cacheUid}_${journeyId}_$dateKey';
 
   Map<String, dynamic> _normalizeKickSession(Map<String, dynamic> raw) {
-    final startedAtMs = (raw['startedAtMs'] as num?)?.toInt() ??
+    final startedAtMs =
+        (raw['startedAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
-    final endedAtMs =
-        (raw['endedAtMs'] as num?)?.toInt() ?? startedAtMs;
+    final endedAtMs = (raw['endedAtMs'] as num?)?.toInt() ?? startedAtMs;
     final kicks = ((raw['kicks'] as num?)?.toInt() ?? 0).clamp(0, 500);
-    final durationSeconds = ((raw['durationSeconds'] as num?)?.toInt() ??
-            ((endedAtMs - startedAtMs) / 1000).round())
-        .clamp(0, 24 * 3600);
+    final durationSeconds =
+        ((raw['durationSeconds'] as num?)?.toInt() ??
+                ((endedAtMs - startedAtMs) / 1000).round())
+            .clamp(0, 24 * 3600);
     final id = raw['id']?.toString().trim().isNotEmpty == true
         ? raw['id'].toString()
         : 'kick_$startedAtMs';
@@ -5106,15 +5288,14 @@ class UserRepository {
     if (sessionsRaw is List) {
       for (final item in sessionsRaw) {
         if (item is Map) {
-          sessions.add(
-            _normalizeKickSession(Map<String, dynamic>.from(item)),
-          );
+          sessions.add(_normalizeKickSession(Map<String, dynamic>.from(item)));
         }
       }
     }
     sessions.sort(
-      (a, b) => ((b['startedAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['startedAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['startedAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['startedAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
 
     Map<String, dynamic>? active;
@@ -5123,8 +5304,8 @@ class UserRepository {
       final map = Map<String, dynamic>.from(activeRaw);
       final kicks = ((map['kicks'] as num?)?.toInt() ?? 0).clamp(0, 500);
       final startedAtMs = (map['startedAtMs'] as num?)?.toInt();
-      final elapsedSeconds =
-          ((map['elapsedSeconds'] as num?)?.toInt() ?? 0).clamp(0, 24 * 3600);
+      final elapsedSeconds = ((map['elapsedSeconds'] as num?)?.toInt() ?? 0)
+          .clamp(0, 24 * 3600);
       if (startedAtMs != null) {
         active = <String, dynamic>{
           'startedAtMs': startedAtMs,
@@ -5137,7 +5318,7 @@ class UserRepository {
     return <String, dynamic>{
       'date': dateKey,
       'sessions': sessions,
-      if (active != null) 'activeSession': active,
+      'activeSession': ?active,
     };
   }
 
@@ -5206,23 +5387,23 @@ class UserRepository {
       for (final s in sessions) _normalizeKickSession(s),
     ];
     cleanedSessions.sort(
-      (a, b) => ((b['startedAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['startedAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['startedAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['startedAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
 
-    final data = <String, dynamic>{
-      'date': key,
-      'sessions': cleanedSessions,
-    };
+    final data = <String, dynamic>{'date': key, 'sessions': cleanedSessions};
     if (activeSession != null) {
       data['activeSession'] = {
-        'startedAtMs': (activeSession['startedAtMs'] as num?)?.toInt() ??
+        'startedAtMs':
+            (activeSession['startedAtMs'] as num?)?.toInt() ??
             DateTime.now().millisecondsSinceEpoch,
-        'kicks':
-            ((activeSession['kicks'] as num?)?.toInt() ?? 0).clamp(0, 500),
+        'kicks': ((activeSession['kicks'] as num?)?.toInt() ?? 0).clamp(0, 500),
         'elapsedSeconds':
-            ((activeSession['elapsedSeconds'] as num?)?.toInt() ?? 0)
-                .clamp(0, 24 * 3600),
+            ((activeSession['elapsedSeconds'] as num?)?.toInt() ?? 0).clamp(
+              0,
+              24 * 3600,
+            ),
       };
     }
 
@@ -5243,10 +5424,11 @@ class UserRepository {
       remote['activeSession'] = data['activeSession'];
     }
 
-    await _kickCounterDayRef(uid, journeyId, key).set(
-      remote,
-      SetOptions(merge: true),
-    );
+    await _kickCounterDayRef(
+      uid,
+      journeyId,
+      key,
+    ).set(remote, SetOptions(merge: true));
   }
 
   Future<void> addKickCounterSession({
@@ -5258,9 +5440,9 @@ class UserRepository {
     final day = await getKickCounterDay(journeyId: journeyId, dateKey: key);
     final sessions = <Map<String, dynamic>>[
       _normalizeKickSession(session),
-      ...((day['sessions'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((day['sessions'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     await saveKickCounterDay(
       journeyId: journeyId,
@@ -5294,17 +5476,17 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _contractionTrackerRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('contractions').doc('tracker');
+  ) => _journeyRef(uid, journeyId).collection('contractions').doc('tracker');
 
   String _localContractionTrackerKey(String journeyId) =>
       'contraction_tracker_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizeContraction(Map<String, dynamic> raw) {
-    final startedAtMs = (raw['startedAtMs'] as num?)?.toInt() ??
+    final startedAtMs =
+        (raw['startedAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
-    final durationSeconds =
-        ((raw['durationSeconds'] as num?)?.toInt() ?? 0).clamp(0, 3600);
+    final durationSeconds = ((raw['durationSeconds'] as num?)?.toInt() ?? 0)
+        .clamp(0, 3600);
     final intervalSeconds = (raw['intervalSeconds'] as num?)?.toInt();
     final id = raw['id']?.toString().trim().isNotEmpty == true
         ? raw['id'].toString()
@@ -5313,8 +5495,9 @@ class UserRepository {
       'id': id,
       'startedAtMs': startedAtMs,
       'durationSeconds': durationSeconds,
-      if (intervalSeconds != null) 'intervalSeconds': intervalSeconds,
-      'intensity': raw['intensity']?.toString() ?? _intensityFor(durationSeconds),
+      'intervalSeconds': ?intervalSeconds,
+      'intensity':
+          raw['intensity']?.toString() ?? _intensityFor(durationSeconds),
     };
   }
 
@@ -5325,7 +5508,8 @@ class UserRepository {
   }
 
   Map<String, dynamic> _normalizeContractionSession(Map<String, dynamic> raw) {
-    final startedAtMs = (raw['startedAtMs'] as num?)?.toInt() ??
+    final startedAtMs =
+        (raw['startedAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final id = raw['id']?.toString().trim().isNotEmpty == true
         ? raw['id'].toString()
@@ -5340,14 +5524,15 @@ class UserRepository {
       }
     }
     list.sort(
-      (a, b) => ((b['startedAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['startedAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['startedAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['startedAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
     final endedAtMs = (raw['endedAtMs'] as num?)?.toInt();
     return <String, dynamic>{
       'id': id,
       'startedAtMs': startedAtMs,
-      if (endedAtMs != null) 'endedAtMs': endedAtMs,
+      'endedAtMs': ?endedAtMs,
       'contractions': list.take(80).toList(),
       'count': list.length,
     };
@@ -5373,11 +5558,12 @@ class UserRepository {
       }
     }
     sessions.sort(
-      (a, b) => ((b['startedAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['startedAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['startedAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['startedAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
     return <String, dynamic>{
-      if (active != null) 'activeSession': active,
+      'activeSession': ?active,
       'sessions': sessions.take(60).toList(),
     };
   }
@@ -5447,10 +5633,10 @@ class UserRepository {
       if (!cleaned.containsKey('activeSession'))
         'activeSession': FieldValue.delete(),
     };
-    await _contractionTrackerRef(uid, journeyId).set(
-      payload,
-      SetOptions(merge: true),
-    );
+    await _contractionTrackerRef(
+      uid,
+      journeyId,
+    ).set(payload, SetOptions(merge: true));
   }
 
   Future<void> saveContractionActiveSession({
@@ -5474,9 +5660,7 @@ class UserRepository {
     final current = await getContractionTracker(journeyId: journeyId);
     await saveContractionTracker(
       journeyId: journeyId,
-      tracker: {
-        'sessions': current['sessions'] ?? const [],
-      },
+      tracker: {'sessions': current['sessions'] ?? const []},
     );
   }
 
@@ -5488,9 +5672,7 @@ class UserRepository {
     if (active is! Map) {
       await saveContractionTracker(
         journeyId: journeyId,
-        tracker: {
-          'sessions': current['sessions'] ?? const [],
-        },
+        tracker: {'sessions': current['sessions'] ?? const []},
       );
       return;
     }
@@ -5500,15 +5682,13 @@ class UserRepository {
     session['endedAtMs'] = DateTime.now().millisecondsSinceEpoch;
     final sessions = <Map<String, dynamic>>[
       session,
-      ...((current['sessions'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['sessions'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     await saveContractionTracker(
       journeyId: journeyId,
-      tracker: {
-        'sessions': sessions.take(60).toList(),
-      },
+      tracker: {'sessions': sessions.take(60).toList()},
     );
   }
 
@@ -5517,8 +5697,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _hospitalBagRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('hospitalBag').doc('checklist');
+  ) => _journeyRef(uid, journeyId).collection('hospitalBag').doc('checklist');
 
   String _localHospitalBagKey(String journeyId) =>
       'hospital_bag_${_cacheUid}_$journeyId';
@@ -5553,10 +5732,7 @@ class UserRepository {
       }
     }
 
-    return {
-      'packed': packed,
-      'customItems': custom.take(80).toList(),
-    };
+    return {'packed': packed, 'customItems': custom.take(80).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalHospitalBag(String journeyId) async {
@@ -5579,10 +5755,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localHospitalBagKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localHospitalBagKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getHospitalBagChecklist({
@@ -5629,8 +5802,7 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _birthPlanRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('birthPlan').doc('plan');
+  ) => _journeyRef(uid, journeyId).collection('birthPlan').doc('plan');
 
   String _localBirthPlanKey(String journeyId) =>
       'birth_plan_${_cacheUid}_$journeyId';
@@ -5681,15 +5853,10 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBirthPlanKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBirthPlanKey(journeyId), jsonEncode(data));
   }
 
-  Future<Map<String, dynamic>> getBirthPlan({
-    required String journeyId,
-  }) async {
+  Future<Map<String, dynamic>> getBirthPlan({required String journeyId}) async {
     final local = await _readLocalBirthPlan(journeyId);
     final uid = _uid;
     if (uid == null) return local;
@@ -5748,7 +5915,8 @@ class UserRepository {
   Map<String, dynamic> _normalizeBabyPositionAssessment(
     Map<String, dynamic> raw,
   ) {
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final answersRaw = raw['answers'];
     final answers = <int?>[];
@@ -5767,19 +5935,26 @@ class UserRepository {
     return <String, dynamic>{
       'id': id,
       'createdAtMs': createdAtMs,
-      'weeksPregnant':
-          ((raw['weeksPregnant'] as num?)?.toInt() ?? 0).clamp(0, 42),
+      'weeksPregnant': ((raw['weeksPregnant'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        42,
+      ),
       'answers': answers,
       'positionKey': raw['positionKey']?.toString() ?? 'unclear',
       'positionLabel':
-          raw['positionLabel']?.toString() ?? "Baby’s position is not clear yet",
+          raw['positionLabel']?.toString() ??
+          "Baby’s position is not clear yet",
       'confidence': ((raw['confidence'] as num?)?.toInt() ?? 0).clamp(0, 100),
-      'headDownSignals':
-          ((raw['headDownSignals'] as num?)?.toInt() ?? 0).clamp(0, 10),
-      'breechSignals':
-          ((raw['breechSignals'] as num?)?.toInt() ?? 0).clamp(0, 10),
-      'transverseSignals':
-          ((raw['transverseSignals'] as num?)?.toInt() ?? 0).clamp(0, 10),
+      'headDownSignals': ((raw['headDownSignals'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        10,
+      ),
+      'breechSignals': ((raw['breechSignals'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        10,
+      ),
+      'transverseSignals': ((raw['transverseSignals'] as num?)?.toInt() ?? 0)
+          .clamp(0, 10),
     };
   }
 
@@ -5796,8 +5971,9 @@ class UserRepository {
       }
     }
     assessments.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
     // Keep latest 20
     final trimmed = assessments.take(20).toList();
@@ -5808,10 +5984,7 @@ class UserRepository {
       draft = Map<String, dynamic>.from(draftRaw);
     }
 
-    return <String, dynamic>{
-      'assessments': trimmed,
-      if (draft != null) 'draft': draft,
-    };
+    return <String, dynamic>{'assessments': trimmed, 'draft': ?draft};
   }
 
   Future<Map<String, dynamic>> _readLocalBabyPosition(String journeyId) async {
@@ -5834,10 +6007,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBabyPositionKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBabyPositionKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getBabyPositionAssessments({
@@ -5876,14 +6046,11 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyPositionRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'draft': data['draft'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyPositionRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'draft': data['draft'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> clearBabyPositionDraft({required String journeyId}) async {
@@ -5895,13 +6062,10 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyPositionRef(uid, journeyId).set(
-      {
-        'draft': FieldValue.delete(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyPositionRef(uid, journeyId).set({
+      'draft': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> addBabyPositionAssessment({
@@ -5911,24 +6075,21 @@ class UserRepository {
     final current = await getBabyPositionAssessments(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizeBabyPositionAssessment(assessment),
-      ...((current['assessments'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['assessments'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizeBabyPositionDoc({'assessments': next});
     await _writeLocalBabyPosition(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyPositionRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'assessments': data['assessments'],
-        'draft': FieldValue.delete(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyPositionRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'assessments': data['assessments'],
+      'draft': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Pain assessments ──────────────────────────────────────────────────────
@@ -5936,14 +6097,14 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _painAssessmentsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('painAssessments').doc('logs');
+  ) => _journeyRef(uid, journeyId).collection('painAssessments').doc('logs');
 
   String _localPainAssessmentsKey(String journeyId) =>
       'pain_assessments_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizePainEntry(Map<String, dynamic> raw) {
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final symptoms = <String>[];
     final symptomsRaw = raw['symptoms'];
@@ -5959,13 +6120,19 @@ class UserRepository {
     return <String, dynamic>{
       'id': id,
       'createdAtMs': createdAtMs,
-      'weeksPregnant':
-          ((raw['weeksPregnant'] as num?)?.toInt() ?? 0).clamp(0, 42),
+      'weeksPregnant': ((raw['weeksPregnant'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        42,
+      ),
       if (raw['daysPostpartum'] != null)
-        'daysPostpartum':
-            ((raw['daysPostpartum'] as num?)?.toInt() ?? 0).clamp(0, 9999),
-      'locationIndex':
-          ((raw['locationIndex'] as num?)?.toInt() ?? 0).clamp(0, 20),
+        'daysPostpartum': ((raw['daysPostpartum'] as num?)?.toInt() ?? 0).clamp(
+          0,
+          9999,
+        ),
+      'locationIndex': ((raw['locationIndex'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        20,
+      ),
       'locationLabel': raw['locationLabel']?.toString() ?? 'Pain',
       'levelIndex': ((raw['levelIndex'] as num?)?.toInt() ?? 0).clamp(0, 10),
       'levelLabel': raw['levelLabel']?.toString() ?? 'Moderate',
@@ -6000,12 +6167,11 @@ class UserRepository {
       }
     }
     entries.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
-    return <String, dynamic>{
-      'entries': entries.take(40).toList(),
-    };
+    return <String, dynamic>{'entries': entries.take(40).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalPainAssessments(
@@ -6061,23 +6227,20 @@ class UserRepository {
     final current = await getPainAssessments(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizePainEntry(entry),
-      ...((current['entries'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['entries'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizePainDoc({'entries': next});
     await _writeLocalPainAssessments(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _painAssessmentsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _painAssessmentsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Bleeding / lochia logs ────────────────────────────────────────────────
@@ -6085,14 +6248,14 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _bleedingLogsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('bleedingLogs').doc('logs');
+  ) => _journeyRef(uid, journeyId).collection('bleedingLogs').doc('logs');
 
   String _localBleedingLogsKey(String journeyId) =>
       'bleeding_logs_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizeBleedingEntry(Map<String, dynamic> raw) {
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final symptoms = <String>[];
     final symptomsRaw = raw['symptoms'];
@@ -6109,15 +6272,16 @@ class UserRepository {
       'id': id,
       'createdAtMs': createdAtMs,
       if (raw['daysPostpartum'] != null)
-        'daysPostpartum':
-            ((raw['daysPostpartum'] as num?)?.toInt() ?? 0).clamp(0, 9999),
+        'daysPostpartum': ((raw['daysPostpartum'] as num?)?.toInt() ?? 0).clamp(
+          0,
+          9999,
+        ),
       'flowIndex': ((raw['flowIndex'] as num?)?.toInt() ?? 2).clamp(0, 10),
       'flowLabel': raw['flowLabel']?.toString() ?? 'Light',
       'colorIndex': ((raw['colorIndex'] as num?)?.toInt() ?? 0).clamp(0, 10),
       'colorLabel': raw['colorLabel']?.toString() ?? 'Bright red',
       'clotKey': raw['clotKey']?.toString() ?? 'none',
-      'padsPerHour':
-          ((raw['padsPerHour'] as num?)?.toInt() ?? 0).clamp(0, 12),
+      'padsPerHour': ((raw['padsPerHour'] as num?)?.toInt() ?? 0).clamp(0, 12),
       'odorKey': raw['odorKey']?.toString() ?? 'normal',
       'symptoms': symptoms,
       'note': raw['note']?.toString() ?? '',
@@ -6131,18 +6295,16 @@ class UserRepository {
     if (list is List) {
       for (final item in list) {
         if (item is Map) {
-          entries
-              .add(_normalizeBleedingEntry(Map<String, dynamic>.from(item)));
+          entries.add(_normalizeBleedingEntry(Map<String, dynamic>.from(item)));
         }
       }
     }
     entries.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
-    return <String, dynamic>{
-      'entries': entries.take(40).toList(),
-    };
+    return <String, dynamic>{'entries': entries.take(40).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalBleedingLogs(String journeyId) async {
@@ -6165,10 +6327,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBleedingLogsKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBleedingLogsKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getBleedingLogs({
@@ -6196,23 +6355,20 @@ class UserRepository {
     final current = await getBleedingLogs(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizeBleedingEntry(entry),
-      ...((current['entries'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['entries'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizeBleedingDoc({'entries': next});
     await _writeLocalBleedingLogs(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _bleedingLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _bleedingLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Baby feeding logs ─────────────────────────────────────────────────────
@@ -6220,14 +6376,14 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _feedingLogsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('feedingLogs').doc('logs');
+  ) => _journeyRef(uid, journeyId).collection('feedingLogs').doc('logs');
 
   String _localFeedingLogsKey(String journeyId) =>
       'feeding_logs_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizeFeedingEntry(Map<String, dynamic> raw) {
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final typeRaw = (raw['type'] ?? 'breast').toString().trim().toLowerCase();
     final type = switch (typeRaw) {
@@ -6278,18 +6434,16 @@ class UserRepository {
     if (list is List) {
       for (final item in list) {
         if (item is Map) {
-          entries
-              .add(_normalizeFeedingEntry(Map<String, dynamic>.from(item)));
+          entries.add(_normalizeFeedingEntry(Map<String, dynamic>.from(item)));
         }
       }
     }
     entries.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
-    return <String, dynamic>{
-      'entries': entries.take(120).toList(),
-    };
+    return <String, dynamic>{'entries': entries.take(120).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalFeedingLogs(String journeyId) async {
@@ -6312,10 +6466,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localFeedingLogsKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localFeedingLogsKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getFeedingLogs({
@@ -6343,23 +6494,20 @@ class UserRepository {
     final current = await getFeedingLogs(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizeFeedingEntry(entry),
-      ...((current['entries'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['entries'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizeFeedingDoc({'entries': next});
     await _writeLocalFeedingLogs(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _feedingLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _feedingLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> deleteFeedingLog({
@@ -6377,14 +6525,11 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _feedingLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _feedingLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Baby diaper logs ──────────────────────────────────────────────────────
@@ -6392,14 +6537,14 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _diaperLogsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('diaperLogs').doc('logs');
+  ) => _journeyRef(uid, journeyId).collection('diaperLogs').doc('logs');
 
   String _localDiaperLogsKey(String journeyId) =>
       'diaper_logs_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizeDiaperEntry(Map<String, dynamic> raw) {
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final typeRaw = (raw['type'] ?? 'wet').toString().trim().toLowerCase();
     final type = switch (typeRaw) {
@@ -6430,18 +6575,16 @@ class UserRepository {
     if (list is List) {
       for (final item in list) {
         if (item is Map) {
-          entries
-              .add(_normalizeDiaperEntry(Map<String, dynamic>.from(item)));
+          entries.add(_normalizeDiaperEntry(Map<String, dynamic>.from(item)));
         }
       }
     }
     entries.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
-    return <String, dynamic>{
-      'entries': entries.take(120).toList(),
-    };
+    return <String, dynamic>{'entries': entries.take(120).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalDiaperLogs(String journeyId) async {
@@ -6464,10 +6607,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localDiaperLogsKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localDiaperLogsKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getDiaperLogs({
@@ -6495,23 +6635,20 @@ class UserRepository {
     final current = await getDiaperLogs(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizeDiaperEntry(entry),
-      ...((current['entries'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['entries'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizeDiaperDoc({'entries': next});
     await _writeLocalDiaperLogs(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _diaperLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _diaperLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> deleteDiaperLog({
@@ -6529,14 +6666,11 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _diaperLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _diaperLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Baby sleep session logs ───────────────────────────────────────────────
@@ -6544,20 +6678,22 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _babySleepLogsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('babySleepLogs').doc('logs');
+  ) => _journeyRef(uid, journeyId).collection('babySleepLogs').doc('logs');
 
   String _localBabySleepLogsKey(String journeyId) =>
       'baby_sleep_logs_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizeBabySleepEntry(Map<String, dynamic> raw) {
-    final endMs = (raw['endMs'] as num?)?.toInt() ??
+    final endMs =
+        (raw['endMs'] as num?)?.toInt() ??
         (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
-    final durationMin =
-        ((raw['durationMin'] as num?)?.toInt() ?? 30).clamp(5, 720);
-    final startMs = (raw['startMs'] as num?)?.toInt() ??
-        (endMs - durationMin * 60 * 1000);
+    final durationMin = ((raw['durationMin'] as num?)?.toInt() ?? 30).clamp(
+      5,
+      720,
+    );
+    final startMs =
+        (raw['startMs'] as num?)?.toInt() ?? (endMs - durationMin * 60 * 1000);
     final typeRaw = (raw['type'] ?? 'day').toString().trim().toLowerCase();
     final type = typeRaw == 'night' ? 'night' : 'day';
     final id = raw['id']?.toString().trim().isNotEmpty == true
@@ -6592,12 +6728,11 @@ class UserRepository {
       }
     }
     entries.sort(
-      (a, b) => ((b['endMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['endMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['endMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['endMs'] as num?)?.toInt() ?? 0,
+      ),
     );
-    return <String, dynamic>{
-      'entries': entries.take(120).toList(),
-    };
+    return <String, dynamic>{'entries': entries.take(120).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalBabySleepLogs(String journeyId) async {
@@ -6620,10 +6755,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBabySleepLogsKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBabySleepLogsKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getBabySleepLogs({
@@ -6651,23 +6783,20 @@ class UserRepository {
     final current = await getBabySleepLogs(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizeBabySleepEntry(entry),
-      ...((current['entries'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['entries'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizeBabySleepDoc({'entries': next});
     await _writeLocalBabySleepLogs(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _babySleepLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babySleepLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> deleteBabySleepLog({
@@ -6685,14 +6814,11 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _babySleepLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babySleepLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Baby growth measurement logs ──────────────────────────────────────────
@@ -6700,17 +6826,19 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _babyGrowthLogsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('babyGrowthLogs').doc('logs');
+  ) => _journeyRef(uid, journeyId).collection('babyGrowthLogs').doc('logs');
 
   String _localBabyGrowthLogsKey(String journeyId) =>
       'baby_growth_logs_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizeBabyGrowthEntry(Map<String, dynamic> raw) {
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
-    final metricRaw =
-        (raw['metric'] ?? 'weight').toString().trim().toLowerCase();
+    final metricRaw = (raw['metric'] ?? 'weight')
+        .toString()
+        .trim()
+        .toLowerCase();
     final metric = switch (metricRaw) {
       'height' || 'length' => 'height',
       'head' || 'head_circumference' || 'hc' => 'head',
@@ -6747,12 +6875,11 @@ class UserRepository {
       }
     }
     entries.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
-    return <String, dynamic>{
-      'entries': entries.take(120).toList(),
-    };
+    return <String, dynamic>{'entries': entries.take(120).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalBabyGrowthLogs(
@@ -6777,10 +6904,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBabyGrowthLogsKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBabyGrowthLogsKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getBabyGrowthLogs({
@@ -6808,23 +6932,20 @@ class UserRepository {
     final current = await getBabyGrowthLogs(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizeBabyGrowthEntry(entry),
-      ...((current['entries'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['entries'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizeBabyGrowthDoc({'entries': next});
     await _writeLocalBabyGrowthLogs(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyGrowthLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyGrowthLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> deleteBabyGrowthLog({
@@ -6842,14 +6963,11 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyGrowthLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyGrowthLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Baby vaccine schedule ─────────────────────────────────────────────────
@@ -6983,8 +7101,10 @@ class UserRepository {
     final id = raw['id']?.toString().trim().isNotEmpty == true
         ? raw['id'].toString()
         : 'vax_${DateTime.now().millisecondsSinceEpoch}';
-    final statusRaw =
-        (raw['status'] ?? 'upcoming').toString().trim().toLowerCase();
+    final statusRaw = (raw['status'] ?? 'upcoming')
+        .toString()
+        .trim()
+        .toLowerCase();
     final status = switch (statusRaw) {
       'completed' || 'done' => 'completed',
       'missed' => 'missed',
@@ -7033,9 +7153,7 @@ class UserRepository {
         }
       }
     }
-    return <String, dynamic>{
-      'items': _mergeVaccineSchedule(items),
-    };
+    return <String, dynamic>{'items': _mergeVaccineSchedule(items)};
   }
 
   Future<Map<String, dynamic>> _readLocalBabyVaccineLogs(
@@ -7104,9 +7222,10 @@ class UserRepository {
               ? _normalizeVaccineItem({
                   ...Map<String, dynamic>.from(e),
                   'status': statusNorm,
-                  'completedAtMs':
-                      statusNorm == 'completed' ? nowMs : e['completedAtMs'],
-                  if (note != null) 'note': note,
+                  'completedAtMs': statusNorm == 'completed'
+                      ? nowMs
+                      : e['completedAtMs'],
+                  'note': ?note,
                 })
               : _normalizeVaccineItem(Map<String, dynamic>.from(e)),
     ];
@@ -7115,14 +7234,11 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyVaccineLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'items': data['items'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyVaccineLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'items': data['items'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Baby tummy time sessions ──────────────────────────────────────────────
@@ -7130,17 +7246,19 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _babyTummyLogsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('babyTummyLogs').doc('logs');
+  ) => _journeyRef(uid, journeyId).collection('babyTummyLogs').doc('logs');
 
   String _localBabyTummyLogsKey(String journeyId) =>
       'baby_tummy_logs_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizeTummyEntry(Map<String, dynamic> raw) {
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
-    final durationSec =
-        ((raw['durationSec'] as num?)?.toInt() ?? 0).clamp(0, 60 * 60);
+    final durationSec = ((raw['durationSec'] as num?)?.toInt() ?? 0).clamp(
+      0,
+      60 * 60,
+    );
     final id = raw['id']?.toString().trim().isNotEmpty == true
         ? raw['id'].toString()
         : 'tummy_$createdAtMs';
@@ -7168,12 +7286,11 @@ class UserRepository {
       }
     }
     entries.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
-    return <String, dynamic>{
-      'entries': entries.take(120).toList(),
-    };
+    return <String, dynamic>{'entries': entries.take(120).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalBabyTummyLogs(String journeyId) async {
@@ -7196,10 +7313,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBabyTummyLogsKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBabyTummyLogsKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getBabyTummyLogs({
@@ -7227,23 +7341,20 @@ class UserRepository {
     final current = await getBabyTummyLogs(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizeTummyEntry(entry),
-      ...((current['entries'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['entries'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizeTummyDoc({'entries': next});
     await _writeLocalBabyTummyLogs(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyTummyLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyTummyLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> deleteBabyTummyLog({
@@ -7261,14 +7372,11 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyTummyLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyTummyLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Daily mood check-in ───────────────────────────────────────────────────
@@ -7277,8 +7385,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('moodCheckins').doc(dateKey);
+  ) => _journeyRef(uid, journeyId).collection('moodCheckins').doc(dateKey);
 
   String _localMoodCheckinKey(String journeyId, String dateKey) =>
       'mood_checkin_${_cacheUid}_${journeyId}_$dateKey';
@@ -7296,9 +7403,11 @@ class UserRepository {
       'sleepIndex': ((raw['sleepIndex'] as num?)?.toInt() ?? 2).clamp(0, 3),
       'sleepLabel': (raw['sleepLabel'] ?? '').toString().trim(),
       'note': (raw['note'] ?? '').toString().trim(),
-      'createdAtMs': (raw['createdAtMs'] as num?)?.toInt() ??
+      'createdAtMs':
+          (raw['createdAtMs'] as num?)?.toInt() ??
           DateTime.now().millisecondsSinceEpoch,
-      'updatedAtMs': (raw['updatedAtMs'] as num?)?.toInt() ??
+      'updatedAtMs':
+          (raw['updatedAtMs'] as num?)?.toInt() ??
           DateTime.now().millisecondsSinceEpoch,
     };
   }
@@ -7361,27 +7470,21 @@ class UserRepository {
   }) async {
     final key = dateKey ?? dailyTaskDateKey();
     final now = DateTime.now().millisecondsSinceEpoch;
-    final data = _normalizeMoodCheckin(
-      {
-        ...entry,
-        'dateKey': key,
-        'createdAtMs': entry['createdAtMs'] ?? now,
-        'updatedAtMs': now,
-      },
-      dateKey: key,
-    );
+    final data = _normalizeMoodCheckin({
+      ...entry,
+      'dateKey': key,
+      'createdAtMs': entry['createdAtMs'] ?? now,
+      'updatedAtMs': now,
+    }, dateKey: key);
     await _writeLocalMoodCheckin(journeyId, key, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _moodCheckinRef(uid, journeyId, key).set(
-      {
-        'journeyId': journeyId,
-        ...data,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _moodCheckinRef(uid, journeyId, key).set({
+      'journeyId': journeyId,
+      ...data,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Baby temperature logs ─────────────────────────────────────────────────
@@ -7389,16 +7492,19 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _babyTempLogsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('babyTempLogs').doc('logs');
+  ) => _journeyRef(uid, journeyId).collection('babyTempLogs').doc('logs');
 
   String _localBabyTempLogsKey(String journeyId) =>
       'baby_temp_logs_${_cacheUid}_$journeyId';
 
   Map<String, dynamic> _normalizeTempEntry(Map<String, dynamic> raw) {
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
-    final tempC = ((raw['tempC'] as num?)?.toDouble() ?? 36.6).clamp(34.0, 42.0);
+    final tempC = ((raw['tempC'] as num?)?.toDouble() ?? 36.6).clamp(
+      34.0,
+      42.0,
+    );
     final id = raw['id']?.toString().trim().isNotEmpty == true
         ? raw['id'].toString()
         : 'temp_$createdAtMs';
@@ -7428,12 +7534,11 @@ class UserRepository {
       }
     }
     entries.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
-    return <String, dynamic>{
-      'entries': entries.take(120).toList(),
-    };
+    return <String, dynamic>{'entries': entries.take(120).toList()};
   }
 
   Future<Map<String, dynamic>> _readLocalBabyTempLogs(String journeyId) async {
@@ -7456,10 +7561,7 @@ class UserRepository {
     Map<String, dynamic> data,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _localBabyTempLogsKey(journeyId),
-      jsonEncode(data),
-    );
+    await prefs.setString(_localBabyTempLogsKey(journeyId), jsonEncode(data));
   }
 
   Future<Map<String, dynamic>> getBabyTempLogs({
@@ -7487,23 +7589,20 @@ class UserRepository {
     final current = await getBabyTempLogs(journeyId: journeyId);
     final next = <Map<String, dynamic>>[
       _normalizeTempEntry(entry),
-      ...((current['entries'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e)),
+      ...((current['entries'] as List?) ?? const []).whereType<Map>().map(
+        (e) => Map<String, dynamic>.from(e),
+      ),
     ];
     final data = _normalizeTempDoc({'entries': next});
     await _writeLocalBabyTempLogs(journeyId, data);
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyTempLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyTempLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> deleteBabyTempLog({
@@ -7521,28 +7620,23 @@ class UserRepository {
 
     final uid = _uid;
     if (uid == null) return;
-    await _babyTempLogsRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        'entries': data['entries'],
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyTempLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   DocumentReference<Map<String, dynamic>> _weightSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('weight').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('weight').doc('settings');
 
   DocumentReference<Map<String, dynamic>> _weightLogRef(
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('weight').doc(dateKey);
+  ) => _journeyRef(uid, journeyId).collection('weight').doc(dateKey);
 
   String _localWeightSettingsKey(String journeyId) =>
       'weight_settings_${_cacheUid}_$journeyId';
@@ -7555,8 +7649,7 @@ class UserRepository {
 
   Map<String, dynamic> _normalizeWeightSettings(Map<String, dynamic> raw) {
     return <String, dynamic>{
-      'startingWeightKg':
-          (raw['startingWeightKg'] as num?)?.toDouble() ?? 0,
+      'startingWeightKg': (raw['startingWeightKg'] as num?)?.toDouble() ?? 0,
       'goalMinGainKg': (raw['goalMinGainKg'] as num?)?.toDouble() ?? 5.0,
       'goalMaxGainKg': (raw['goalMaxGainKg'] as num?)?.toDouble() ?? 11.5,
       'unit': raw['unit']?.toString() ?? 'kg',
@@ -7695,7 +7788,10 @@ class UserRepository {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
           localLogs.add(
-            _normalizeWeightLog(Map<String, dynamic>.from(decoded), dateKey: key),
+            _normalizeWeightLog(
+              Map<String, dynamic>.from(decoded),
+              dateKey: key,
+            ),
           );
         }
       } catch (_) {}
@@ -7778,16 +7874,14 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _babyGrowthRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('babyGrowth').doc('progress');
+  ) => _journeyRef(uid, journeyId).collection('babyGrowth').doc('progress');
 
   String _localBabyGrowthKey(String journeyId) =>
       'baby_growth_${_cacheUid}_$journeyId';
 
-
   Map<String, dynamic> _normalizeBabyGrowthProgress(Map<String, dynamic> raw) {
-    final lastViewedWeek =
-        ((raw['lastViewedWeek'] as num?)?.toInt() ?? 12).clamp(1, 40);
+    final lastViewedWeek = ((raw['lastViewedWeek'] as num?)?.toInt() ?? 12)
+        .clamp(1, 40);
     final bookmarksRaw = raw['bookmarkedWeeks'];
     final bookmarks = <int>{};
     if (bookmarksRaw is List) {
@@ -7816,8 +7910,9 @@ class UserRepository {
       }
     }
     entries.sort(
-      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((a['createdAtMs'] as num?)?.toInt() ?? 0),
+      (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+        (a['createdAtMs'] as num?)?.toInt() ?? 0,
+      ),
     );
     return <String, dynamic>{
       'lastViewedWeek': lastViewedWeek,
@@ -7836,9 +7931,7 @@ class UserRepository {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map) {
-        return _normalizeBabyGrowthProgress(
-          Map<String, dynamic>.from(decoded),
-        );
+        return _normalizeBabyGrowthProgress(Map<String, dynamic>.from(decoded));
       }
     } catch (_) {}
     return _normalizeBabyGrowthProgress(const {});
@@ -7889,14 +7982,11 @@ class UserRepository {
     final uid = _uid;
     if (uid == null) return;
 
-    await _babyGrowthRef(uid, journeyId).set(
-      {
-        'journeyId': journeyId,
-        ...data,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await _babyGrowthRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      ...data,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> setBabyGrowthViewedWeek({
@@ -7940,8 +8030,7 @@ class UserRepository {
     }
     await saveBabyGrowthProgress(
       journeyId: journeyId,
-      lastViewedWeek:
-          (current['lastViewedWeek'] as num?)?.toInt() ?? clamped,
+      lastViewedWeek: (current['lastViewedWeek'] as num?)?.toInt() ?? clamped,
       bookmarkedWeeks: bookmarks.toList()..sort(),
       notesByWeek: Map<String, String>.from(
         (current['notesByWeek'] as Map?)?.map(
@@ -8003,7 +8092,8 @@ class UserRepository {
     ];
     await saveBabyGrowthProgress(
       journeyId: journeyId,
-      lastViewedWeek: (current['lastViewedWeek'] as num?)?.toInt() ??
+      lastViewedWeek:
+          (current['lastViewedWeek'] as num?)?.toInt() ??
           (normalized['week'] as int),
       bookmarkedWeeks: List<int>.from(
         (current['bookmarkedWeeks'] as List?) ?? const [],
@@ -8030,8 +8120,7 @@ class UserRepository {
     ];
     await saveBabyGrowthProgress(
       journeyId: journeyId,
-      lastViewedWeek:
-          (current['lastViewedWeek'] as num?)?.toInt() ?? 12,
+      lastViewedWeek: (current['lastViewedWeek'] as num?)?.toInt() ?? 12,
       bookmarkedWeeks: List<int>.from(
         (current['bookmarkedWeeks'] as List?) ?? const [],
       ),
@@ -8049,8 +8138,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String readingId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('bp').doc(readingId);
+  ) => _journeyRef(uid, journeyId).collection('bp').doc(readingId);
 
   String _localBpReadingKey(String journeyId, String readingId) =>
       'bp_reading_${_cacheUid}_${journeyId}_$readingId';
@@ -8163,8 +8251,9 @@ class UserRepository {
 
     void sortNewestFirst(List<Map<String, dynamic>> list) {
       list.sort(
-        (a, b) => ((b['takenAtMs'] as num?)?.toInt() ?? 0)
-            .compareTo((a['takenAtMs'] as num?)?.toInt() ?? 0),
+        (a, b) => ((b['takenAtMs'] as num?)?.toInt() ?? 0).compareTo(
+          (a['takenAtMs'] as num?)?.toInt() ?? 0,
+        ),
       );
     }
 
@@ -8186,8 +8275,7 @@ class UserRepository {
 
       final remote = <Map<String, dynamic>>[];
       for (final doc in snap.docs) {
-        final normalized =
-            _normalizeBpReading(doc.data(), readingId: doc.id);
+        final normalized = _normalizeBpReading(doc.data(), readingId: doc.id);
         if ((normalized['systolic'] as int) <= 0 ||
             (normalized['diastolic'] as int) <= 0) {
           continue;
@@ -8216,8 +8304,8 @@ class UserRepository {
     if (uid == null) throw StateError('No signed-in user');
 
     final when = takenAt ?? DateTime.now();
-    final id = readingId ??
-        '${dailyTaskDateKey(when)}_${when.millisecondsSinceEpoch}';
+    final id =
+        readingId ?? '${dailyTaskDateKey(when)}_${when.millisecondsSinceEpoch}';
     final cleaned = _normalizeBpReading({
       'id': id,
       'systolic': systolic,
@@ -8251,15 +8339,13 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _skincareSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('skincare').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('skincare').doc('settings');
 
   DocumentReference<Map<String, dynamic>> _skincareDailyRef(
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('skincare').doc('daily_$dateKey');
+  ) => _journeyRef(uid, journeyId).collection('skincare').doc('daily_$dateKey');
 
   String _localSkincareSettingsKey(String journeyId) =>
       'skincare_settings_${_cacheUid}_$journeyId';
@@ -8290,8 +8376,9 @@ class UserRepository {
       try {
         final decoded = jsonDecode(localRaw);
         if (decoded is Map) {
-          local =
-              _normalizeSkincareSettings(Map<String, dynamic>.from(decoded));
+          local = _normalizeSkincareSettings(
+            Map<String, dynamic>.from(decoded),
+          );
         }
       } catch (_) {}
     }
@@ -8339,7 +8426,9 @@ class UserRepository {
     String? dateKey,
   }) async {
     final key = dateKey ?? dailyTaskDateKey();
-    final local = await _readLocalBoolMap(_localSkincareDailyKey(journeyId, key));
+    final local = await _readLocalBoolMap(
+      _localSkincareDailyKey(journeyId, key),
+    );
     final uid = _uid;
     if (uid == null) return local;
 
@@ -8365,7 +8454,10 @@ class UserRepository {
     if (uid == null) throw StateError('No signed-in user');
 
     final key = dateKey ?? dailyTaskDateKey();
-    final map = await getSkincareRoutineDone(journeyId: journeyId, dateKey: key);
+    final map = await getSkincareRoutineDone(
+      journeyId: journeyId,
+      dateKey: key,
+    );
     map[stepId] = done;
     await _writeLocalBoolMap(_localSkincareDailyKey(journeyId, key), map);
 
@@ -8380,15 +8472,13 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _haircareSettingsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('haircare').doc('settings');
+  ) => _journeyRef(uid, journeyId).collection('haircare').doc('settings');
 
   DocumentReference<Map<String, dynamic>> _haircareDailyRef(
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('haircare').doc('daily_$dateKey');
+  ) => _journeyRef(uid, journeyId).collection('haircare').doc('daily_$dateKey');
 
   String _localHaircareSettingsKey(String journeyId) =>
       'haircare_settings_${_cacheUid}_$journeyId';
@@ -8419,8 +8509,9 @@ class UserRepository {
       try {
         final decoded = jsonDecode(localRaw);
         if (decoded is Map) {
-          local =
-              _normalizeHaircareSettings(Map<String, dynamic>.from(decoded));
+          local = _normalizeHaircareSettings(
+            Map<String, dynamic>.from(decoded),
+          );
         }
       } catch (_) {}
     }
@@ -8468,7 +8559,9 @@ class UserRepository {
     String? dateKey,
   }) async {
     final key = dateKey ?? dailyTaskDateKey();
-    final local = await _readLocalBoolMap(_localHaircareDailyKey(journeyId, key));
+    final local = await _readLocalBoolMap(
+      _localHaircareDailyKey(journeyId, key),
+    );
     final uid = _uid;
     if (uid == null) return local;
 
@@ -8494,7 +8587,10 @@ class UserRepository {
     if (uid == null) throw StateError('No signed-in user');
 
     final key = dateKey ?? dailyTaskDateKey();
-    final map = await getHaircareRoutineDone(journeyId: journeyId, dateKey: key);
+    final map = await getHaircareRoutineDone(
+      journeyId: journeyId,
+      dateKey: key,
+    );
     map[stepId] = done;
     await _writeLocalBoolMap(_localHaircareDailyKey(journeyId, key), map);
 
@@ -8510,8 +8606,7 @@ class UserRepository {
     String uid,
     String journeyId,
     String dateKey,
-  ) =>
-      _journeyRef(uid, journeyId).collection('glow').doc(dateKey);
+  ) => _journeyRef(uid, journeyId).collection('glow').doc(dateKey);
 
   String _localGlowLogKey(String journeyId, String dateKey) =>
       'glow_log_${_cacheUid}_${journeyId}_$dateKey';
@@ -8628,8 +8723,7 @@ class UserRepository {
 
       final remoteByKey = <String, Map<String, dynamic>>{};
       for (final doc in snap.docs) {
-        remoteByKey[doc.id] =
-            _normalizeGlowLog(doc.data(), dateKey: doc.id);
+        remoteByKey[doc.id] = _normalizeGlowLog(doc.data(), dateKey: doc.id);
         await _writeLocalGlowLog(journeyId, doc.id, remoteByKey[doc.id]!);
       }
 
@@ -8675,14 +8769,13 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _communityJoinedRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('community').doc('joined');
+  ) => _journeyRef(uid, journeyId).collection('community').doc('joined');
 
   String _localCommunityJoinedKey(String journeyId) =>
       'community_joined_${_cacheUid}_$journeyId';
 
   String _localCommunityGroupsKey(String journeyType) =>
-      'community_groups_public_${journeyType}';
+      'community_groups_public_$journeyType';
 
   static const _bridePublicGroupsSeed = <Map<String, dynamic>>[
     {
@@ -8824,8 +8917,7 @@ class UserRepository {
     {
       'id': 'new_mother_sleep',
       'title': 'Sleep & Settling',
-      'description':
-          'Night feeds, naps, and settling tips that actually help.',
+      'description': 'Night feeds, naps, and settling tips that actually help.',
       'imageAsset': 'assets/images/new_mother_baby_sleep.png',
       'accentHex': '#5B6BA8',
       'memberCount': 0,
@@ -8906,7 +8998,8 @@ class UserRepository {
     String? id,
   }) {
     final groupId = (raw['id'] ?? id)?.toString() ?? '';
-    final lastMessageAtMs = (raw['lastMessageAtMs'] as num?)?.toInt() ??
+    final lastMessageAtMs =
+        (raw['lastMessageAtMs'] as num?)?.toInt() ??
         ((raw['lastMessageAt'] is Timestamp)
             ? (raw['lastMessageAt'] as Timestamp).millisecondsSinceEpoch
             : 0);
@@ -8985,22 +9078,23 @@ class UserRepository {
         .where('journeyType', isEqualTo: journeyType)
         .snapshots()
         .map((snap) {
-      final remote = <Map<String, dynamic>>[];
-      for (final doc in snap.docs) {
-        if (doc.data()['isPublic'] == false) continue;
-        remote.add(
-          _applyCommunityGroupSeedOverrides(
-            _normalizeCommunityGroup(doc.data(), id: doc.id),
-            journeyType: journeyType,
-          ),
-        );
-      }
-      remote.sort(
-        (a, b) => ((a['sortOrder'] as num?)?.toInt() ?? 99)
-            .compareTo((b['sortOrder'] as num?)?.toInt() ?? 99),
-      );
-      return remote;
-    });
+          final remote = <Map<String, dynamic>>[];
+          for (final doc in snap.docs) {
+            if (doc.data()['isPublic'] == false) continue;
+            remote.add(
+              _applyCommunityGroupSeedOverrides(
+                _normalizeCommunityGroup(doc.data(), id: doc.id),
+                journeyType: journeyType,
+              ),
+            );
+          }
+          remote.sort(
+            (a, b) => ((a['sortOrder'] as num?)?.toInt() ?? 99).compareTo(
+              (b['sortOrder'] as num?)?.toInt() ?? 99,
+            ),
+          );
+          return remote;
+        });
   }
 
   Future<List<Map<String, dynamic>>> _readLocalCommunityGroups(
@@ -9079,31 +9173,23 @@ class UserRepository {
     for (final seed in seeds) {
       final id = seed['id']!.toString();
       if (existing.docs.isEmpty) {
-        batch.set(
-          _communityGroupsCol.doc(id),
-          {
-            ...seed,
-            'createdAt': FieldValue.serverTimestamp(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        batch.set(_communityGroupsCol.doc(id), {
+          ...seed,
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       } else {
         // Keep membership data; refresh illustration + copy from app seed.
-        batch.set(
-          _communityGroupsCol.doc(id),
-          {
-            'title': seed['title'],
-            'description': seed['description'],
-            'imageAsset': seed['imageAsset'],
-            'accentHex': seed['accentHex'],
-            'sortOrder': seed['sortOrder'],
-            'journeyType': seed['journeyType'],
-            'isPublic': seed['isPublic'] != false,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+        batch.set(_communityGroupsCol.doc(id), {
+          'title': seed['title'],
+          'description': seed['description'],
+          'imageAsset': seed['imageAsset'],
+          'accentHex': seed['accentHex'],
+          'sortOrder': seed['sortOrder'],
+          'journeyType': seed['journeyType'],
+          'isPublic': seed['isPublic'] != false,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       }
     }
     await batch.commit();
@@ -9132,8 +9218,10 @@ class UserRepository {
       _ensurePublicGroupsSeeded('bride');
 
   Future<int> _countGroupMembers(String groupId) async {
-    final snap =
-        await _communityGroupsCol.doc(groupId).collection('members').get();
+    final snap = await _communityGroupsCol
+        .doc(groupId)
+        .collection('members')
+        .get();
     return snap.docs.length;
   }
 
@@ -9195,8 +9283,9 @@ class UserRepository {
         remote.add(group);
       }
       remote.sort(
-        (a, b) => ((a['sortOrder'] as num?)?.toInt() ?? 99)
-            .compareTo((b['sortOrder'] as num?)?.toInt() ?? 99),
+        (a, b) => ((a['sortOrder'] as num?)?.toInt() ?? 99).compareTo(
+          (b['sortOrder'] as num?)?.toInt() ?? 99,
+        ),
       );
 
       if (remote.isEmpty) {
@@ -9271,8 +9360,10 @@ class UserRepository {
       await markCommunityGroupOpened(groupId: groupId);
     }
 
-    final memberRef =
-        _communityGroupsCol.doc(groupId).collection('members').doc(uid);
+    final memberRef = _communityGroupsCol
+        .doc(groupId)
+        .collection('members')
+        .doc(uid);
     if (joined) {
       String authorName = 'Bride';
       try {
@@ -9305,8 +9396,10 @@ class UserRepository {
   }) async {
     final uid = _uid;
     if (uid == null) return;
-    final memberRef =
-        _communityGroupsCol.doc(groupId).collection('members').doc(uid);
+    final memberRef = _communityGroupsCol
+        .doc(groupId)
+        .collection('members')
+        .doc(uid);
     final snap = await memberRef.get();
     if (snap.exists) return;
 
@@ -9343,7 +9436,8 @@ class UserRepository {
 
     final authorId = raw['authorId']?.toString() ?? '';
     final authorName = raw['authorName']?.toString() ?? 'Member';
-    final createdAtMs = (raw['createdAtMs'] as num?)?.toInt() ??
+    final createdAtMs =
+        (raw['createdAtMs'] as num?)?.toInt() ??
         createdAt?.millisecondsSinceEpoch;
     final deletedForEveryone = raw['deletedForEveryone'] == true;
     return <String, dynamic>{
@@ -9359,8 +9453,9 @@ class UserRepository {
           : _colorHexFromId(authorId.isEmpty ? authorName : authorId),
       'createdAtMs': createdAtMs,
       'replyToId': raw['replyToId']?.toString() ?? '',
-      'replyToText':
-          deletedForEveryone ? '' : (raw['replyToText']?.toString() ?? ''),
+      'replyToText': deletedForEveryone
+          ? ''
+          : (raw['replyToText']?.toString() ?? ''),
       'replyToAuthorName': deletedForEveryone
           ? ''
           : (raw['replyToAuthorName']?.toString() ?? ''),
@@ -9377,7 +9472,7 @@ class UserRepository {
     if (parts.isEmpty) return '?';
     if (parts.length == 1) {
       final p = parts.first;
-      return p.substring(0, p.length >= 1 ? 1 : 0).toUpperCase();
+      return p.substring(0, p.isNotEmpty ? 1 : 0).toUpperCase();
     }
     return ('${parts[0][0]}${parts[1][0]}').toUpperCase();
   }
@@ -9409,12 +9504,12 @@ class UserRepository {
         .limit(limit)
         .snapshots()
         .map((snap) {
-      final items = [
-        for (final doc in snap.docs)
-          _normalizeGroupMessage(doc.data(), id: doc.id),
-      ];
-      return items.reversed.toList();
-    });
+          final items = [
+            for (final doc in snap.docs)
+              _normalizeGroupMessage(doc.data(), id: doc.id),
+          ];
+          return items.reversed.toList();
+        });
   }
 
   Future<List<Map<String, dynamic>>> getCommunityGroupMembers({
@@ -9468,8 +9563,10 @@ class UserRepository {
     }
 
     // Fire membership repair in parallel; don't block the message write.
-    final memberFuture =
-        _ensureGroupMemberDoc(groupId: groupId, journeyId: journeyId);
+    final memberFuture = _ensureGroupMemberDoc(
+      groupId: groupId,
+      journeyId: journeyId,
+    );
 
     var authorName = 'Member';
     final authName = _auth.currentUser?.displayName?.trim();
@@ -9495,22 +9592,56 @@ class UserRepository {
     };
 
     final batch = _db.batch();
-    final messageRef =
-        _communityGroupsCol.doc(groupId).collection('messages').doc();
+    final messageRef = _communityGroupsCol
+        .doc(groupId)
+        .collection('messages')
+        .doc();
     batch.set(messageRef, payload);
-    batch.set(
-      _communityGroupsCol.doc(groupId),
-      {
-        'lastMessageAt': FieldValue.serverTimestamp(),
-        'lastMessageAtMs': nowMs,
-        'lastMessageAuthorId': uid,
-        'lastMessageText': cleaned,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    batch.set(_communityGroupsCol.doc(groupId), {
+      'lastMessageAt': FieldValue.serverTimestamp(),
+      'lastMessageAtMs': nowMs,
+      'lastMessageAuthorId': uid,
+      'lastMessageText': cleaned,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
     await batch.commit();
     await markCommunityGroupOpened(groupId: groupId, openedAtMs: nowMs);
+    try {
+      final members = await getCommunityGroupMembers(groupId: groupId);
+      String? replyAuthorId;
+      if (replyToId != null && replyToId.isNotEmpty) {
+        final replySnap = await _communityGroupsCol
+            .doc(groupId)
+            .collection('messages')
+            .doc(replyToId)
+            .get();
+        replyAuthorId = replySnap.data()?['authorId']?.toString();
+      }
+      final groupTitle =
+          (await _communityGroupsCol.doc(groupId).get()).data()?['title']
+              ?.toString()
+              .trim() ??
+          'your group';
+      for (final member in members.take(30)) {
+        final memberId = member['uid']?.toString() ?? '';
+        if (memberId.isEmpty || memberId == uid) continue;
+        final replied = replyAuthorId != null && replyAuthorId == memberId;
+        await _writeCommunityAlert(
+          recipientId: memberId,
+          journeyId: journeyId,
+          notificationId: 'group_msg_${messageRef.id}',
+          title: replied ? 'New reply' : 'New group message',
+          body: replied
+              ? '$authorName replied: ${_alertPreview(cleaned)}'
+              : '$authorName in $groupTitle: ${_alertPreview(cleaned)}',
+          type: 'group_message',
+          sourceId: groupId,
+          screen: 'groups',
+          messageId: messageRef.id,
+          peerName: authorName,
+        );
+      }
+    } catch (_) {}
     try {
       await memberFuture;
     } catch (_) {}
@@ -9520,10 +9651,10 @@ class UserRepository {
     String uid,
     String journeyId,
     String groupId,
-  ) =>
-      _journeyRef(uid, journeyId)
-          .collection('communityHiddenMessages')
-          .doc(groupId);
+  ) => _journeyRef(
+    uid,
+    journeyId,
+  ).collection('communityHiddenMessages').doc(groupId);
 
   String _localHiddenMessagesKey(String journeyId, String groupId) =>
       'community_hidden_${_cacheUid}_${journeyId}_$groupId';
@@ -9541,8 +9672,11 @@ class UserRepository {
     if (uid == null) return local;
 
     try {
-      final snap =
-          await _communityHiddenMessagesRef(uid, journeyId, groupId).get();
+      final snap = await _communityHiddenMessagesRef(
+        uid,
+        journeyId,
+        groupId,
+      ).get();
       if (!snap.exists || snap.data() == null) return local;
       final raw = snap.data()!['messageIds'];
       if (raw is! List) return local;
@@ -9598,8 +9732,10 @@ class UserRepository {
     if (uid == null) throw StateError('No signed-in user');
     if (messageId.isEmpty) throw StateError('Message not found');
 
-    final ref =
-        _communityGroupsCol.doc(groupId).collection('messages').doc(messageId);
+    final ref = _communityGroupsCol
+        .doc(groupId)
+        .collection('messages')
+        .doc(messageId);
     final snap = await ref.get();
     if (!snap.exists || snap.data() == null) {
       throw StateError('Message not found');
@@ -9633,11 +9769,71 @@ class UserRepository {
   DocumentReference<Map<String, dynamic>> _communityPostReactionsRef(
     String uid,
     String journeyId,
-  ) =>
-      _journeyRef(uid, journeyId).collection('community').doc('postReactions');
+  ) => _journeyRef(uid, journeyId).collection('community').doc('postReactions');
 
   String _localCommunityPostsKey(String journeyType) =>
-      'community_posts_${journeyType}';
+      'community_posts_$journeyType';
+
+  String _localPostCountsKey(String journeyType) =>
+      'community_post_counts_$journeyType';
+
+  Future<Map<String, Map<String, dynamic>>> _readSavedPostCounts(
+    String journeyType,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_localPostCountsKey(journeyType));
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.value is Map)
+            entry.key.toString(): Map<String, dynamic>.from(entry.value as Map),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _rememberPostCounts({
+    required String journeyType,
+    required String postId,
+    int? likesCount,
+    int? commentsCount,
+    bool? likedByMe,
+  }) async {
+    final id = postId.trim();
+    final type = journeyType.trim();
+    if (id.isEmpty || type.isEmpty) return;
+    final saved = await _readSavedPostCounts(type);
+    final current = saved[id] ?? <String, dynamic>{};
+    if (likesCount != null)
+      current['likesCount'] = likesCount < 0 ? 0 : likesCount;
+    if (commentsCount != null) {
+      current['commentsCount'] = commentsCount < 0 ? 0 : commentsCount;
+    }
+    if (likedByMe != null) current['likedByMe'] = likedByMe;
+    saved[id] = current;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_localPostCountsKey(type), jsonEncode(saved));
+  }
+
+  Map<String, dynamic> _keepSavedCounts(
+    Map<String, dynamic> post,
+    Map<String, dynamic>? saved, {
+    required bool fromCache,
+  }) {
+    if (saved == null || !fromCache) return post;
+    final savedComments = (saved['commentsCount'] as num?)?.toInt();
+    final comments = (post['commentsCount'] as num?)?.toInt() ?? 0;
+    return {
+      ...post,
+      if (savedComments != null && comments == 0 && savedComments > 0)
+        'commentsCount': savedComments,
+      if (saved['likedByMe'] == true) 'likedByMe': true,
+    };
+  }
 
   String _localHelpRequestsKey(String journeyId) =>
       'community_help_requests_${_cacheUid}_$journeyId';
@@ -9661,18 +9857,23 @@ class UserRepository {
     final likedBy = <String>{};
     if (likedByRaw is Map) {
       for (final entry in likedByRaw.entries) {
-        if (entry.value == true && entry.key.toString().isNotEmpty) {
-          likedBy.add(entry.key.toString());
+        final key = entry.key.toString();
+        if (key.isEmpty || entry.value == false || entry.value == null) {
+          continue;
         }
+        likedBy.add(key);
       }
     }
-    final likesCount = likedBy.isNotEmpty
+    final hasLikedBy = likedByRaw is Map;
+    final storedLikes = (raw['likesCount'] as num?)?.toInt() ?? 0;
+    final likesCount = hasLikedBy && likedBy.length > storedLikes
         ? likedBy.length
-        : (raw['likesCount'] as num?)?.toInt() ?? 0;
+        : storedLikes;
     final commentsCount = (raw['commentsCount'] as num?)?.toInt() ?? 0;
-    final likedByMe = raw['likedByMe'] == true ||
+    final likedByMe =
         (currentUid != null && likedBy.contains(currentUid)) ||
-        likedIds.contains(postId);
+        raw['likedByMe'] == true ||
+        (currentUid != null && likedIds.contains(postId));
     final bookmarkedByMe =
         raw['bookmarkedByMe'] == true || bookmarkedIds.contains(postId);
     return {
@@ -9697,6 +9898,7 @@ class UserRepository {
           if (item != null && item.toString().isNotEmpty) item.toString(),
       ],
       'likesCount': likesCount < 0 ? 0 : likesCount,
+      if (hasLikedBy) 'likedBy': {for (final id in likedBy) id: true},
       'commentsCount': commentsCount < 0 ? 0 : commentsCount,
       'likedByMe': likedByMe,
       'bookmarkedByMe': bookmarkedByMe,
@@ -9742,8 +9944,8 @@ class UserRepository {
     var badge = journeyType == 'new_mother'
         ? 'New Mom'
         : journeyType == 'miscarriage_support'
-            ? 'Healing'
-            : 'Pregnant';
+        ? 'Healing'
+        : 'Pregnant';
 
     if (uid != null) {
       try {
@@ -9836,15 +10038,12 @@ class UserRepository {
       final ext = contentType.contains('png')
           ? 'png'
           : contentType.contains('webp')
-              ? 'webp'
-              : 'jpg';
+          ? 'webp'
+          : 'jpg';
       final path =
           'communityPosts/$uid/${journeyType}_${DateTime.now().millisecondsSinceEpoch}_$i.$ext';
       final ref = _storage.ref(path);
-      await ref.putData(
-        bytes,
-        SettableMetadata(contentType: contentType),
-      );
+      await ref.putData(bytes, SettableMetadata(contentType: contentType));
       urls.add(await ref.getDownloadURL());
     }
     return urls;
@@ -9905,6 +10104,85 @@ class UserRepository {
     return ref.id;
   }
 
+  Future<void> updateCommunityPost({
+    required String journeyType,
+    required String postId,
+    required String body,
+    required String postType,
+    required String groupTitle,
+    String groupId = '',
+    List<String> mediaAssets = const [],
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to edit a post');
+    if (postId.isEmpty) throw StateError('Post not found');
+    final cleaned = body.trim();
+    if (cleaned.isEmpty) throw StateError('Write something before posting');
+    if (cleaned.length > 2000) throw StateError('Post is too long');
+
+    final ref = _communityPostsCol.doc(postId);
+    final snap = await ref.get();
+    if (!snap.exists) throw StateError('Post not found');
+    if (snap.data()?['authorId']?.toString() != uid) {
+      throw StateError('You can only edit your own post');
+    }
+
+    final tag = switch (postType) {
+      'tip' => 'Tip',
+      'experience' => 'Experience',
+      _ => 'Advice',
+    };
+    await ref.set({
+      'body': cleaned,
+      'tag': tag,
+      'postType': postType,
+      'groupTitle': groupTitle.trim(),
+      'groupId': groupId,
+      'mediaAssets': mediaAssets,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    final local = await _readLocalCommunityPosts(journeyType);
+    await _writeLocalCommunityPosts(journeyType, [
+      for (final post in local)
+        if (post['id']?.toString() == postId)
+          {
+            ...post,
+            'body': cleaned,
+            'tag': tag,
+            'postType': postType,
+            'groupTitle': groupTitle.trim(),
+            'groupId': groupId,
+            'mediaAssets': mediaAssets,
+          }
+        else
+          post,
+    ]);
+  }
+
+  Future<void> deleteCommunityPost({
+    required String journeyType,
+    required String postId,
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to delete a post');
+    if (postId.isEmpty) return;
+
+    final ref = _communityPostsCol.doc(postId);
+    final snap = await ref.get();
+    if (!snap.exists) return;
+    if (snap.data()?['authorId']?.toString() != uid) {
+      throw StateError('You can only delete your own post');
+    }
+    await ref.delete();
+
+    final local = await _readLocalCommunityPosts(journeyType);
+    await _writeLocalCommunityPosts(journeyType, [
+      for (final post in local)
+        if (post['id']?.toString() != postId) post,
+    ]);
+  }
+
   Future<List<Map<String, dynamic>>> getCommunityPosts({
     required String journeyType,
     String journeyId = '',
@@ -9923,20 +10201,36 @@ class UserRepository {
         if (id != null && id.toString().isNotEmpty) id.toString(),
     };
     final uid = _uid;
+    final savedCounts = await _readSavedPostCounts(journeyType);
     try {
-      final snap = await _communityPostsCol
-          .where('journeyType', isEqualTo: journeyType)
-          .orderBy('createdAtMs', descending: true)
-          .limit(limit)
-          .get();
+      QuerySnapshot<Map<String, dynamic>> snap;
+      var fromCache = false;
+      try {
+        snap = await _communityPostsCol
+            .where('journeyType', isEqualTo: journeyType)
+            .orderBy('createdAtMs', descending: true)
+            .limit(limit)
+            .get(const GetOptions(source: Source.server));
+      } catch (_) {
+        fromCache = true;
+        snap = await _communityPostsCol
+            .where('journeyType', isEqualTo: journeyType)
+            .orderBy('createdAtMs', descending: true)
+            .limit(limit)
+            .get();
+      }
       final remote = [
         for (final doc in snap.docs)
-          _normalizeCommunityPost(
-            doc.data(),
-            id: doc.id,
-            currentUid: uid,
-            likedIds: liked,
-            bookmarkedIds: bookmarked,
+          _keepSavedCounts(
+            _normalizeCommunityPost(
+              doc.data(),
+              id: doc.id,
+              currentUid: uid,
+              likedIds: liked,
+              bookmarkedIds: bookmarked,
+            ),
+            savedCounts[doc.id],
+            fromCache: fromCache,
           ),
       ];
       if (remote.isNotEmpty) {
@@ -9946,12 +10240,16 @@ class UserRepository {
     } catch (_) {}
     return [
       for (final post in local)
-        _normalizeCommunityPost(
-          post,
-          id: post['id']?.toString(),
-          currentUid: uid,
-          likedIds: liked,
-          bookmarkedIds: bookmarked,
+        _keepSavedCounts(
+          _normalizeCommunityPost(
+            post,
+            id: post['id']?.toString(),
+            currentUid: uid,
+            likedIds: liked,
+            bookmarkedIds: bookmarked,
+          ),
+          savedCounts[post['id']?.toString() ?? ''],
+          fromCache: true,
         ),
     ];
   }
@@ -9979,14 +10277,20 @@ class UserRepository {
           if (id != null && id.toString().isNotEmpty) id.toString(),
       };
       final uid = _uid;
+      final savedCounts = await _readSavedPostCounts(journeyType);
+      final fromCache = snap.metadata.isFromCache;
       final posts = [
         for (final doc in snap.docs)
-          _normalizeCommunityPost(
-            doc.data(),
-            id: doc.id,
-            currentUid: uid,
-            likedIds: liked,
-            bookmarkedIds: bookmarked,
+          _keepSavedCounts(
+            _normalizeCommunityPost(
+              doc.data(),
+              id: doc.id,
+              currentUid: uid,
+              likedIds: liked,
+              bookmarkedIds: bookmarked,
+            ),
+            savedCounts[doc.id],
+            fromCache: fromCache,
           ),
       ];
       if (posts.isNotEmpty) {
@@ -10006,33 +10310,54 @@ class UserRepository {
     if (postId.isEmpty) return;
 
     final postRef = _communityPostsCol.doc(postId);
+    var journeyType = '';
+    int? savedLikes;
     await _db.runTransaction((tx) async {
       final snap = await tx.get(postRef);
       if (!snap.exists) {
         throw StateError('Post not found');
       }
       final data = snap.data() ?? const <String, dynamic>{};
-      final likedBy = Map<String, dynamic>.from(
-        (data['likedBy'] as Map?) ?? const <String, dynamic>{},
-      );
-      final hadLike = likedBy[uid] == true;
+      final likedBy = <String, dynamic>{};
+      final rawLiked = data['likedBy'];
+      if (rawLiked is Map) {
+        for (final entry in rawLiked.entries) {
+          final key = entry.key.toString();
+          if (key.isEmpty || entry.value == false || entry.value == null) {
+            continue;
+          }
+          likedBy[key] = true;
+        }
+      }
+      final hadLike = likedBy.containsKey(uid);
       if (liked == hadLike) return;
 
+      final stored = (data['likesCount'] as num?)?.toInt() ?? 0;
+      final base = stored < likedBy.length ? likedBy.length : stored;
       if (liked) {
         likedBy[uid] = true;
       } else {
         likedBy.remove(uid);
       }
-      tx.set(
-        postRef,
-        {
-          'likedBy': likedBy,
-          'likesCount': likedBy.length,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      var next = liked ? base + 1 : base - 1;
+      if (next < likedBy.length) next = likedBy.length;
+      if (next < 0) next = 0;
+      journeyType = data['journeyType']?.toString() ?? '';
+      savedLikes = next;
+      tx.update(postRef, {
+        'likesCount': next,
+        'likedBy': likedBy,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     });
+    if (savedLikes != null) {
+      await _rememberPostCounts(
+        journeyType: journeyType,
+        postId: postId,
+        likesCount: savedLikes,
+        likedByMe: liked,
+      );
+    }
 
     final reactions = await _loadPostReactions(journeyId: journeyId);
     final likedIds = [
@@ -10125,34 +10450,81 @@ class UserRepository {
     final meta = await _communityAuthorMeta(journeyType: journeyType);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final postRef = _communityPostsCol.doc(postId);
+    final existingPost = await postRef.get();
+    final postAuthorId = existingPost.data()?['authorId']?.toString() ?? '';
+    final postJourneyId = existingPost.data()?['journeyId']?.toString();
+    final alertJourney = postJourneyId != null && postJourneyId.isNotEmpty
+        ? postJourneyId
+        : journeyType;
     final commentRef = postRef.collection('comments').doc();
+    var nextCount = 1;
 
-    final batch = _db.batch();
-    batch.set(commentRef, {
-      'text': cleaned,
-      'authorId': uid,
-      'authorName': meta['authorName'],
-      'authorInitials': meta['authorInitials'],
-      'authorColorHex': meta['authorColorHex'],
-      'createdAt': FieldValue.serverTimestamp(),
-      'createdAtMs': nowMs,
-    });
-    batch.set(
-      postRef,
-      {
-        'commentsCount': FieldValue.increment(1),
+    await _db.runTransaction((tx) async {
+      final postSnap = await tx.get(postRef);
+      final stored = (postSnap.data()?['commentsCount'] as num?)?.toInt() ?? 0;
+      nextCount = stored + 1;
+      tx.set(commentRef, {
+        'text': cleaned,
+        'authorId': uid,
+        'authorName': meta['authorName'],
+        'authorInitials': meta['authorInitials'],
+        'authorColorHex': meta['authorColorHex'],
+        'createdAt': FieldValue.serverTimestamp(),
+        'createdAtMs': nowMs,
+      });
+      tx.set(postRef, {
+        'commentsCount': nextCount,
         'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
+      }, SetOptions(merge: true));
+    });
+    await _rememberPostCounts(
+      journeyType: journeyType,
+      postId: postId,
+      commentsCount: nextCount,
     );
-    await batch.commit();
+    final who = meta['authorName']?.toString().trim();
+    final name = who == null || who.isEmpty ? 'Someone' : who;
+    await _writeCommunityAlert(
+      recipientId: postAuthorId,
+      journeyId: alertJourney,
+      notificationId: 'post_cmt_${commentRef.id}',
+      title: 'New reply',
+      body: '$name: ${_alertPreview(cleaned)}',
+      type: 'community_reply',
+      sourceId: postId,
+      screen: 'posts',
+      messageId: commentRef.id,
+      peerName: name,
+    );
     return commentRef.id;
   }
 
-  Stream<List<Map<String, dynamic>>> watchCommunityPostComments({
+  /// Writes the comment total so the feed matches the comments on the post.
+  Future<void> alignCommunityPostCommentCount({
     required String postId,
-    int limit = 80,
-  }) {
+    required int count,
+  }) async {
+    final uid = _uid;
+    if (uid == null || postId.isEmpty || count < 0) return;
+    final ref = _communityPostsCol.doc(postId);
+    final snap = await ref.get();
+    if (!snap.exists) return;
+    final current = (snap.data()?['commentsCount'] as num?)?.toInt() ?? 0;
+    if (count <= current) return;
+    await ref.set({
+      'commentsCount': count,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    final journeyType = snap.data()?['journeyType']?.toString() ?? '';
+    await _rememberPostCounts(
+      journeyType: journeyType,
+      postId: postId,
+      commentsCount: count,
+    );
+  }
+
+  Stream<({List<Map<String, dynamic>> comments, bool fromCache})>
+  watchCommunityPostComments({required String postId, int limit = 80}) {
     return _communityPostsCol
         .doc(postId)
         .collection('comments')
@@ -10160,11 +10532,14 @@ class UserRepository {
         .limit(limit)
         .snapshots()
         .map((snap) {
-      return [
-        for (final doc in snap.docs)
-          _normalizeCommunityComment(doc.data(), id: doc.id),
-      ];
-    });
+          return (
+            comments: [
+              for (final doc in snap.docs)
+                _normalizeCommunityComment(doc.data(), id: doc.id),
+            ],
+            fromCache: snap.metadata.isFromCache,
+          );
+        });
   }
 
   Future<List<Map<String, dynamic>>> getCommunityPostComments({
@@ -10191,6 +10566,7 @@ class UserRepository {
   Future<void> deleteCommunityPostComment({
     required String postId,
     required String commentId,
+    String journeyType = '',
   }) async {
     final uid = _uid;
     if (uid == null) throw StateError('No signed-in user');
@@ -10204,20 +10580,27 @@ class UserRepository {
       throw StateError('You can only delete your own comment');
     }
 
+    var nextCount = 0;
     await _db.runTransaction((tx) async {
+      final commentSnap = await tx.get(commentRef);
+      if (!commentSnap.exists) return;
+      if (commentSnap.data()?['authorId']?.toString() != uid) {
+        throw StateError('You can only delete your own comment');
+      }
       final postSnap = await tx.get(postRef);
-      final current =
-          (postSnap.data()?['commentsCount'] as num?)?.toInt() ?? 0;
+      final stored = (postSnap.data()?['commentsCount'] as num?)?.toInt() ?? 0;
+      nextCount = stored > 0 ? stored - 1 : 0;
       tx.delete(commentRef);
-      tx.set(
-        postRef,
-        {
-          'commentsCount': (current - 1).clamp(0, 1 << 30),
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      tx.set(postRef, {
+        'commentsCount': nextCount,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     });
+    await _rememberPostCounts(
+      journeyType: journeyType,
+      postId: postId,
+      commentsCount: nextCount,
+    );
   }
 
   Future<String> createHelpRequest({
@@ -10259,11 +10642,14 @@ class UserRepository {
       'updatedAt': FieldValue.serverTimestamp(),
     };
     await ref.set(payload);
-    final local = await getMyHelpRequests(journeyId: journeyId);
-    await _writeLocalHelpRequests(journeyId, [
-      {'id': ref.id, ...payload, 'createdAtMs': nowMs},
-      ...local,
-    ]);
+    try {
+      final local = await getMyHelpRequests(journeyId: journeyId);
+      await _writeLocalHelpRequests(journeyId, [
+        {'id': ref.id, ...payload, 'createdAtMs': nowMs},
+        for (final item in local)
+          if (item['id']?.toString() != ref.id) item,
+      ]);
+    } catch (_) {}
     return ref.id;
   }
 
@@ -10274,7 +10660,7 @@ class UserRepository {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _localHelpRequestsKey(journeyId),
-      jsonEncode(items),
+      jsonEncode([for (final item in items) _cacheSafeMap(item)]),
     );
   }
 
@@ -10305,13 +10691,19 @@ class UserRepository {
     try {
       final snap = await _helpRequestsCol
           .where('authorId', isEqualTo: uid)
-          .where('journeyType', isEqualTo: 'new_mother')
-          .orderBy('createdAtMs', descending: true)
           .limit(40)
           .get();
       final remote = [
-        for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
+        for (final doc in snap.docs)
+          if ((doc.data()['journeyType']?.toString() ?? 'new_mother') ==
+              'new_mother')
+            {'id': doc.id, ...doc.data()},
       ];
+      remote.sort((a, b) {
+        final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+        final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+        return bm.compareTo(am);
+      });
       if (remote.isNotEmpty) {
         await _writeLocalHelpRequests(journeyId, remote);
         return remote;
@@ -10320,16 +10712,148 @@ class UserRepository {
     return local;
   }
 
-  Future<void> completeHelpRequest({
+  Future<List<Map<String, dynamic>>> getHelpOffersForRequest(
+    String requestId,
+  ) async {
+    final id = requestId.trim();
+    if (id.isEmpty) return const [];
+    try {
+      final snap = await _helpOffersCol
+          .where('requestId', isEqualTo: id)
+          .limit(20)
+          .get();
+      final offers = [
+        for (final doc in snap.docs)
+          if ((doc.data()['status']?.toString() ?? 'new') != 'declined')
+            {'id': doc.id, ...doc.data()},
+      ];
+      offers.sort((a, b) {
+        final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+        final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+        return bm.compareTo(am);
+      });
+      return offers;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> deleteHelpRequest({
     required String requestId,
+    required String journeyId,
   }) async {
     final uid = _uid;
+    if (uid == null) throw StateError('Sign in to delete your request');
+    final id = requestId.trim();
+    if (id.isEmpty) return;
+    final ref = _helpRequestsCol.doc(id);
+    final snap = await ref.get();
+    if (snap.exists && snap.data()?['authorId']?.toString() != uid) {
+      throw StateError('Only you can delete this request');
+    }
+    if (snap.exists) {
+      try {
+        final offers = await _helpOffersCol
+            .where('requestId', isEqualTo: id)
+            .limit(20)
+            .get();
+        for (final doc in offers.docs) {
+          final status = doc.data()['status']?.toString() ?? 'new';
+          if (status != 'new' && status != 'accepted') continue;
+          await doc.reference.set({
+            'status': 'declined',
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+          final helperId = doc.data()['authorId']?.toString() ?? '';
+          await _writeCommunityAlert(
+            recipientId: helperId,
+            journeyId: 'new_mother',
+            notificationId:
+                'help_offer_${doc.id}_declined_${DateTime.now().millisecondsSinceEpoch}',
+            title: 'Request removed',
+            body: 'The mother removed this help request.',
+            type: 'help_offer',
+            sourceId: doc.id,
+            screen: 'offers',
+          );
+        }
+      } catch (_) {}
+      await ref.delete();
+    }
+    final local = await _readLocalHelpRequests(journeyId);
+    await _writeLocalHelpRequests(journeyId, [
+      for (final item in local)
+        if (item['id']?.toString() != id) item,
+    ]);
+  }
+
+  Future<void> cancelHelpRequest({required String requestId}) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to update your request');
+    final ref = _helpRequestsCol.doc(requestId);
+    final snap = await ref.get();
+    if (!snap.exists) return;
+    if (snap.data()?['authorId']?.toString() != uid) {
+      throw StateError('Only you can cancel this request');
+    }
+    await ref.set({
+      'status': 'cancelled',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    try {
+      final offers = await _helpOffersCol
+          .where('requestId', isEqualTo: requestId)
+          .limit(20)
+          .get();
+      for (final doc in offers.docs) {
+        if ((doc.data()['status']?.toString() ?? 'new') != 'new') continue;
+        await doc.reference.set({
+          'status': 'declined',
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        final helperId = doc.data()['authorId']?.toString() ?? '';
+        await _writeCommunityAlert(
+          recipientId: helperId,
+          journeyId: 'new_mother',
+          notificationId:
+              'help_offer_${doc.id}_declined_${DateTime.now().millisecondsSinceEpoch}',
+          title: 'Request cancelled',
+          body: 'The mother cancelled this help request.',
+          type: 'help_offer',
+          sourceId: doc.id,
+          screen: 'offers',
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> completeHelpRequest({required String requestId}) async {
+    final uid = _uid;
     if (uid == null) throw StateError('No signed-in user');
-    await _helpRequestsCol.doc(requestId).set({
+    final ref = _helpRequestsCol.doc(requestId);
+    final before = await ref.get();
+    final helperId = before.data()?['acceptedHelperId']?.toString() ?? '';
+    final motherId = before.data()?['authorId']?.toString() ?? '';
+    final need = before.data()?['needLabel']?.toString().trim() ?? '';
+    await ref.set({
       'status': 'completed',
       'updatedAt': FieldValue.serverTimestamp(),
       'completedAtMs': DateTime.now().millisecondsSinceEpoch,
     }, SetOptions(merge: true));
+    final recipientId = uid == helperId ? motherId : helperId;
+    await _writeCommunityAlert(
+      recipientId: recipientId,
+      journeyId: 'new_mother',
+      notificationId:
+          'help_offer_${requestId}_completed_${DateTime.now().millisecondsSinceEpoch}',
+      title: 'Help marked complete',
+      body: need.isEmpty
+          ? 'This help was marked complete.'
+          : '$need was marked complete.',
+      type: 'help_offer',
+      sourceId: before.data()?['acceptedOfferId']?.toString() ?? requestId,
+      screen: uid == helperId ? 'requests' : 'offers',
+    );
   }
 
   Future<String> createHelpOffer({
@@ -10352,6 +10876,15 @@ class UserRepository {
     var linkedRequestId = requestId?.trim() ?? '';
 
     if (linkedRequestId.isNotEmpty) {
+      final existing = await _helpOffersCol
+          .where('requestId', isEqualTo: linkedRequestId)
+          .limit(30)
+          .get();
+      for (final doc in existing.docs) {
+        if (doc.data()['authorId']?.toString() == uid) {
+          throw StateError('You already offered to help with this request');
+        }
+      }
       final req = await _helpRequestsCol.doc(linkedRequestId).get();
       final data = req.data();
       if (data != null) {
@@ -10381,42 +10914,30 @@ class UserRepository {
       'updatedAt': FieldValue.serverTimestamp(),
     };
     await ref.set(payload);
-
-    // If no specific request, attach this offer to the helper's own published
-    // pool and also fan out onto open requests that match selected needs.
-    if (linkedRequestId.isEmpty) {
-      try {
-        final open = await _helpRequestsCol
-            .where('journeyType', isEqualTo: 'new_mother')
-            .where('status', isEqualTo: 'open')
-            .orderBy('createdAtMs', descending: true)
-            .limit(20)
-            .get();
-        for (final doc in open.docs) {
-          final data = doc.data();
-          if (data['authorId']?.toString() == uid) continue;
-          final needId = data['needId']?.toString() ?? '';
-          final matches = optionIds.contains(needId) ||
-              optionIds.contains('support') ||
-              optionIds.isNotEmpty;
-          if (!matches) continue;
-          await _helpOffersCol.doc().set({
-            ...payload,
-            'requestId': doc.id,
-            'toUserId': data['authorId']?.toString() ?? '',
-            'toUserName': data['authorName']?.toString() ?? '',
-            'needLabel': data['needLabel']?.toString() ?? needLabel,
-            'parentOfferId': ref.id,
-          });
-        }
-      } catch (_) {}
+    if (toUserId.isNotEmpty && toUserId != uid) {
+      final who = meta['authorName']?.toString().trim();
+      final name = who == null || who.isEmpty ? 'Someone' : who;
+      await _writeCommunityAlert(
+        recipientId: toUserId,
+        journeyId: 'new_mother',
+        notificationId: 'help_offer_${ref.id}_new_$nowMs',
+        title: 'New offer to help',
+        body: '$name offered help with $needLabel.',
+        type: 'help_offer',
+        sourceId: ref.id,
+        screen: 'requests',
+        peerName: name,
+      );
     }
 
-    final local = await getHelpOffersForMe(journeyId: journeyId);
-    await _writeLocalHelpOffers(journeyId, [
-      {'id': ref.id, ...payload, 'createdAtMs': nowMs},
-      ...local,
-    ]);
+    try {
+      final local = await getHelpOffersForMe(journeyId: journeyId);
+      await _writeLocalHelpOffers(journeyId, [
+        {'id': ref.id, ...payload, 'createdAtMs': nowMs},
+        for (final item in local)
+          if (item['id']?.toString() != ref.id) item,
+      ]);
+    } catch (_) {}
     return ref.id;
   }
 
@@ -10427,7 +10948,7 @@ class UserRepository {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _localHelpOffersKey(journeyId),
-      jsonEncode(items),
+      jsonEncode([for (final item in items) _cacheSafeMap(item)]),
     );
   }
 
@@ -10449,27 +10970,98 @@ class UserRepository {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getOpenHelpRequests() async {
+    final uid = _uid;
+    try {
+      final snap = await _helpRequestsCol
+          .where('status', isEqualTo: 'open')
+          .limit(40)
+          .get();
+      final items = [
+        for (final doc in snap.docs)
+          if ((doc.data()['journeyType']?.toString() ?? 'new_mother') ==
+                  'new_mother' &&
+              doc.data()['authorId']?.toString() != uid)
+            {'id': doc.id, ...doc.data()},
+      ];
+      items.sort((a, b) {
+        final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+        final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+        return bm.compareTo(am);
+      });
+      return items;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getCommunityHelpOffers({
+    required String journeyId,
+  }) async {
+    final uid = _uid;
+    final byId = <String, Map<String, dynamic>>{};
+    void take(QuerySnapshot<Map<String, dynamic>> snap) {
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        if ((data['journeyType']?.toString() ?? 'new_mother') !=
+            'new_mother') {
+          continue;
+        }
+        byId[doc.id] = {'id': doc.id, ...data};
+      }
+    }
+
+    try {
+      take(
+        await _helpOffersCol.where('status', isEqualTo: 'new').limit(40).get(),
+      );
+    } catch (_) {}
+    if (uid != null) {
+      try {
+        take(
+          await _helpOffersCol
+              .where('toUserId', isEqualTo: uid)
+              .limit(40)
+              .get(),
+        );
+      } catch (_) {}
+      try {
+        take(
+          await _helpOffersCol
+              .where('authorId', isEqualTo: uid)
+              .limit(40)
+              .get(),
+        );
+      } catch (_) {}
+    }
+    if (byId.isEmpty) {
+      final local = await _readLocalHelpOffers(journeyId);
+      for (final item in local) {
+        final id = item['id']?.toString() ?? '';
+        if (id.isNotEmpty) byId[id] = item;
+      }
+    } else {
+      await _writeLocalHelpOffers(journeyId, byId.values.toList());
+    }
+    final items = byId.values.toList();
+    items.sort((a, b) {
+      final am = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+      final bm = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+      return bm.compareTo(am);
+    });
+    return items;
+  }
+
   Future<List<Map<String, dynamic>>> getHelpOffersForMe({
     required String journeyId,
   }) async {
-    final local = await _readLocalHelpOffers(journeyId);
+    final offers = await getCommunityHelpOffers(journeyId: journeyId);
     final uid = _uid;
-    if (uid == null) return local;
-    try {
-      final snap = await _helpOffersCol
-          .where('toUserId', isEqualTo: uid)
-          .orderBy('createdAtMs', descending: true)
-          .limit(40)
-          .get();
-      final remote = [
-        for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
-      ];
-      if (remote.isNotEmpty) {
-        await _writeLocalHelpOffers(journeyId, remote);
-        return remote;
-      }
-    } catch (_) {}
-    return local.where((o) => o['toUserId']?.toString() == uid).toList();
+    if (uid == null) return offers;
+    return [
+      for (final offer in offers)
+        if (offer['toUserId']?.toString() == uid) offer,
+    ];
   }
 
   Future<void> acceptHelpOffer({
@@ -10487,12 +11079,56 @@ class UserRepository {
     final requestId = offer['requestId']?.toString() ?? '';
     final helperName = offer['authorName']?.toString() ?? 'Helper';
     final helperId = offer['authorId']?.toString() ?? '';
+    final status = offer['status']?.toString() ?? 'new';
+    if (helperId == uid) {
+      throw StateError('You cannot accept your own offer');
+    }
+    if (status != 'new') {
+      throw StateError('This offer is no longer available');
+    }
 
-    await offerRef.set({
+    final meta = await _communityAuthorMeta(journeyType: 'new_mother');
+    final patch = <String, dynamic>{
       'status': 'accepted',
       'acceptedAtMs': DateTime.now().millisecondsSinceEpoch,
       'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    };
+
+    if (requestId.isNotEmpty) {
+      final requestSnap = await _helpRequestsCol.doc(requestId).get();
+      final request = requestSnap.data();
+      if (request == null || request['authorId']?.toString() != uid) {
+        throw StateError('Only the mother who asked can accept this offer');
+      }
+      if ((request['status']?.toString() ?? 'open') != 'open') {
+        throw StateError('This request is no longer open');
+      }
+    } else {
+      final toUserId = offer['toUserId']?.toString() ?? '';
+      if (toUserId.isNotEmpty && toUserId != uid) {
+        throw StateError('Someone else already accepted this offer');
+      }
+      patch['toUserId'] = uid;
+      patch['toUserName'] = meta['authorName'];
+    }
+
+    await offerRef.set(patch, SetOptions(merge: true));
+    final who = meta['authorName']?.toString().trim();
+    final name = who == null || who.isEmpty ? 'A mother' : who;
+    await _writeCommunityAlert(
+      recipientId: helperId,
+      journeyId: offer['journeyId']?.toString().isNotEmpty == true
+          ? offer['journeyId'].toString()
+          : 'new_mother',
+      notificationId:
+          'help_offer_${offerId}_accepted_${DateTime.now().millisecondsSinceEpoch}',
+      title: 'Offer accepted',
+      body: '$name accepted your offer.',
+      type: 'help_offer',
+      sourceId: offerId,
+      screen: 'offers',
+      peerName: name,
+    );
 
     if (requestId.isNotEmpty) {
       await _helpRequestsCol.doc(requestId).set({
@@ -10513,7 +11149,8 @@ class UserRepository {
     if (uid == null) throw StateError('No signed-in user');
     final offerRef = _helpOffersCol.doc(offerId);
     final offerSnap = await offerRef.get();
-    final requestId = offerSnap.data()?['requestId']?.toString() ?? '';
+    final data = offerSnap.data() ?? const <String, dynamic>{};
+    final requestId = data['requestId']?.toString() ?? '';
     await offerRef.set({
       'status': 'completed',
       'completedAtMs': DateTime.now().millisecondsSinceEpoch,
@@ -10521,7 +11158,23 @@ class UserRepository {
     }, SetOptions(merge: true));
     if (requestId.isNotEmpty) {
       await completeHelpRequest(requestId: requestId);
+      return;
     }
+    final authorId = data['authorId']?.toString() ?? '';
+    final toUserId = data['toUserId']?.toString() ?? '';
+    await _writeCommunityAlert(
+      recipientId: uid == authorId ? toUserId : authorId,
+      journeyId: data['journeyId']?.toString().isNotEmpty == true
+          ? data['journeyId'].toString()
+          : 'new_mother',
+      notificationId:
+          'help_offer_${offerId}_completed_${DateTime.now().millisecondsSinceEpoch}',
+      title: 'Help marked complete',
+      body: 'This help was marked complete.',
+      type: 'help_offer',
+      sourceId: offerId,
+      screen: uid == authorId ? 'requests' : 'offers',
+    );
   }
 
   Stream<List<Map<String, dynamic>>> watchHelpChatMessages({
@@ -10535,11 +11188,11 @@ class UserRepository {
         .limit(limit)
         .snapshots()
         .map((snap) {
-      final items = [
-        for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
-      ];
-      return items.reversed.toList();
-    });
+          final items = [
+            for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
+          ];
+          return items.reversed.toList();
+        });
   }
 
   Future<void> sendHelpChatMessage({
@@ -10563,19 +11216,50 @@ class UserRepository {
     }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await _helpOffersCol.doc(offerId).collection('messages').add({
+    final msgRef = _helpOffersCol.doc(offerId).collection('messages').doc();
+    await msgRef.set({
       'text': cleaned,
       'authorId': uid,
       'authorName': authorName,
       'createdAt': FieldValue.serverTimestamp(),
       'createdAtMs': nowMs,
     });
+    final offerSnap = await _helpOffersCol.doc(offerId).get();
+    final offer = offerSnap.data() ?? const <String, dynamic>{};
     await _helpOffersCol.doc(offerId).set({
       'lastMessageAtMs': nowMs,
       'lastMessageText': cleaned,
       'lastMessageAuthorId': uid,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    final authorId = offer['authorId']?.toString() ?? '';
+    var recipientId = uid == authorId
+        ? offer['toUserId']?.toString() ?? ''
+        : authorId;
+    if (recipientId.isEmpty) {
+      final requestId = offer['requestId']?.toString() ?? '';
+      if (requestId.isNotEmpty) {
+        final request = await _helpRequestsCol.doc(requestId).get();
+        final requestAuthor = request.data()?['authorId']?.toString() ?? '';
+        if (requestAuthor.isNotEmpty && requestAuthor != uid) {
+          recipientId = requestAuthor;
+        }
+      }
+    }
+    await _writeCommunityAlert(
+      recipientId: recipientId,
+      journeyId: offer['journeyId']?.toString().isNotEmpty == true
+          ? offer['journeyId'].toString()
+          : 'new_mother',
+      notificationId: 'help_msg_${msgRef.id}',
+      title: 'New message',
+      body: '$authorName: ${_alertPreview(cleaned)}',
+      type: 'help_message',
+      sourceId: offerId,
+      screen: 'chat',
+      messageId: msgRef.id,
+      peerName: authorName,
+    );
   }
 
   Future<void> completeOnboarding({
@@ -10591,46 +11275,34 @@ class UserRepository {
     final uid = _uid;
     if (uid == null) throw StateError('No signed-in user');
 
-    final region =
-        UserPreferences.instance.isDesi ? 'desi' : 'international';
+    final region = UserPreferences.instance.isDesi ? 'desi' : 'international';
 
     final batch = _db.batch();
-    batch.set(
-      _userRef(uid),
-      {
-        'displayName': displayName.trim(),
-        'activeJourneyId': journeyId,
-        'onboardingComplete': true,
-        'region': region,
-        'planTier': planTier,
-        'planYearly': planYearly,
-        'weeksPregnant': ?weeksPregnant,
-        'daysPostpartum': ?daysPostpartum,
-        if (babyName != null && babyName.trim().isNotEmpty)
-          'babyName': babyName.trim(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
-    batch.set(
-      _journeyRef(uid, journeyId),
-      {
-        'journeyId': journeyId,
-        'plan': {
-          'tier': planTier,
-          'yearly': planYearly,
-        },
-        'weeksPregnant': ?weeksPregnant,
-        'daysPostpartum': ?daysPostpartum,
-        if (babyName != null && babyName.trim().isNotEmpty)
-          'babyName': babyName.trim(),
-        'personalize': ?personalize,
-        'region': region,
-        'completedAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    batch.set(_userRef(uid), {
+      'displayName': displayName.trim(),
+      'activeJourneyId': journeyId,
+      'onboardingComplete': true,
+      'region': region,
+      'planTier': planTier,
+      'planYearly': planYearly,
+      'weeksPregnant': ?weeksPregnant,
+      'daysPostpartum': ?daysPostpartum,
+      if (babyName != null && babyName.trim().isNotEmpty)
+        'babyName': babyName.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    batch.set(_journeyRef(uid, journeyId), {
+      'journeyId': journeyId,
+      'plan': {'tier': planTier, 'yearly': planYearly},
+      'weeksPregnant': ?weeksPregnant,
+      'daysPostpartum': ?daysPostpartum,
+      if (babyName != null && babyName.trim().isNotEmpty)
+        'babyName': babyName.trim(),
+      'personalize': ?personalize,
+      'region': region,
+      'completedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
     await batch.commit();
 
     if (weeksPregnant != null) {
@@ -10646,12 +11318,14 @@ class UserRepository {
       _db.collection('localSupportRequests');
 
   DocumentReference<Map<String, dynamic>> _localFavoritesRef(String uid) =>
-      _journeyRef(uid, 'new_mother').collection('localSupport').doc('favorites');
+      _journeyRef(
+        uid,
+        'new_mother',
+      ).collection('localSupport').doc('favorites');
 
   String get _localOffersCacheKey => 'local_offers_catalog_v1';
 
-  String get _localSupportCacheKey =>
-      'local_support_requests_${_cacheUid}';
+  String get _localSupportCacheKey => 'local_support_requests_$_cacheUid';
 
   Object? _jsonSafe(Object? value) {
     if (value == null || value is num || value is String || value is bool) {
@@ -10684,7 +11358,10 @@ class UserRepository {
     return {};
   }
 
-  Future<void> _writeJsonList(String key, List<Map<String, dynamic>> items) async {
+  Future<void> _writeJsonList(
+    String key,
+    List<Map<String, dynamic>> items,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       key,
@@ -10840,6 +11517,147 @@ class UserRepository {
     }
   }
 
+  double? _asDouble(Object? value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '');
+  }
+
+  Map<String, dynamic> _offerPlaceFields({
+    required double latitude,
+    required double longitude,
+    required String formattedAddress,
+  }) {
+    if (!latitude.isFinite ||
+        !longitude.isFinite ||
+        latitude.abs() > 90 ||
+        longitude.abs() > 180) {
+      throw StateError('Choose a valid store location before publishing.');
+    }
+    final address = formattedAddress.trim();
+    return {
+      'latitude': latitude,
+      'longitude': longitude,
+      'geohash': encodeGeohash(latitude, longitude),
+      'formattedAddress': address,
+      'placeLabel': address,
+    };
+  }
+
+  /// Writes a geohash onto this mother's own offers that were saved earlier
+  /// with only latitude and longitude. Other people's offers are not changed.
+  Future<void> backfillOwnOfferGeohashes() async {
+    final uid = _uid;
+    if (uid == null) return;
+    List<Map<String, dynamic>> mine;
+    try {
+      mine = await getMyLocalOffers();
+    } catch (_) {
+      return;
+    }
+    for (final item in mine) {
+      if ((item['geohash']?.toString() ?? '').isNotEmpty) continue;
+      final lat = _asDouble(item['latitude']);
+      final lng = _asDouble(item['longitude']);
+      final id = item['id']?.toString() ?? '';
+      if (id.isEmpty || lat == null || lng == null) continue;
+      try {
+        await _localOffersCol
+            .doc(id)
+            .set(
+              _offerPlaceFields(
+                latitude: lat,
+                longitude: lng,
+                formattedAddress:
+                    item['formattedAddress']?.toString() ??
+                    item['placeLabel']?.toString() ??
+                    '',
+              ),
+              SetOptions(merge: true),
+            );
+      } catch (_) {}
+    }
+  }
+
+  /// Nearby public offers via geohash ranges. The caller still applies the
+  /// precise distance, category, and expiry filters. The mother's position
+  /// is not written.
+  Future<List<Map<String, dynamic>>> listNearbyLocalOffers({
+    required double latitude,
+    required double longitude,
+    required int radiusKm,
+  }) async {
+    if (!latitude.isFinite || !longitude.isFinite) {
+      throw StateError('A location is needed before nearby offers can load.');
+    }
+    unawaited(backfillOwnOfferGeohashes());
+    final bounds = geohashQueryBounds(
+      latitude: latitude,
+      longitude: longitude,
+      radiusKm: radiusKm.toDouble(),
+    );
+    final merged = <String, Map<String, dynamic>>{};
+    var failures = 0;
+
+    void take(QuerySnapshot<Map<String, dynamic>> snap) {
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final status = data['status']?.toString() ?? 'active';
+        if (status == 'hidden' || status == 'inactive') continue;
+        merged[doc.id] = {'id': doc.id, ...data};
+      }
+    }
+
+    Future<void> read(Query<Map<String, dynamic>> query) async {
+      try {
+        take(await query.get(const GetOptions(source: Source.server)));
+      } catch (_) {
+        take(await query.get());
+      }
+    }
+
+    final reads = <Future<void>>[
+      for (final bound in bounds)
+        read(
+          _localOffersCol
+              .orderBy('geohash')
+              .startAt([bound.start])
+              .endAt([bound.end])
+              .limit(80),
+        ).catchError((Object _) {
+          failures++;
+        }),
+      read(
+        _localOffersCol.where('catalog', isEqualTo: false).limit(120),
+      ).catchError((Object _) {}),
+    ];
+    await Future.wait(reads);
+    if (merged.isEmpty && failures == bounds.length) {
+      throw StateError(
+        'Could not load nearby offers. Check your connection and try again.',
+      );
+    }
+    return merged.values.toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getLocalOffersByIds(
+    Iterable<String> ids,
+  ) async {
+    final out = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    for (final raw in ids) {
+      if (out.length >= 40) break;
+      final id = raw.trim();
+      if (id.isEmpty || !seen.add(id)) continue;
+      try {
+        final snap = await _localOffersCol.doc(id).get();
+        final data = snap.data();
+        if (data == null) continue;
+        out.add({'id': snap.id, ...data});
+      } catch (_) {}
+    }
+    return out;
+  }
+
   Future<List<Map<String, dynamic>>> listLocalOffers() async {
     final cached = await _readJsonList(_localOffersCacheKey);
     try {
@@ -10977,8 +11795,11 @@ class UserRepository {
       'authorId': uid,
       'authorName': meta['authorName'],
       'note': note.trim(),
-      'needDateMs': DateTime(needDate.year, needDate.month, needDate.day)
-          .millisecondsSinceEpoch,
+      'needDateMs': DateTime(
+        needDate.year,
+        needDate.month,
+        needDate.day,
+      ).millisecondsSinceEpoch,
       'days': days,
       'status': autoApprove ? 'approved' : 'submitted',
       'rating': 0,
@@ -10996,9 +11817,10 @@ class UserRepository {
           final who = meta['authorName']?.toString().trim();
           final mother = who == null || who.isEmpty ? 'A mother' : who;
           final dayLabel = days == 1 ? '1 day' : '$days days';
-          await _notificationsCol(ownerId, 'new_mother')
-              .doc('offer_req_${ref.id}')
-              .set({
+          await _notificationsCol(
+            ownerId,
+            'new_mother',
+          ).doc('offer_req_${ref.id}').set({
             'title': 'New request for your offer',
             'body': '$mother asked for "${title.trim()}" ($dayLabel).',
             'type': 'offer_request',
@@ -11016,7 +11838,11 @@ class UserRepository {
         } catch (_) {}
       }
     }
-    final saved = {'id': ref.id, ..._cacheSafeMap(payload), 'createdAtMs': nowMs};
+    final saved = {
+      'id': ref.id,
+      ..._cacheSafeMap(payload),
+      'createdAtMs': nowMs,
+    };
     final local = await _readJsonList(_localSupportCacheKey);
     await _writeJsonList(_localSupportCacheKey, [saved, ...local]);
     return ref.id;
@@ -11105,7 +11931,10 @@ class UserRepository {
   }) async {
     final uid = _uid;
     if (uid == null || requestId.isEmpty) return;
-    final ref = _notificationsCol(uid, 'new_mother').doc('offer_req_$requestId');
+    final ref = _notificationsCol(
+      uid,
+      'new_mother',
+    ).doc('offer_req_$requestId');
     try {
       final existing = await ref.get();
       if (!existing.exists) return;
@@ -11128,6 +11957,14 @@ class UserRepository {
     required double latitude,
     required double longitude,
     String placeLabel = '',
+    String storeName = '',
+    String subcategory = '',
+    String discountType = 'none',
+    double discountValue = 0,
+    double originalPrice = 0,
+    int? startsAtMs,
+    int? expiresAtMs,
+    String terms = '',
   }) async {
     final uid = _uid;
     if (uid == null) throw StateError('Sign in to publish an offer');
@@ -11138,11 +11975,24 @@ class UserRepository {
       throw StateError('Keep the title under 120 characters');
     }
     if (cleanedDetails.isEmpty) {
-      throw StateError('Add a short description so mothers know what you offer');
+      throw StateError(
+        'Add a short description so mothers know what you offer',
+      );
     }
 
     final meta = await _communityAuthorMeta(journeyType: 'new_mother');
-    final name = meta['authorName']?.toString() ?? 'Local partner';
+    final authorName = meta['authorName']?.toString() ?? 'Local partner';
+    final name = storeName.trim().isNotEmpty ? storeName.trim() : authorName;
+    final commerce = _offerCommerceFields(
+      storeName: name,
+      subcategory: subcategory,
+      discountType: discountType,
+      discountValue: discountValue,
+      originalPrice: originalPrice,
+      startsAtMs: startsAtMs,
+      expiresAtMs: expiresAtMs,
+      terms: terms,
+    );
     final categories = switch (category) {
       'For Baby' => ['forBaby'],
       'For Me' => ['forMe'],
@@ -11163,7 +12013,9 @@ class UserRepository {
       'providerLabel': '$name (Local Partner)',
       'imageAsset': imageAsset,
       'categories': categories,
-      'durationLabel': offerType == 'Discount' ? 'This week only' : 'Up to 3 days',
+      'durationLabel': offerType == 'Discount'
+          ? 'This week only'
+          : 'Up to 3 days',
       'deliveryLabel': limitArea ? 'Within 5 km' : 'Wider local area',
       'included': [
         cleanedDetails,
@@ -11172,11 +12024,14 @@ class UserRepository {
       ],
       'sponsored': offerType != 'Free Support',
       'radiusKm': radiusKm,
-      'latitude': latitude,
-      'longitude': longitude,
-      if (placeLabel.trim().isNotEmpty) 'placeLabel': placeLabel.trim(),
+      ..._offerPlaceFields(
+        latitude: latitude,
+        longitude: longitude,
+        formattedAddress: placeLabel,
+      ),
       'offerType': offerType,
       'category': category,
+      ...commerce,
       'authorId': uid,
       'partnerId': uid,
       'catalog': false,
@@ -11221,6 +12076,14 @@ class UserRepository {
     required double latitude,
     required double longitude,
     String placeLabel = '',
+    String storeName = '',
+    String subcategory = '',
+    String discountType = 'none',
+    double discountValue = 0,
+    double originalPrice = 0,
+    int? startsAtMs,
+    int? expiresAtMs,
+    String terms = '',
   }) async {
     final uid = _uid;
     if (uid == null) throw StateError('Sign in to edit your offer');
@@ -11231,7 +12094,9 @@ class UserRepository {
       throw StateError('Keep the title under 120 characters');
     }
     if (cleanedDetails.isEmpty) {
-      throw StateError('Add a short description so mothers know what you offer');
+      throw StateError(
+        'Add a short description so mothers know what you offer',
+      );
     }
     final categories = switch (category) {
       'For Baby' => ['forBaby'],
@@ -11241,30 +12106,112 @@ class UserRepository {
       _ => ['forMe', 'meals'],
     };
     final radiusKm = limitArea ? 5 : 20;
+    await _localOffersCol
+        .doc(offerId)
+        .set(
+          {
+            'title': cleanedTitle,
+            'subtitle': cleanedDetails.length > 80
+                ? '${cleanedDetails.substring(0, 77)}...'
+                : cleanedDetails,
+            'detailSubtitle': cleanedDetails,
+            'imageAsset': imageAsset,
+            'categories': categories,
+            'durationLabel': offerType == 'Discount'
+                ? 'This week only'
+                : 'Up to 3 days',
+            'deliveryLabel': limitArea ? 'Within 5 km' : 'Wider local area',
+            'included': [
+              cleanedDetails,
+              limitArea ? 'Delivery within 5 km' : 'Wider local delivery',
+              offerType,
+            ],
+            'sponsored': offerType != 'Free Support',
+            'radiusKm': radiusKm,
+            ..._offerPlaceFields(
+              latitude: latitude,
+              longitude: longitude,
+              formattedAddress: placeLabel,
+            ),
+            'offerType': offerType,
+            'category': category,
+            'by': storeName.trim().isNotEmpty ? storeName.trim() : null,
+            ..._offerCommerceFields(
+              storeName: storeName,
+              subcategory: subcategory,
+              discountType: discountType,
+              discountValue: discountValue,
+              originalPrice: originalPrice,
+              startsAtMs: startsAtMs,
+              expiresAtMs: expiresAtMs,
+              terms: terms,
+            ),
+            'updatedAt': FieldValue.serverTimestamp(),
+          }..removeWhere((key, value) => value == null),
+          SetOptions(merge: true),
+        );
+  }
+
+  Map<String, dynamic> _offerCommerceFields({
+    required String storeName,
+    required String subcategory,
+    required String discountType,
+    required double discountValue,
+    required double originalPrice,
+    int? startsAtMs,
+    int? expiresAtMs,
+    required String terms,
+  }) {
+    if (startsAtMs != null &&
+        expiresAtMs != null &&
+        expiresAtMs <= startsAtMs) {
+      throw StateError('The expiry date must be after the start date.');
+    }
+    final quote = quoteOfferPrice(
+      discountType: discountType,
+      discountValue: discountValue,
+      originalPrice: originalPrice,
+    );
+    return {
+      'storeName': storeName.trim(),
+      'subcategory': subcategory.trim(),
+      'discountType': quote.discountType,
+      'discountValue': quote.discountValue,
+      'originalPrice': quote.originalPrice,
+      'discountedPrice': quote.discountedPrice,
+      'discountPercent': quote.discountPercent,
+      'startsAtMs': ?startsAtMs,
+      'expiresAtMs': ?expiresAtMs,
+      'terms': terms.trim(),
+    };
+  }
+
+  Future<void> setLocalOfferActive({
+    required String offerId,
+    required bool active,
+  }) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to update your offer');
+    final snap = await _localOffersCol.doc(offerId).get();
+    final owner = snap.data()?['authorId']?.toString() ?? '';
+    if (owner != uid || snap.data()?['catalog'] == true) {
+      throw StateError('Only the owner can change this offer');
+    }
     await _localOffersCol.doc(offerId).set({
-      'title': cleanedTitle,
-      'subtitle': cleanedDetails.length > 80
-          ? '${cleanedDetails.substring(0, 77)}...'
-          : cleanedDetails,
-      'detailSubtitle': cleanedDetails,
-      'imageAsset': imageAsset,
-      'categories': categories,
-      'durationLabel': offerType == 'Discount' ? 'This week only' : 'Up to 3 days',
-      'deliveryLabel': limitArea ? 'Within 5 km' : 'Wider local area',
-      'included': [
-        cleanedDetails,
-        limitArea ? 'Delivery within 5 km' : 'Wider local delivery',
-        offerType,
-      ],
-      'sponsored': offerType != 'Free Support',
-      'radiusKm': radiusKm,
-      'latitude': latitude,
-      'longitude': longitude,
-      'placeLabel': placeLabel.trim(),
-      'offerType': offerType,
-      'category': category,
+      'status': active ? 'active' : 'inactive',
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  Future<void> deleteLocalOffer(String offerId) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('Sign in to delete your offer');
+    final snap = await _localOffersCol.doc(offerId).get();
+    final owner = snap.data()?['authorId']?.toString() ?? '';
+    if (owner != uid || snap.data()?['catalog'] == true) {
+      throw StateError('Only the owner can delete this offer');
+    }
+    await _localOffersCol.doc(offerId).delete();
   }
 
   Future<List<Map<String, dynamic>>> getPartnerLocalSupportRequests() async {
@@ -11297,11 +12244,13 @@ class UserRepository {
         'kits': 0,
       };
     }
-    final offers =
-        await _localOffersCol.where('authorId', isEqualTo: uid).get();
+    final offers = await _localOffersCol
+        .where('authorId', isEqualTo: uid)
+        .get();
     final requests = await getPartnerLocalSupportRequests();
-    final completed =
-        requests.where((item) => item['status'] == 'completed').toList();
+    final completed = requests
+        .where((item) => item['status'] == 'completed')
+        .toList();
     final mothers = <String>{
       for (final item in completed)
         if ((item['authorId']?.toString() ?? '').isNotEmpty)
@@ -11335,11 +12284,11 @@ class UserRepository {
         .limit(limit)
         .snapshots()
         .map((snap) {
-      final items = [
-        for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
-      ];
-      return items.reversed.toList();
-    });
+          final items = [
+            for (final doc in snap.docs) {'id': doc.id, ...doc.data()},
+          ];
+          return items.reversed.toList();
+        });
   }
 
   Future<void> sendLocalSupportMessage({
@@ -11391,13 +12340,15 @@ class UserRepository {
 
     final recipientId = uid == motherId ? supplierId : motherId;
     if (recipientId.isEmpty || recipientId == uid) return;
-    final preview =
-        cleaned.length > 90 ? '${cleaned.substring(0, 87)}...' : cleaned;
+    final preview = cleaned.length > 90
+        ? '${cleaned.substring(0, 87)}...'
+        : cleaned;
     final toSupplier = uid == motherId;
     try {
-      await _notificationsCol(recipientId, 'new_mother')
-          .doc('support_msg_${msgRef.id}')
-          .set({
+      await _notificationsCol(
+        recipientId,
+        'new_mother',
+      ).doc('support_msg_${msgRef.id}').set({
         'title': toSupplier
             ? 'New message from a mother'
             : 'New message from your supporter',
@@ -11406,6 +12357,7 @@ class UserRepository {
         'sourceId': requestId,
         'messageId': msgRef.id,
         'peerName': authorName,
+        'screen': 'chat',
         'deepLink': 'support_chat',
         'journeyId': 'new_mother',
         'isRead': false,

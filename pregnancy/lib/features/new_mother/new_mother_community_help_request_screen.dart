@@ -9,13 +9,11 @@ class _HelpNeed {
     required this.id,
     required this.label,
     required this.icon,
-    this.detail,
   });
 
   final String id;
   final String label;
   final IconData icon;
-  final String? detail;
 }
 
 /// New-mother only: request practical help from community groups.
@@ -51,7 +49,6 @@ class _NewMotherCommunityHelpRequestScreenState
       id: 'baby',
       label: 'Baby supplies',
       icon: Icons.child_care_outlined,
-      detail: '(diapers, wipes, formula, etc.)',
     ),
     _HelpNeed(
       id: 'errands',
@@ -62,30 +59,67 @@ class _NewMotherCommunityHelpRequestScreenState
       id: 'emotional',
       label: 'Emotional support',
       icon: Icons.favorite_border_rounded,
-      detail: '(chat, a visit, etc.)',
     ),
   ];
 
   static const _maxChars = 200;
+  static const _suggestions = {
+    'meals': 'I need simple dinners for the next few evenings.',
+    'groceries': 'I need milk, fruit, and a few everyday essentials.',
+    'baby': 'I need diapers, wipes, or formula this week.',
+    'errands': 'I need a pickup from the pharmacy or a short errand.',
+    'emotional': 'I would like a short visit or someone to talk with.',
+  };
 
   String _selectedNeed = 'meals';
-  final _details = TextEditingController(
-    text: 'I just delivered and need dinner for the next 3 days.',
-  );
+  final _details = TextEditingController();
   DateTimeRange? _dates;
+  String _when = '3 days';
   late String _shareWith;
   bool _posting = false;
+
+  String get _suggestion => _suggestions[_selectedNeed] ?? '';
 
   @override
   void initState() {
     super.initState();
     final groups = widget.groupNames.where((e) => e.trim().isNotEmpty).toList();
     _shareWith = groups.isEmpty ? 'My Local Moms Group' : groups.first;
-    final now = DateTime.now();
+    final start = DateTime.now();
+    final today = DateTime(start.year, start.month, start.day);
     _dates = DateTimeRange(
-      start: DateTime(now.year, now.month, now.day + 1),
-      end: DateTime(now.year, now.month, now.day + 3),
+      start: today,
+      end: today.add(const Duration(days: 2)),
     );
+  }
+
+  void _selectNeed(String id) {
+    setState(() {
+      final previous = _suggestions[_selectedNeed];
+      _selectedNeed = id;
+      if (_details.text.trim().isEmpty || _details.text.trim() == previous) {
+        _details.clear();
+      }
+    });
+  }
+
+  void _applyWhen(String label) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    setState(() {
+      _when = label;
+      _dates = switch (label) {
+        'Today' => DateTimeRange(start: today, end: today),
+        'This week' => DateTimeRange(
+            start: today,
+            end: today.add(const Duration(days: 6)),
+          ),
+        _ => DateTimeRange(
+            start: today,
+            end: today.add(const Duration(days: 2)),
+          ),
+      };
+    });
   }
 
   @override
@@ -132,7 +166,8 @@ class _NewMotherCommunityHelpRequestScreenState
 
   Future<void> _pickDates() async {
     final now = DateTime.now();
-    final initial = _dates ??
+    final initial =
+        _dates ??
         DateTimeRange(
           start: DateTime(now.year, now.month, now.day + 1),
           end: DateTime(now.year, now.month, now.day + 3),
@@ -147,16 +182,19 @@ class _NewMotherCommunityHelpRequestScreenState
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: Theme.of(context).colorScheme.copyWith(
-                  primary: AppColors.magenta,
-                  onPrimary: AppColors.white,
-                ),
+              primary: AppColors.magenta,
+              onPrimary: AppColors.white,
+            ),
           ),
           child: child!,
         );
       },
     );
     if (picked == null || !mounted) return;
-    setState(() => _dates = picked);
+    setState(() {
+      _dates = picked;
+      _when = '';
+    });
   }
 
   Future<void> _post() async {
@@ -275,7 +313,7 @@ class _NewMotherCommunityHelpRequestScreenState
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 children: [
                   const Text(
-                    'What do you need help with?',
+                    'What do you need?',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -283,17 +321,29 @@ class _NewMotherCommunityHelpRequestScreenState
                     ),
                   ),
                   const SizedBox(height: 12),
-                  for (final need in _needs) ...[
-                    _NeedTile(
-                      need: need,
-                      selected: _selectedNeed == need.id,
-                      onTap: () => setState(() => _selectedNeed = need.id),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  const SizedBox(height: 10),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = (constraints.maxWidth - 10) / 2;
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final need in _needs)
+                            SizedBox(
+                              width: width,
+                              child: _NeedTile(
+                                need: need,
+                                selected: _selectedNeed == need.id,
+                                onTap: () => _selectNeed(need.id),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 18),
                   const Text(
-                    'Tell us more (optional)',
+                    'When do you need it?',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
@@ -301,6 +351,48 @@ class _NewMotherCommunityHelpRequestScreenState
                     ),
                   ),
                   const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final label in ['Today', '3 days', 'This week'])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _when == label,
+                          onSelected: (_) => _applyWhen(label),
+                          selectedColor: AppColors.magenta,
+                          labelStyle: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: _when == label
+                                ? AppColors.white
+                                : AppColors.textDark,
+                          ),
+                          side: BorderSide(
+                            color: _when == label
+                                ? AppColors.magenta
+                                : AppColors.ringPink,
+                          ),
+                          backgroundColor: AppColors.white,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'A short note',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => setState(() => _details.text = _suggestion),
+                      child: const Text('Use a suggestion'),
+                    ),
+                  ),
                   TextField(
                     controller: _details,
                     maxLength: _maxChars,
@@ -311,6 +403,11 @@ class _NewMotherCommunityHelpRequestScreenState
                       LengthLimitingTextInputFormatter(_maxChars),
                     ],
                     decoration: InputDecoration(
+                      hintText: _suggestion,
+                      hintStyle: const TextStyle(
+                        color: AppColors.skipGrey,
+                        fontWeight: FontWeight.w500,
+                      ),
                       counterText: '$count/$_maxChars',
                       counterStyle: const TextStyle(
                         fontSize: 12,
@@ -370,13 +467,15 @@ class _NewMotherCommunityHelpRequestScreenState
                         ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(16),
-                          borderSide:
-                              const BorderSide(color: AppColors.ringPink),
+                          borderSide: const BorderSide(
+                            color: AppColors.ringPink,
+                          ),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(16),
-                          borderSide:
-                              const BorderSide(color: AppColors.ringPink),
+                          borderSide: const BorderSide(
+                            color: AppColors.ringPink,
+                          ),
                         ),
                       ),
                       child: Text(
@@ -400,7 +499,7 @@ class _NewMotherCommunityHelpRequestScreenState
                   ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    value: _shareOptions.contains(_shareWith)
+                    initialValue: _shareOptions.contains(_shareWith)
                         ? _shareWith
                         : _shareOptions.first,
                     items: [
@@ -462,8 +561,9 @@ class _NewMotherCommunityHelpRequestScreenState
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.magenta,
                     foregroundColor: AppColors.white,
-                    disabledBackgroundColor:
-                        AppColors.magenta.withValues(alpha: 0.55),
+                    disabledBackgroundColor: AppColors.magenta.withValues(
+                      alpha: 0.55,
+                    ),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -479,7 +579,7 @@ class _NewMotherCommunityHelpRequestScreenState
                           ),
                         )
                       : const Text(
-                          'Post Request',
+                          'Ask the community',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -515,7 +615,7 @@ class _NeedTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
@@ -523,57 +623,25 @@ class _NeedTile extends StatelessWidget {
               width: selected ? 1.6 : 1.1,
             ),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
                 need.icon,
                 color: selected ? AppColors.magenta : AppColors.textMuted,
                 size: 24,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      need.label,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: selected
-                            ? AppColors.magenta
-                            : AppColors.textDark,
-                      ),
-                    ),
-                    if (need.detail != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        need.detail!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ],
+              const SizedBox(height: 8),
+              Text(
+                need.label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.25,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? AppColors.magenta : AppColors.textDark,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: selected ? AppColors.magenta : AppColors.ringPink,
-                    width: 2,
-                  ),
-                  color: selected ? AppColors.magenta : Colors.transparent,
-                ),
-                child: selected
-                    ? const Icon(Icons.circle, size: 10, color: AppColors.white)
-                    : null,
               ),
             ],
           ),

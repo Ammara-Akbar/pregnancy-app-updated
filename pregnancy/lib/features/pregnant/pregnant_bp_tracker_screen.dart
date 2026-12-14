@@ -41,38 +41,38 @@ extension on _BpCategory {
 
   String get range => switch (this) {
     _BpCategory.low => 'Below 90/60',
-        _BpCategory.normal => '90/60 – 119/79',
-        _BpCategory.elevated => '120/80 – 139/89',
+    _BpCategory.normal => '90/60 – 119/79',
+    _BpCategory.elevated => '120/80 – 139/89',
     _BpCategory.high => '140/90 or higher',
   };
 
   Color get color => switch (this) {
-        _BpCategory.low => _BpPeach.softBlue,
-        _BpCategory.normal => _BpPeach.teal,
-        _BpCategory.elevated => _BpPeach.warn,
-        _BpCategory.high => _BpPeach.urgent,
-      };
+    _BpCategory.low => _BpPeach.softBlue,
+    _BpCategory.normal => _BpPeach.teal,
+    _BpCategory.elevated => _BpPeach.warn,
+    _BpCategory.high => _BpPeach.urgent,
+  };
 
   String advice({required bool pregnant}) => switch (this) {
     _BpCategory.low =>
       'Slightly low. Rest, drink fluids, and rise slowly from sitting.',
-        _BpCategory.normal => pregnant
-            ? 'In a typical range. Keep logging — patterns matter more than one number.'
-            : 'Your blood pressure is in a healthy range.',
-        _BpCategory.elevated => pregnant
-            ? 'A little high. Rest 5–10 minutes and re-check. Mention it at your next visit.'
-            : 'A little high. Rest and re-check; mention it at your next visit.',
-        _BpCategory.high => pregnant
-            ? 'High for pregnancy (≥140/90). Contact your maternity team today — sooner with headache, vision changes, swelling, or upper-belly pain.'
-            : 'High reading. Contact your doctor or midwife promptly.',
+    _BpCategory.normal =>
+      pregnant
+          ? 'In a typical range. Keep logging — patterns matter more than one number.'
+          : 'Your blood pressure is in a healthy range.',
+    _BpCategory.elevated =>
+      pregnant
+          ? 'A little high. Rest 5–10 minutes and re-check. Mention it at your next visit.'
+          : 'A little high. Rest and re-check; mention it at your next visit.',
+    _BpCategory.high =>
+      pregnant
+          ? 'High for pregnancy (≥140/90). Contact your maternity team today — sooner with headache, vision changes, swelling, or upper-belly pain.'
+          : 'High reading. Contact your doctor or midwife promptly.',
   };
 }
 
 class PregnantBpTrackerScreen extends StatefulWidget {
-  const PregnantBpTrackerScreen({
-    super.key,
-    this.journeyId,
-  });
+  const PregnantBpTrackerScreen({super.key, this.journeyId});
 
   final String? journeyId;
 
@@ -87,9 +87,7 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
   List<Map<String, dynamic>> _readings = [];
 
   String get _journeyId =>
-      widget.journeyId ??
-      UserPreferences.instance.journeyId ??
-      'pregnant';
+      widget.journeyId ?? UserPreferences.instance.journeyId ?? 'pregnant';
 
   bool get _isPregnant => _journeyId == 'pregnant';
 
@@ -116,11 +114,13 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
   String get _avgLabel {
     if (_readings.isEmpty) return '—';
     final recent = _readings.take(7).toList();
-    final sys = recent
+    final sys =
+        recent
             .map((r) => (r['systolic'] as num).toDouble())
             .fold<double>(0, (a, b) => a + b) /
         recent.length;
-    final dia = recent
+    final dia =
+        recent
             .map((r) => (r['diastolic'] as num).toDouble())
             .fold<double>(0, (a, b) => a + b) /
         recent.length;
@@ -135,9 +135,7 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
 
   List<int> get _chartSystolic {
     final recent = _readings.reversed.take(8).toList();
-    return [
-      for (final r in recent) (r['systolic'] as num).toInt(),
-    ];
+    return [for (final r in recent) (r['systolic'] as num).toInt()];
   }
 
   @override
@@ -258,8 +256,9 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
                 ).label,
                 () {
                   final parts = [
-                    ...(((r['symptoms'] as List?) ?? const [])
-                        .map((e) => e.toString())),
+                    ...(((r['symptoms'] as List?) ?? const []).map(
+                      (e) => e.toString(),
+                    )),
                     if ((r['note']?.toString().trim() ?? '').isNotEmpty)
                       'note: ${r['note']}',
                   ];
@@ -297,8 +296,9 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
           initialDiastolic: (existing?['diastolic'] as num?)?.toInt() ?? 70,
           initialPulse: (existing?['pulse'] as num?)?.toInt() ?? 72,
           initialNote: existing?['note']?.toString() ?? '',
-          initialTakenAt:
-              existing == null ? DateTime.now() : _takenAtOf(existing),
+          initialTakenAt: existing == null
+              ? DateTime.now()
+              : _takenAtOf(existing),
           initialContext: existing?['context']?.toString() ?? 'resting',
           initialSymptoms: ((existing?['symptoms'] as List?) ?? const [])
               .map((e) => e.toString())
@@ -416,15 +416,15 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
       ),
       child: Scaffold(
         backgroundColor: _BpPeach.bgTop,
-      appBar: AppBar(
+        appBar: AppBar(
           backgroundColor: _BpPeach.bgTop,
-        elevation: 0,
+          elevation: 0,
           scrolledUnderElevation: 0,
           surfaceTintColor: Colors.transparent,
           foregroundColor: _BpPeach.ink,
-        centerTitle: true,
-        title: const Text(
-          'BP Tracker',
+          centerTitle: true,
+          title: const Text(
+            'BP Tracker',
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
           ),
           actions: [
@@ -451,254 +451,301 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
                     child: CircularProgressIndicator(color: _BpPeach.magenta),
                   )
                 : SafeArea(
-        top: false,
-                  child: RefreshIndicator(
-                    color: _BpPeach.coral,
-                    onRefresh: _load,
-        child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
-          children: [
-                        Text(
-                          _isPregnant
-                              ? 'Week $_weeks · home readings help you spot changes early'
-                              : 'Keep an eye on your blood pressure',
-              textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: _BpPeach.muted,
-                          ),
+                    top: false,
+                    child: RefreshIndicator(
+                      color: _BpPeach.coral,
+                      onRefresh: _load,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
                         ),
-                        const SizedBox(height: 12),
-                        const _TipBanner(
-                          icon: Icons.tips_and_updates_outlined,
-                          text:
-                              'Sit quietly 5 minutes, feet flat, arm supported at heart level. Avoid caffeine just before measuring.',
-                        ),
-                        if (hoursSince != null && hoursSince >= 48) ...[
-                          const SizedBox(height: 10),
-                          _TipBanner(
-                            icon: Icons.schedule_rounded,
-                            text: hoursSince >= 72
-                                ? 'It’s been ${hoursSince ~/ 24} days since your last reading. A check-in keeps your trend useful.'
-                                : 'Last reading was about $hoursSince hours ago — log when you next check.',
-                          ),
-                        ],
-                        const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                            color: _BpPeach.white,
-                borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: _BpPeach.border),
-              ),
-              child: Row(
-                children: [
-                  Image.asset(
-                    'assets/images/bp_tracker_hero.png',
-                                width: 100,
-                                height: 100,
-                    fit: BoxFit.contain,
-                                errorBuilder: (_, _, _) => const Icon(
-                                  Icons.monitor_heart_outlined,
-                                  size: 72,
-                                  color: _BpPeach.coral,
-                  ),
-                              ),
-                              const SizedBox(width: 12),
-                  Expanded(
-                                child: latest == null
-                                    ? const Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'No readings yet',
-                                            style: TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w800,
-                                              color: _BpPeach.ink,
-                                            ),
-                                          ),
-                                          SizedBox(height: 6),
-                                          Text(
-                                            'Add your first BP reading to start tracking.',
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              height: 1.35,
-                                              color: _BpPeach.muted,
-                                            ),
-                                          ),
-                                        ],
-                                      )
-                                    : Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                                            'Latest reading',
-                          style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: _BpPeach.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text.rich(
-                          TextSpan(
-                                              text:
-                                                  '${latest['systolic']}/${latest['diastolic']}',
+                        padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
+                        children: [
+                          Text(
+                            _isPregnant
+                                ? 'Week $_weeks · home readings help you spot changes early'
+                                : 'Keep an eye on your blood pressure',
+                            textAlign: TextAlign.center,
                             style: const TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
-                                                color: _BpPeach.ink,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: _BpPeach.muted,
                             ),
-                            children: const [
-                              TextSpan(
-                                text: ' mmHg',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                          ),
+                          const SizedBox(height: 12),
+                          const _TipBanner(
+                            icon: Icons.tips_and_updates_outlined,
+                            text:
+                                'Sit quietly 5 minutes, feet flat, arm supported at heart level. Avoid caffeine just before measuring.',
+                          ),
+                          if (hoursSince != null && hoursSince >= 48) ...[
+                            const SizedBox(height: 10),
+                            _TipBanner(
+                              icon: Icons.schedule_rounded,
+                              text: hoursSince >= 72
+                                  ? 'It’s been ${hoursSince ~/ 24} days since your last reading. A check-in keeps your trend useful.'
+                                  : 'Last reading was about $hoursSince hours ago — log when you next check.',
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: _BpPeach.white,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: _BpPeach.border),
+                            ),
+                            child: Row(
+                              children: [
+                                Image.asset(
+                                  'assets/images/bp_tracker_hero.png',
+                                  width: 100,
+                                  height: 100,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, _, _) => const Icon(
+                                    Icons.monitor_heart_outlined,
+                                    size: 72,
+                                    color: _BpPeach.coral,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: latest == null
+                                      ? const Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'No readings yet',
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w800,
+                                                color: _BpPeach.ink,
+                                              ),
+                                            ),
+                                            SizedBox(height: 6),
+                                            Text(
+                                              'Add your first BP reading to start tracking.',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                height: 1.35,
+                                                color: _BpPeach.muted,
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Text(
+                                              'Latest reading',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                                color: _BpPeach.muted,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text.rich(
+                                              TextSpan(
+                                                text:
+                                                    '${latest['systolic']}/${latest['diastolic']}',
+                                                style: const TextStyle(
+                                                  fontSize: 28,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: _BpPeach.ink,
+                                                ),
+                                                children: const [
+                                                  TextSpan(
+                                                    text: ' mmHg',
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              _timeLabel(_takenAtOf(latest)),
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                color: _BpPeach.muted,
+                                              ),
+                                            ),
+                                            if (((latest['pulse'] as num?)
+                                                        ?.toInt() ??
+                                                    0) >
+                                                0) ...[
+                                              const SizedBox(height: 4),
+                                              Row(
+                                                children: [
+                                                  const Icon(
+                                                    Icons.favorite_rounded,
+                                                    size: 13,
+                                                    color: _BpPeach.magenta,
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    'Pulse ${latest['pulse']} bpm',
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: _BpPeach.muted,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                            if (category != null) ...[
+                                              const SizedBox(height: 8),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 4,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: category.color
+                                                      .withValues(alpha: 0.12),
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
+                                                ),
+                                                child: Text(
+                                                  category.label,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: category.color,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_readings.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _MiniStat(
+                                    label: 'Avg (recent)',
+                                    value: _avgLabel,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _MiniStat(
+                                    label: 'Elevated 7d',
+                                    value: '$_highCount7d',
+                                    accent: _highCount7d > 0
+                                        ? _BpPeach.warn
+                                        : _BpPeach.teal,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _MiniStat(
+                                    label: 'Saved',
+                                    value: '${_readings.length}',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          if (category != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: category.color.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: category.color.withValues(alpha: 0.28),
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            _timeLabel(_takenAtOf(latest)),
-                                            style: const TextStyle(
-                                              fontSize: 11.5,
-                                              color: _BpPeach.muted,
-                                            ),
-                                          ),
-                                          if (((latest['pulse'] as num?)
-                                                      ?.toInt() ??
-                                                  0) >
-                                              0) ...[
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.favorite_rounded,
-                              size: 13,
-                                                  color: _BpPeach.magenta,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                                                  'Pulse ${latest['pulse']} bpm',
-                              style: const TextStyle(
-                                                    fontSize: 11.5,
-                                                    color: _BpPeach.muted,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    category == _BpCategory.high
+                                        ? Icons.priority_high_rounded
+                                        : Icons.info_outline_rounded,
+                                    size: 20,
+                                    color: category.color,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      category.advice(pregnant: _isPregnant),
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.4,
+                                        fontWeight: FontWeight.w600,
+                                        color: category.color,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
-                        ),
-                                          ],
-                                          if (category != null) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                                                color: category.color
-                                                    .withValues(alpha: 0.12),
-                                                borderRadius:
-                                                    BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            category.label,
-                            style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w800,
-                              color: category.color,
+                          if (_chartSystolic.length >= 2) ...[
+                            const SizedBox(height: 14),
+                            Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                16,
+                                16,
+                                12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _BpPeach.white,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: _BpPeach.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Systolic trend',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: _BpPeach.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'Recent readings (oldest → newest)',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: _BpPeach.muted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    height: 120,
+                                    width: double.infinity,
+                                    child: CustomPaint(
+                                      painter: _BpTrendPainter(
+                                        values: _chartSystolic,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ),
-                                          ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-                        if (_readings.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _MiniStat(
-                                  label: 'Avg (recent)',
-                                  value: '$_avgLabel',
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _MiniStat(
-                                  label: 'Elevated 7d',
-                                  value: '$_highCount7d',
-                                  accent: _highCount7d > 0
-                                      ? _BpPeach.warn
-                                      : _BpPeach.teal,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _MiniStat(
-                                  label: 'Saved',
-                                  value: '${_readings.length}',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                        if (category != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                              color: category.color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                                color: category.color.withValues(alpha: 0.28),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                                  category == _BpCategory.high
-                                      ? Icons.priority_high_rounded
-                                      : Icons.info_outline_rounded,
-                    size: 20,
-                    color: category.color,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                                    category.advice(pregnant: _isPregnant),
-                      style: TextStyle(
-                                      fontSize: 12.5,
-                        height: 1.4,
-                        fontWeight: FontWeight.w600,
-                        color: category.color,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-                        ],
-                        if (_chartSystolic.length >= 2) ...[
+                          ],
                           const SizedBox(height: 14),
                           Container(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                            padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
                               color: _BpPeach.white,
                               borderRadius: BorderRadius.circular(18),
@@ -708,237 +755,212 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text(
-                                  'Systolic trend',
+                                  'What readings mean',
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w800,
                                     color: _BpPeach.ink,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                const Text(
-                                  'Recent readings (oldest → newest)',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: _BpPeach.muted,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                SizedBox(
-                                  height: 120,
-                                  width: double.infinity,
-                                  child: CustomPaint(
-                                    painter: _BpTrendPainter(
-                                      values: _chartSystolic,
+                                if (_isPregnant) ...[
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'In pregnancy, 140/90 or higher often needs same-day clinical advice.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      height: 1.35,
+                                      color: _BpPeach.muted,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                            color: _BpPeach.white,
-                borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: _BpPeach.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'What readings mean',
-                    style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: _BpPeach.ink,
-                                ),
-                              ),
-                              if (_isPregnant) ...[
-                                const SizedBox(height: 6),
-                                const Text(
-                                  'In pregnancy, 140/90 or higher often needs same-day clinical advice.',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    height: 1.35,
-                                    color: _BpPeach.muted,
-                                    fontWeight: FontWeight.w500,
+                                ],
+                                const SizedBox(height: 12),
+                                for (final item in _BpCategory.values)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 10,
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            color: item.color,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 72,
+                                          child: Text(
+                                            item.label,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: item == category
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: item == category
+                                                  ? item.color
+                                                  : _BpPeach.ink,
+                                            ),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: Text(
+                                            item.range,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              color: _BpPeach.muted,
+                                            ),
+                                          ),
+                                        ),
+                                        if (item == category)
+                                          Icon(
+                                            Icons.check_circle_rounded,
+                                            size: 16,
+                                            color: item.color,
+                                          ),
+                                      ],
+                                    ),
                                   ),
-                                ),
                               ],
-                  const SizedBox(height: 12),
-                              for (final item in _BpCategory.values)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: [
+                            ),
+                          ),
+                          const SizedBox(height: 14),
                           Container(
-                            width: 10,
-                            height: 10,
                             decoration: BoxDecoration(
-                              color: item.color,
-                              shape: BoxShape.circle,
+                              color: _BpPeach.white,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: _BpPeach.border),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                                        width: 72,
-                            child: Text(
-                              item.label,
-                              style: TextStyle(
-                                            fontSize: 12.5,
-                                fontWeight: item == category
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                color: item == category
-                                    ? item.color
-                                                : _BpPeach.ink,
-                              ),
-                            ),
-                          ),
-                                      Expanded(
+                            child: Column(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    14,
+                                    8,
+                                    4,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Expanded(
                                         child: Text(
-                            item.range,
-                            style: const TextStyle(
-                                            fontSize: 11.5,
-                                            color: _BpPeach.muted,
-                            ),
-                          ),
-                                      ),
-                                      if (item == category)
-                            Icon(
-                              Icons.check_circle_rounded,
-                              size: 16,
-                              color: item.color,
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              decoration: BoxDecoration(
-                            color: _BpPeach.white,
-                borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: _BpPeach.border),
-              ),
-              child: Column(
-                children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
-                                child: Row(
-                                  children: [
-                                    const Expanded(
-                      child: Text(
-                        'History',
-                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w800,
-                                          color: _BpPeach.ink,
-                        ),
-                      ),
-                    ),
-                                    if (_readings.isNotEmpty)
-                                      Text(
-                                        '${_readings.length} saved',
-                            style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: _BpPeach.muted,
+                                          'History',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: _BpPeach.ink,
+                                          ),
                                         ),
                                       ),
-                                    const SizedBox(width: 8),
-                                  ],
-                                ),
-                              ),
-                              if (_readings.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.fromLTRB(16, 12, 16, 20),
-                                  child: Text(
-                                    'Your readings will show up here after you save one.',
-                            style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: _BpPeach.muted,
-                                    ),
+                                      if (_readings.isNotEmpty)
+                                        Text(
+                                          '${_readings.length} saved',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: _BpPeach.muted,
+                                          ),
+                                        ),
+                                      const SizedBox(width: 8),
+                                    ],
                                   ),
-                                )
-                              else
-                                for (var i = 0; i < _readings.length; i++) ...[
-                                  _BpHistoryTile(
-                                    reading: _readings[i],
-                                    timeLabel:
-                                        _timeLabel(_takenAtOf(_readings[i])),
-                                    onTap: () => _openReadingSheet(
-                                      existing: _readings[i],
+                                ),
+                                if (_readings.isEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      16,
+                                      12,
+                                      16,
+                                      20,
                                     ),
-                                    onDelete: () =>
-                                        _deleteReading(_readings[i]),
-                    ),
-                    if (i < _readings.length - 1)
-                      const Divider(
-                        height: 1,
-                        indent: 70,
-                                      color: _BpPeach.border,
-                      ),
-                  ],
-                  const SizedBox(height: 6),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-                          height: 52,
-              child: FilledButton.icon(
-                            onPressed:
-                                _saving ? null : () => _openReadingSheet(),
-                style: FilledButton.styleFrom(
-                              backgroundColor: _BpPeach.coral,
-                              foregroundColor: _BpPeach.white,
-                              disabledBackgroundColor:
-                                  _BpPeach.coral.withValues(alpha: 0.4),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                            icon: _saving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: _BpPeach.white,
+                                    child: Text(
+                                      'Your readings will show up here after you save one.',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: _BpPeach.muted,
+                                      ),
                                     ),
                                   )
-                                : const Icon(Icons.add_rounded),
-                            label: Text(
-                              latest == null
-                                  ? 'Add first reading'
-                                  : 'Add reading',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
+                                else
+                                  for (
+                                    var i = 0;
+                                    i < _readings.length;
+                                    i++
+                                  ) ...[
+                                    _BpHistoryTile(
+                                      reading: _readings[i],
+                                      timeLabel: _timeLabel(
+                                        _takenAtOf(_readings[i]),
+                                      ),
+                                      onTap: () => _openReadingSheet(
+                                        existing: _readings[i],
+                                      ),
+                                      onDelete: () =>
+                                          _deleteReading(_readings[i]),
+                                    ),
+                                    if (i < _readings.length - 1)
+                                      const Divider(
+                                        height: 1,
+                                        indent: 70,
+                                        color: _BpPeach.border,
+                                      ),
+                                  ],
+                                const SizedBox(height: 6),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          SizedBox(
+                            height: 52,
+                            child: FilledButton.icon(
+                              onPressed: _saving
+                                  ? null
+                                  : () => _openReadingSheet(),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: _BpPeach.coral,
+                                foregroundColor: _BpPeach.white,
+                                disabledBackgroundColor: _BpPeach.coral
+                                    .withValues(alpha: 0.4),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              icon: _saving
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: _BpPeach.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.add_rounded),
+                              label: Text(
+                                latest == null
+                                    ? 'Add first reading'
+                                    : 'Add reading',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Home BP logs are educational. Follow your clinician’s thresholds — seek urgent care for severe headache, vision changes, sudden swelling, or upper abdominal pain.',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.35,
-                            color: _BpPeach.muted,
-                            fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Home BP logs are educational. Follow your clinician’s thresholds — seek urgent care for severe headache, vision changes, sudden swelling, or upper abdominal pain.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.35,
+                              color: _BpPeach.muted,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
           ),
         ),
       ),
@@ -984,11 +1006,7 @@ class _TipBanner extends StatelessWidget {
 }
 
 class _MiniStat extends StatelessWidget {
-  const _MiniStat({
-    required this.label,
-    required this.value,
-    this.accent,
-  });
+  const _MiniStat({required this.label, required this.value, this.accent});
 
   final String label;
   final String value;
@@ -1069,10 +1087,7 @@ class _BpHistoryTile extends StatelessWidget {
       ),
       subtitle: Text(
         pulse > 0 ? '$timeLabel · Pulse $pulse' : timeLabel,
-        style: const TextStyle(
-          fontSize: 11.5,
-          color: _BpPeach.muted,
-        ),
+        style: const TextStyle(fontSize: 11.5, color: _BpPeach.muted),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1304,10 +1319,7 @@ class _BpReadingSheetState extends State<_BpReadingSheet> {
             const SizedBox(height: 6),
             const Text(
               'Use + / − to set values — no typing needed',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: _BpPeach.muted,
-              ),
+              style: TextStyle(fontSize: 12.5, color: _BpPeach.muted),
             ),
             const SizedBox(height: 14),
             Container(
@@ -1480,10 +1492,7 @@ class _BpReadingSheetState extends State<_BpReadingSheet> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(
-                        Icons.schedule_rounded,
-                        color: _BpPeach.coral,
-                      ),
+                      const Icon(Icons.schedule_rounded, color: _BpPeach.coral),
                       const SizedBox(width: 10),
                       const Expanded(
                         child: Text(

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
+import '../../core/location/offer_distance_filter.dart';
+import '../../core/location/offer_pricing.dart';
 import '../../core/services/device_location.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
@@ -7,6 +10,7 @@ import 'local_support_models.dart';
 import 'new_mother_become_partner_screen.dart';
 import 'new_mother_local_offer_details_screen.dart';
 import 'new_mother_my_offers_screen.dart';
+import 'new_mother_pick_offer_location_screen.dart';
 import 'new_mother_support_requests_screen.dart';
 
 enum _OfferCategory { forMe, forBaby, meals, all }
@@ -28,7 +32,9 @@ class _NewMotherLocalOffersScreenState
   Set<String> _favorites = {};
   bool _loading = true;
   DevicePlace? _here;
+  DevicePlace? _manualHere;
   DeviceLocationAccess _access = DeviceLocationAccess.unknown;
+  final _search = TextEditingController();
 
   int get _radiusKm => int.tryParse(_radiusLabel.split(' ').first) ?? 5;
 
@@ -45,59 +51,42 @@ class _NewMotherLocalOffersScreenState
     }
   }
 
-  bool _matchesCategory(NmLocalOffer offer) {
-    if (_categoryId == 'all') return true;
-    return offer.isNear(
-      category: _categoryId,
-      selectedRadiusKm: 20000,
-      distanceKm: 0,
-    );
-  }
-
-  List<({NmLocalOffer offer, double km})> get _pinnedDistances {
+  List<({NmLocalOffer offer, double? km})> get _nearby {
     final here = _here;
     if (here == null) return const [];
-    final ranked = <({NmLocalOffer offer, double km})>[];
-    for (final offer in _offers) {
-      if (offer.catalog || !offer.hasPlace()) continue;
-      if (!_matchesCategory(offer)) continue;
-      ranked.add((
-        offer: offer,
-        km: DeviceLocation.kilometers(
-          fromLat: here.latitude,
-          fromLng: here.longitude,
-          toLat: offer.latitude!,
-          toLng: offer.longitude!,
-        ),
-      ));
-    }
-    ranked.sort((a, b) => a.km.compareTo(b.km));
-    return ranked;
-  }
-
-  /// Closest offers inside the selected kilometers.
-  /// A pin only slightly past that line is still shown, so a nearby
-  /// offer is not dropped by a small GPS difference.
-  List<({NmLocalOffer offer, double? km})> get _nearby {
-    final ranked = _pinnedDistances;
-    if (ranked.isEmpty) return const [];
-    final limit = _radiusKm.toDouble();
-    final inside = [
-      for (final item in ranked)
-        if (item.km <= limit) (offer: item.offer, km: item.km),
-    ];
-    if (inside.isNotEmpty) return inside;
-    final almostLimit = limit + (limit * 0.5).clamp(1.0, 8.0);
+    final matches = filterOffersByDistance(
+      originLatitude: here.latitude,
+      originLongitude: here.longitude,
+      offers: [
+        for (final offer in _offers)
+          OfferDistanceCandidate(
+            id: offer.id,
+            title: offer.title,
+            subtitle: offer.subtitle,
+            storeName: offer.displayStore,
+            categories: offer.categories,
+            latitude: offer.latitude,
+            longitude: offer.longitude,
+            status: offer.status,
+            expiresAtMs: offer.expiresAtMs,
+            startsAtMs: offer.startsAtMs,
+            address: offer.formattedAddress,
+            subcategory: offer.subcategory,
+            discountPercent: offer.discountPercent,
+          ),
+      ],
+      query: OfferDistanceQuery(
+        radiusKm: _radiusKm.toDouble(),
+        category: _categoryId,
+        search: _search.text,
+      ),
+    );
+    final byId = {for (final offer in _offers) offer.id: offer};
     return [
-      for (final item in ranked)
-        if (item.km <= almostLimit) (offer: item.offer, km: item.km),
+      for (final match in matches)
+        if (byId[match.id] != null)
+          (offer: byId[match.id]!, km: match.kilometers),
     ];
-  }
-
-  double? get _closestKm {
-    final ranked = _pinnedDistances;
-    if (ranked.isEmpty) return null;
-    return ranked.first.km;
   }
 
   @override
@@ -110,6 +99,7 @@ class _NewMotherLocalOffersScreenState
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _search.dispose();
     super.dispose();
   }
 
@@ -119,48 +109,93 @@ class _NewMotherLocalOffersScreenState
   }
 
   Future<void> _load() async {
-    List<NmLocalOffer> offers = _offers;
-    var favorites = _favorites;
-    try {
-      final rows = await UserRepository.instance.listLocalOffers();
-      offers = [for (final item in rows) NmLocalOffer.fromMap(item)];
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(UserRepository.instance.messageFor(e))),
-        );
-      }
-    }
-    try {
-      favorites = await UserRepository.instance.getLocalOfferFavorites();
-    } catch (_) {}
-    if (!mounted) return;
-    setState(() {
-      _offers = offers;
-      _favorites = favorites;
-      _here ??= DeviceLocation.instance.cached;
-      _loading = false;
-    });
-
+    if (mounted && _offers.isEmpty) setState(() => _loading = true);
     final access = await DeviceLocation.instance.refreshAccess(request: true);
     if (!mounted) return;
     setState(() => _access = access);
-    if (access != DeviceLocationAccess.granted) return;
 
-    final known = await DeviceLocation.instance.lastKnown();
-    if (!mounted) return;
-    if (known != null) setState(() => _here = known);
+    if (access == DeviceLocationAccess.granted) {
+      final known = await DeviceLocation.instance.lastKnown();
+      final first = known ?? DeviceLocation.instance.cached;
+      if (first != null) {
+        if (!mounted) return;
+        setState(() => _here = first);
+        await _loadNearby(first);
+      }
+      final fresh = await DeviceLocation.instance.hereNow();
+      if (!mounted) return;
+      if (fresh != null) {
+        final moved = _here == null ||
+            Geolocator.distanceBetween(
+                  _here!.latitude,
+                  _here!.longitude,
+                  fresh.latitude,
+                  fresh.longitude,
+                ) >
+                200;
+        setState(() => _here = fresh);
+        if (moved || _offers.isEmpty) await _loadNearby(fresh);
+      } else if (_here == null && _manualHere != null) {
+        setState(() => _here = _manualHere);
+        await _loadNearby(_manualHere!);
+      }
+    } else if (_manualHere != null) {
+      setState(() => _here = _manualHere);
+      await _loadNearby(_manualHere!);
+    }
 
-    final quick = await DeviceLocation.instance.current(request: false);
+    try {
+      final favorites = await UserRepository.instance.getLocalOfferFavorites();
+      if (!mounted) return;
+      setState(() => _favorites = favorites);
+    } catch (_) {}
     if (!mounted) return;
-    if (quick != null) setState(() => _here = quick);
+    setState(() => _loading = false);
+  }
 
-    final here = await DeviceLocation.instance.hereNow();
-    if (!mounted) return;
+  Future<void> _loadNearby(DevicePlace here) async {
+    try {
+      final rows = await UserRepository.instance.listNearbyLocalOffers(
+        latitude: here.latitude,
+        longitude: here.longitude,
+        radiusKm: _radiusKm,
+      );
+      if (!mounted) return;
+      setState(() {
+        _offers = [for (final row in rows) NmLocalOffer.fromMap(row)];
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _chooseSearchPlace() async {
+    final picked = await Navigator.of(context).push<OfferLocationPick>(
+      MaterialPageRoute(
+        builder: (_) => NewMotherPickOfferLocationScreen(
+          initialLatitude: _here?.latitude,
+          initialLongitude: _here?.longitude,
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final place = DevicePlace(
+      latitude: picked.latitude,
+      longitude: picked.longitude,
+    );
     setState(() {
-      _here = here ?? DeviceLocation.instance.cached ?? _here;
-      _access = DeviceLocation.instance.access;
+      _manualHere = place;
+      _here = place;
+      _loading = true;
     });
+    await _loadNearby(place);
+    if (!mounted) return;
+    setState(() => _loading = false);
   }
 
   Future<void> _toggleLike(NmLocalOffer offer) async {
@@ -323,7 +358,14 @@ class _NewMotherLocalOffersScreenState
       },
     );
     if (picked == null || !mounted) return;
-    setState(() => _radiusLabel = picked);
+    setState(() {
+      _radiusLabel = picked;
+      _loading = true;
+    });
+    final here = _here;
+    if (here != null) await _loadNearby(here);
+    if (!mounted) return;
+    setState(() => _loading = false);
   }
 
   Future<void> _enableLocation() async {
@@ -336,7 +378,6 @@ class _NewMotherLocalOffersScreenState
   @override
   Widget build(BuildContext context) {
     final nearby = _nearby;
-    final locationAllowed = _access == DeviceLocationAccess.granted;
 
     return Scaffold(
       backgroundColor: const Color(0xFFFFF8FB),
@@ -402,12 +443,42 @@ class _NewMotherLocalOffersScreenState
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                controller: _search,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Search store, offer, or address',
+                  prefixIcon: const Icon(Icons.search_rounded, color: AppColors.magenta),
+                  filled: true,
+                  fillColor: AppColors.white,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: AppColors.ringPink),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: AppColors.ringPink),
+                  ),
+                ),
+              ),
+            ),
             SizedBox(
               height: 40,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
+                  _CategoryChip(
+                    label: 'All',
+                    selected: _category == _OfferCategory.all,
+                    onTap: () =>
+                        setState(() => _category = _OfferCategory.all),
+                  ),
+                  const SizedBox(width: 8),
                   _CategoryChip(
                     label: 'For Me',
                     selected: _category == _OfferCategory.forMe,
@@ -427,13 +498,6 @@ class _NewMotherLocalOffersScreenState
                     selected: _category == _OfferCategory.meals,
                     onTap: () =>
                         setState(() => _category = _OfferCategory.meals),
-                  ),
-                  const SizedBox(width: 8),
-                  _CategoryChip(
-                    label: 'All',
-                    selected: _category == _OfferCategory.all,
-                    onTap: () =>
-                        setState(() => _category = _OfferCategory.all),
                   ),
                 ],
               ),
@@ -460,7 +524,7 @@ class _NewMotherLocalOffersScreenState
                       ),
                     ),
                   ),
-                  if (locationAllowed)
+                  if (_here != null)
                     GestureDetector(
                       onTap: _changeRadius,
                       child: const Text(
@@ -474,7 +538,21 @@ class _NewMotherLocalOffersScreenState
                         ),
                       ),
                     )
-                  else if (!_loading)
+                  else if (!_loading) ...[
+                    GestureDetector(
+                      onTap: _chooseSearchPlace,
+                      child: const Text(
+                        'Choose',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.magenta,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppColors.magenta,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
                     GestureDetector(
                       onTap: _enableLocation,
                       child: const Text(
@@ -488,6 +566,7 @@ class _NewMotherLocalOffersScreenState
                         ),
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -499,7 +578,7 @@ class _NewMotherLocalOffersScreenState
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                 children: [
-                  if (_loading)
+                  if (_loading && nearby.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 36),
                       child: Center(
@@ -513,10 +592,10 @@ class _NewMotherLocalOffersScreenState
                       padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
                       child: Text(
                         _here == null
-                            ? 'Allow location so offers can be filtered by distance from where you are.'
-                            : _closestKm == null
-                                ? 'No public offers with a saved location yet.'
-                                : 'No offers within $_radiusLabel. The closest saved offer is ${_offerDistanceLabel(_closestKm, _pinnedDistances.first.offer)}. Tap Change to look farther.',
+                            ? (_access == DeviceLocationAccess.granted
+                                ? 'Location is on, but a fix is not ready. Choose a place on the map, or try again.'
+                                : 'Allow location, or choose a place on the map, to see offers within $_radiusLabel.')
+                            : 'No active offers within $_radiusLabel of this place.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
@@ -627,23 +706,23 @@ class _CategoryChip extends StatelessWidget {
 
 String _offerDistanceLabel(double? km, NmLocalOffer offer) {
   if (km == null) {
-    final place = offer.placeLabel.trim();
+    final place = offer.formattedAddress.trim().isNotEmpty
+        ? offer.formattedAddress.trim()
+        : offer.placeLabel.trim();
     return place.isEmpty ? 'Saved location' : place;
   }
-  if (km < 0.2) return 'Same location';
-  if (km < 1) return '${(km * 1000).round()} m away';
-  final digits = km < 10 ? 1 : 0;
-  return '${km.toStringAsFixed(digits)} km away';
+  return formatOfferDistance(km * 1000);
 }
 
 double? _kilometersFrom(DevicePlace? here, NmLocalOffer offer) {
   if (here == null || !offer.hasPlace()) return null;
-  return DeviceLocation.kilometers(
-    fromLat: here.latitude,
-    fromLng: here.longitude,
-    toLat: offer.latitude!,
-    toLng: offer.longitude!,
-  );
+  return Geolocator.distanceBetween(
+        here.latitude,
+        here.longitude,
+        offer.latitude!,
+        offer.longitude!,
+      ) /
+      1000;
 }
 
 class _FavoriteOffersScreen extends StatefulWidget {
@@ -901,6 +980,15 @@ class _OfferCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
+                      offer.displayStore,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.magenta,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
                       offer.title,
                       style: const TextStyle(
                         fontSize: 15,
@@ -908,44 +996,97 @@ class _OfferCard extends StatelessWidget {
                         color: AppColors.textDark,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      offer.subtitle,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        height: 1.3,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.softPink,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    if (offer.hasDiscount) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
                         children: [
-                          const Icon(
-                            Icons.storefront_rounded,
-                            size: 13,
-                            color: AppColors.magenta,
-                          ),
-                          const SizedBox(width: 5),
                           Text(
-                            '$distanceLabel · ${offer.by}',
+                            formatOfferMoney(offer.originalPrice),
                             style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textMuted,
+                              decoration: TextDecoration.lineThrough,
+                            ),
+                          ),
+                          Text(
+                            formatOfferMoney(offer.discountedPrice),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
                               color: AppColors.textDark,
                             ),
                           ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.magenta,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              offer.discountBadge,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.white,
+                              ),
+                            ),
+                          ),
                         ],
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Text(
+                      distanceLabel,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textDark,
+                      ),
+                    ),
+                    if (offer.formattedAddress.trim().isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        offer.formattedAddress.trim(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.3,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                    if (offer.expiryLabel.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        offer.expiryLabel,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: onTap,
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.magenta,
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text(
+                          'View Offer',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
                       ),
                     ),
                   ],

@@ -6,10 +6,7 @@ import '../../core/theme/app_colors.dart';
 
 /// Wedding checklist hub — countdown, progress & Firebase-backed tasks.
 class BrideWeddingChecklistScreen extends StatefulWidget {
-  const BrideWeddingChecklistScreen({
-    super.key,
-    this.journeyId = 'bride',
-  });
+  const BrideWeddingChecklistScreen({super.key, this.journeyId = 'bride'});
 
   final String journeyId;
 
@@ -44,92 +41,92 @@ class _BrideWeddingChecklistScreenState
   late final List<_CategoryDef> _categories = _defaultCategories();
 
   List<_CategoryDef> _defaultCategories() => [
-        _CategoryDef(
-          id: 'pre_wedding',
+    _CategoryDef(
+      id: 'pre_wedding',
       title: 'Pre-Wedding Tasks',
       icon: Icons.card_giftcard_rounded,
       iconColor: AppColors.magenta,
-          tasks: const [
-            _TaskDef(id: 'pre_wedding_photographer', title: 'Book photographer'),
-            _TaskDef(id: 'pre_wedding_guest_list', title: 'Finalize guest list'),
-            _TaskDef(id: 'pre_wedding_mehndi', title: 'Book mehndi artist'),
-            _TaskDef(id: 'pre_wedding_shower', title: 'Plan bridal shower'),
-            _TaskDef(id: 'pre_wedding_makeup_trial', title: 'Confirm makeup trial'),
-            _TaskDef(id: 'pre_wedding_transport', title: 'Book transport'),
-            _TaskDef(id: 'pre_wedding_save_dates', title: 'Send save-the-dates'),
-            _TaskDef(id: 'pre_wedding_hashtag', title: 'Choose wedding hashtag'),
-            _TaskDef(id: 'pre_wedding_honeymoon', title: 'Plan honeymoon outline'),
-            _TaskDef(id: 'pre_wedding_florist', title: 'Book florist'),
-            _TaskDef(id: 'pre_wedding_seating', title: 'Arrange seating draft'),
-            _TaskDef(id: 'pre_wedding_hotel', title: 'Confirm hotel block'),
-          ],
-        ),
-        _CategoryDef(
-          id: 'venue',
+      tasks: const [
+        _TaskDef(id: 'pre_wedding_photographer', title: 'Book photographer'),
+        _TaskDef(id: 'pre_wedding_guest_list', title: 'Finalize guest list'),
+        _TaskDef(id: 'pre_wedding_mehndi', title: 'Book mehndi artist'),
+        _TaskDef(id: 'pre_wedding_shower', title: 'Plan bridal shower'),
+        _TaskDef(id: 'pre_wedding_makeup_trial', title: 'Confirm makeup trial'),
+        _TaskDef(id: 'pre_wedding_transport', title: 'Book transport'),
+        _TaskDef(id: 'pre_wedding_save_dates', title: 'Send save-the-dates'),
+        _TaskDef(id: 'pre_wedding_hashtag', title: 'Choose wedding hashtag'),
+        _TaskDef(id: 'pre_wedding_honeymoon', title: 'Plan honeymoon outline'),
+        _TaskDef(id: 'pre_wedding_florist', title: 'Book florist'),
+        _TaskDef(id: 'pre_wedding_seating', title: 'Arrange seating draft'),
+        _TaskDef(id: 'pre_wedding_hotel', title: 'Confirm hotel block'),
+      ],
+    ),
+    _CategoryDef(
+      id: 'venue',
       title: 'Venue & Decorations',
       icon: Icons.location_on_rounded,
       iconColor: AppColors.iconFamily,
-          tasks: const [
-            _TaskDef(id: 'venue_book', title: 'Book main venue'),
-            _TaskDef(id: 'venue_theme', title: 'Confirm décor theme'),
-            _TaskDef(id: 'venue_lighting', title: 'Stage lighting plan'),
-            _TaskDef(id: 'venue_stage', title: 'Mandap / stage design'),
-            _TaskDef(id: 'venue_centrepieces', title: 'Table centrepieces'),
-            _TaskDef(id: 'venue_entrance', title: 'Entrance décor'),
-            _TaskDef(id: 'venue_photobooth', title: 'Photo booth setup'),
-            _TaskDef(id: 'venue_walkthrough', title: 'Vendor walkthrough'),
-          ],
-        ),
-        _CategoryDef(
-          id: 'outfits',
+      tasks: const [
+        _TaskDef(id: 'venue_book', title: 'Book main venue'),
+        _TaskDef(id: 'venue_theme', title: 'Confirm décor theme'),
+        _TaskDef(id: 'venue_lighting', title: 'Stage lighting plan'),
+        _TaskDef(id: 'venue_stage', title: 'Mandap / stage design'),
+        _TaskDef(id: 'venue_centrepieces', title: 'Table centrepieces'),
+        _TaskDef(id: 'venue_entrance', title: 'Entrance décor'),
+        _TaskDef(id: 'venue_photobooth', title: 'Photo booth setup'),
+        _TaskDef(id: 'venue_walkthrough', title: 'Vendor walkthrough'),
+      ],
+    ),
+    _CategoryDef(
+      id: 'outfits',
       title: 'Outfits & Jewelry',
       icon: Icons.checkroom_rounded,
       iconColor: const Color(0xFF9B7BB8),
-          tasks: const [
-            _TaskDef(id: 'outfit_bridal', title: 'Bridal lehenga / gown'),
-            _TaskDef(id: 'outfit_reception', title: 'Reception outfit'),
-            _TaskDef(id: 'outfit_mehndi', title: 'Mehndi outfit'),
-            _TaskDef(id: 'outfit_jewelry', title: 'Bridal jewelry set'),
-            _TaskDef(id: 'outfit_groom', title: 'Groom coordination'),
-            _TaskDef(id: 'outfit_accessories', title: 'Accessories & dupatta'),
-            _TaskDef(id: 'outfit_shoes', title: 'Shoes & clutch'),
-          ],
-        ),
-        _CategoryDef(
-          id: 'beauty',
+      tasks: const [
+        _TaskDef(id: 'outfit_bridal', title: 'Bridal lehenga / gown'),
+        _TaskDef(id: 'outfit_reception', title: 'Reception outfit'),
+        _TaskDef(id: 'outfit_mehndi', title: 'Mehndi outfit'),
+        _TaskDef(id: 'outfit_jewelry', title: 'Bridal jewelry set'),
+        _TaskDef(id: 'outfit_groom', title: 'Groom coordination'),
+        _TaskDef(id: 'outfit_accessories', title: 'Accessories & dupatta'),
+        _TaskDef(id: 'outfit_shoes', title: 'Shoes & clutch'),
+      ],
+    ),
+    _CategoryDef(
+      id: 'beauty',
       title: 'Beauty & Wellness',
       icon: Icons.spa_rounded,
       iconColor: AppColors.magentaBright,
-          tasks: const [
-            _TaskDef(id: 'beauty_skincare', title: 'Skincare routine start'),
-            _TaskDef(id: 'beauty_hair', title: 'Hair trial'),
-            _TaskDef(id: 'beauty_makeup', title: 'Makeup trial'),
-            _TaskDef(id: 'beauty_spa', title: 'Spa / glow session'),
-            _TaskDef(id: 'beauty_final', title: 'Final beauty appointments'),
-          ],
-        ),
-        _CategoryDef(
-          id: 'invites',
+      tasks: const [
+        _TaskDef(id: 'beauty_skincare', title: 'Skincare routine start'),
+        _TaskDef(id: 'beauty_hair', title: 'Hair trial'),
+        _TaskDef(id: 'beauty_makeup', title: 'Makeup trial'),
+        _TaskDef(id: 'beauty_spa', title: 'Spa / glow session'),
+        _TaskDef(id: 'beauty_final', title: 'Final beauty appointments'),
+      ],
+    ),
+    _CategoryDef(
+      id: 'invites',
       title: 'Invitations & Gifts',
       icon: Icons.mail_rounded,
       iconColor: AppColors.iconCalendar,
-          tasks: const [
-            _TaskDef(id: 'invites_design', title: 'Design invitations'),
-            _TaskDef(id: 'invites_send', title: 'Print & send invites'),
-            _TaskDef(id: 'invites_favors', title: 'Guest favors'),
-            _TaskDef(id: 'invites_thanks', title: 'Thank-you gifts'),
-          ],
-        ),
-        _CategoryDef(
-          id: 'other',
+      tasks: const [
+        _TaskDef(id: 'invites_design', title: 'Design invitations'),
+        _TaskDef(id: 'invites_send', title: 'Print & send invites'),
+        _TaskDef(id: 'invites_favors', title: 'Guest favors'),
+        _TaskDef(id: 'invites_thanks', title: 'Thank-you gifts'),
+      ],
+    ),
+    _CategoryDef(
+      id: 'other',
       title: 'Other Essentials',
       icon: Icons.apps_rounded,
       iconColor: AppColors.textMuted,
-          tasks: const [
-            _TaskDef(id: 'other_budget', title: 'Budget tracker update'),
-            _TaskDef(id: 'other_legal', title: 'Legal / paperwork'),
-            _TaskDef(id: 'other_emergency', title: 'Emergency kit'),
-            _TaskDef(id: 'other_timeline', title: 'Day-of timeline'),
+      tasks: const [
+        _TaskDef(id: 'other_budget', title: 'Budget tracker update'),
+        _TaskDef(id: 'other_legal', title: 'Legal / paperwork'),
+        _TaskDef(id: 'other_emergency', title: 'Emergency kit'),
+        _TaskDef(id: 'other_timeline', title: 'Day-of timeline'),
       ],
     ),
   ];
@@ -148,8 +145,9 @@ class _BrideWeddingChecklistScreenState
     ];
   }
 
-  int _doneFor(String categoryId) =>
-      _tasksForCategory(categoryId).where((t) => _completed[t.id] == true).length;
+  int _doneFor(String categoryId) => _tasksForCategory(
+    categoryId,
+  ).where((t) => _completed[t.id] == true).length;
 
   int _totalFor(String categoryId) => _tasksForCategory(categoryId).length;
 
@@ -163,8 +161,11 @@ class _BrideWeddingChecklistScreenState
     final w = UserPreferences.instance.weddingDate;
     if (w != null) return DateTime(w.year, w.month, w.day);
     final now = DateTime.now();
-    return DateTime(now.year, now.month, now.day)
-        .add(const Duration(days: 150));
+    return DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).add(const Duration(days: 150));
   }
 
   int get _daysToGo {
@@ -250,8 +251,9 @@ class _BrideWeddingChecklistScreenState
           },
           onDeleteCustom: (task) async {
             setState(() {
-              _customTasks =
-                  _customTasks.where((t) => t.id != task.id).toList();
+              _customTasks = _customTasks
+                  .where((t) => t.id != task.id)
+                  .toList();
               _completed.remove(task.id);
             });
             await _persistCustomTasks();
@@ -293,110 +295,110 @@ class _BrideWeddingChecklistScreenState
               ),
             )
           : ListView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-        children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 4, 4),
-            decoration: BoxDecoration(
-              color: AppColors.softPink,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: AppColors.mistPink),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
               children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _weddingLabel,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textDark,
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 4, 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.softPink,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: AppColors.mistPink),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _weddingLabel,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textDark,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '$_daysToGo Days to go!',
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.magenta,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '$_daysToGo Days to go!',
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.magenta,
-                          ),
+                      ),
+                      Image.asset(
+                        'assets/images/bride_checklist_hero.png',
+                        width: 110,
+                        height: 120,
+                        fit: BoxFit.contain,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Overall Progress',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textDark,
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    Text(
+                      '$pct%',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.magenta,
+                      ),
+                    ),
+                  ],
                 ),
-                Image.asset(
-                  'assets/images/bride_checklist_hero.png',
-                  width: 110,
-                  height: 120,
-                  fit: BoxFit.contain,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Overall Progress',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textDark,
-                  ),
-                ),
-              ),
-              Text(
-                '$pct%',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.magenta,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
                     value: _taskTotal == 0 ? 0 : _progress.clamp(0.05, 1.0),
-              minHeight: 10,
-              backgroundColor: AppColors.ringPink,
-              color: AppColors.magenta,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '$_doneTotal of $_taskTotal tasks completed',
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textMuted,
-            ),
-          ),
-          const SizedBox(height: 20),
-          for (final cat in _categories) ...[
-            _CategoryTile(
+                    minHeight: 10,
+                    backgroundColor: AppColors.ringPink,
+                    color: AppColors.magenta,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '$_doneTotal of $_taskTotal tasks completed',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                for (final cat in _categories) ...[
+                  _CategoryTile(
                     title: cat.title,
                     icon: cat.icon,
                     iconColor: cat.iconColor,
                     done: _doneFor(cat.id),
                     total: _totalFor(cat.id),
-              onTap: () => _openCategory(cat),
+                    onTap: () => _openCategory(cat),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
             ),
-            const SizedBox(height: 10),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -438,11 +440,11 @@ class _ChecklistTask {
   final bool isCustom;
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'title': title,
-        'categoryId': categoryId,
-        'isCustom': isCustom,
-      };
+    'id': id,
+    'title': title,
+    'categoryId': categoryId,
+    'isCustom': isCustom,
+  };
 
   factory _ChecklistTask.fromMap(Map<String, dynamic> map) {
     return _ChecklistTask(
@@ -560,10 +562,9 @@ class _CategoryDetailScreenState extends State<_CategoryDetailScreen> {
   static const _bg = Color(0xFFFFF5F7);
 
   late List<_ChecklistTask> _tasks = List.of(widget.initialTasks);
-  late Map<String, bool> _completed = Map.of(widget.initialCompleted);
+  late final Map<String, bool> _completed = Map.of(widget.initialCompleted);
 
-  int get _doneCount =>
-      _tasks.where((t) => _completed[t.id] == true).length;
+  int get _doneCount => _tasks.where((t) => _completed[t.id] == true).length;
 
   Future<void> _toggle(_ChecklistTask task) async {
     final next = !(_completed[task.id] ?? false);
@@ -654,78 +655,80 @@ class _CategoryDetailScreenState extends State<_CategoryDetailScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
               itemCount: _tasks.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (_, i) {
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (_, i) {
                 final task = _tasks[i];
                 final done = _completed[task.id] ?? false;
-          return Material(
+                return Material(
                   color: done ? AppColors.softPink : AppColors.white,
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
                     onTap: () => _toggle(task),
-                    onLongPress:
-                        task.isCustom ? () => _deleteCustom(task) : null,
-              child: Container(
+                    onLongPress: task.isCustom
+                        ? () => _deleteCustom(task)
+                        : null,
+                    child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 12,
                       ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.mistPink),
-                ),
-                child: Row(
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: 26,
-                      height: 26,
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.mistPink),
+                      ),
+                      child: Row(
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
                               color: done
                                   ? AppColors.iconHealth
                                   : Colors.transparent,
-                        border: Border.all(
-                          color: done
-                              ? AppColors.iconHealth
-                              : AppColors.skipGrey,
-                          width: 2,
-                        ),
-                      ),
-                      child: done
-                          ? const Icon(
-                              Icons.check,
-                              size: 15,
-                              color: AppColors.white,
-                            )
-                          : null,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
+                              border: Border.all(
+                                color: done
+                                    ? AppColors.iconHealth
+                                    : AppColors.skipGrey,
+                                width: 2,
+                              ),
+                            ),
+                            child: done
+                                ? const Icon(
+                                    Icons.check,
+                                    size: 15,
+                                    color: AppColors.white,
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
                               task.title,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textDark,
-                          decoration:
-                              done ? TextDecoration.lineThrough : null,
-                          decorationColor: AppColors.textMuted,
-                        ),
-                      ),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textDark,
+                                decoration: done
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                                decorationColor: AppColors.textMuted,
+                              ),
+                            ),
                           ),
                           if (task.isCustom)
                             const Icon(
                               Icons.star_rounded,
                               size: 16,
                               color: AppColors.magenta,
+                            ),
+                        ],
+                      ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+                  ),
+                );
+              },
             ),
           ),
         ],

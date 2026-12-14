@@ -76,7 +76,7 @@ class _NewMotherFeedingTrackerScreenState
         UserRepository.instance.hydrateLocalFromJourney(_journeyId),
       ]);
       final data = results[0] as Map<String, dynamic>;
-      final journey = results[1] as Map<String, dynamic>?;
+      final journey = results[1];
 
       var name = _babyName;
       var days = _daysPostpartum;
@@ -115,18 +115,18 @@ class _NewMotherFeedingTrackerScreenState
   }
 
   String _typeLabel(String type) => switch (type) {
-        'formula' => 'Formula',
-        'solid' => 'Solids',
-        'other' => 'Other',
-        _ => 'Breastmilk',
-      };
+    'formula' => 'Formula',
+    'solid' => 'Solids',
+    'other' => 'Other',
+    _ => 'Breastmilk',
+  };
 
   IconData _typeIcon(String type) => switch (type) {
-        'formula' => Icons.local_drink_outlined,
-        'solid' => Icons.restaurant_rounded,
-        'other' => Icons.shopping_bag_outlined,
-        _ => Icons.water_drop_rounded,
-      };
+    'formula' => Icons.local_drink_outlined,
+    'solid' => Icons.restaurant_rounded,
+    'other' => Icons.shopping_bag_outlined,
+    _ => Icons.water_drop_rounded,
+  };
 
   String _formatTime(DateTime d) {
     final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
@@ -196,12 +196,9 @@ class _NewMotherFeedingTrackerScreenState
   }
 
   Future<void> _openAdd({String? initialType}) async {
-    final type = initialType ??
-        (_filter == 'all' ? 'breast' : _filter);
+    final type = initialType ?? (_filter == 'all' ? 'breast' : _filter);
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(
-        builder: (_) => _AddFeedingScreen(initialType: type),
-      ),
+      MaterialPageRoute(builder: (_) => _AddFeedingScreen(initialType: type)),
     );
     if (result == null || !mounted) return;
     await _saveEntry(result);
@@ -246,8 +243,7 @@ class _NewMotherFeedingTrackerScreenState
             weightKg: 3.5,
             heightCm: 50,
             feeding: 'Breastfeeding',
-            birthDate:
-                DateTime.now().subtract(Duration(days: _daysPostpartum)),
+            birthDate: DateTime.now().subtract(Duration(days: _daysPostpartum)),
           ),
           daysPostpartum: _daysPostpartum,
         ),
@@ -312,7 +308,9 @@ class _NewMotherFeedingTrackerScreenState
             Expanded(
               child: _loading
                   ? const Center(
-                      child: CircularProgressIndicator(color: AppColors.magenta),
+                      child: CircularProgressIndicator(
+                        color: AppColors.magenta,
+                      ),
                     )
                   : RefreshIndicator(
                       color: AppColors.magenta,
@@ -427,9 +425,11 @@ class _NewMotherFeedingTrackerScreenState
                                   )
                                 : Column(
                                     children: [
-                                      for (var i = 0;
-                                          i < _todayEntries.length;
-                                          i++) ...[
+                                      for (
+                                        var i = 0;
+                                        i < _todayEntries.length;
+                                        i++
+                                      ) ...[
                                         if (i > 0)
                                           Divider(
                                             height: 1,
@@ -444,8 +444,7 @@ class _NewMotherFeedingTrackerScreenState
                                                 'breast',
                                           ),
                                           timeLabel: _formatTime(
-                                            DateTime
-                                                .fromMillisecondsSinceEpoch(
+                                            DateTime.fromMillisecondsSinceEpoch(
                                               (_todayEntries[i]['createdAtMs']
                                                           as num?)
                                                       ?.toInt() ??
@@ -621,10 +620,7 @@ class _BabyCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.magenta,
-              ),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.magenta),
             ],
           ),
         ),
@@ -700,9 +696,7 @@ class _TypeTile extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: selected
-                  ? AppColors.magenta
-                  : AppColors.ringPink,
+              color: selected ? AppColors.magenta : AppColors.ringPink,
               width: 1.2,
             ),
           ),
@@ -843,8 +837,8 @@ class _AddFeedingScreenState extends State<_AddFeedingScreen> {
     final dayLabel = day == today
         ? 'Today'
         : day == today.subtract(const Duration(days: 1))
-            ? 'Yesterday'
-            : '${_startAt.day}/${_startAt.month}';
+        ? 'Yesterday'
+        : '${_startAt.day}/${_startAt.month}';
     return '$dayLabel, $h:$m $period';
   }
 
@@ -904,10 +898,10 @@ class _AddFeedingScreenState extends State<_AddFeedingScreen> {
     final side = left > 0 && right > 0
         ? 'both'
         : left > 0
-            ? 'left'
-            : right > 0
-                ? 'right'
-                : 'none';
+        ? 'left'
+        : right > 0
+        ? 'right'
+        : 'none';
     final duration = switch (_type) {
       'breast' => left + right,
       'other' => _otherMin,
@@ -994,8 +988,9 @@ class _AddFeedingScreenState extends State<_AddFeedingScreen> {
                                 onTap: () => setState(() => _type = t.$1),
                                 borderRadius: BorderRadius.circular(24),
                                 child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                  ),
                                   child: Text(
                                     t.$2,
                                     textAlign: TextAlign.center,
@@ -1378,8 +1373,8 @@ class _FeedingLogScreen extends StatelessWidget {
                 final title = key == todayKey
                     ? 'Today'
                     : key == yesterdayKey
-                        ? 'Yesterday'
-                        : key;
+                    ? 'Yesterday'
+                    : key;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: Column(
@@ -1406,8 +1401,9 @@ class _FeedingLogScreen extends StatelessWidget {
                               if (j > 0)
                                 Divider(
                                   height: 1,
-                                  color: AppColors.ringPink
-                                      .withValues(alpha: 0.7),
+                                  color: AppColors.ringPink.withValues(
+                                    alpha: 0.7,
+                                  ),
                                 ),
                               _FeedRow(
                                 entry: list[j],
@@ -1416,8 +1412,7 @@ class _FeedingLogScreen extends StatelessWidget {
                                 ),
                                 timeLabel: formatTime(
                                   DateTime.fromMillisecondsSinceEpoch(
-                                    (list[j]['createdAtMs'] as num?)
-                                            ?.toInt() ??
+                                    (list[j]['createdAtMs'] as num?)?.toInt() ??
                                         0,
                                   ),
                                 ),

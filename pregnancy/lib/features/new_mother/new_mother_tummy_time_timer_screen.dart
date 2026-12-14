@@ -65,8 +65,7 @@ class _NewMotherTummyTimeTimerScreenState
     return 5 * 60;
   }
 
-  double get _ringProgress =>
-      (_todayTotal / _targetSeconds).clamp(0.0, 1.0);
+  double get _ringProgress => (_todayTotal / _targetSeconds).clamp(0.0, 1.0);
 
   bool get _goalReached => _todayTotal >= _targetSeconds;
 
@@ -129,16 +128,17 @@ class _NewMotherTummyTimeTimerScreenState
         repo.hydrateLocalFromJourney(_journeyId),
       ]);
       final data = results[0] as Map<String, dynamic>;
-      final journey = results[1] as Map<String, dynamic>?;
+      final journey = results[1];
 
-      var name =
-          widget.babyName.trim().isNotEmpty ? widget.babyName.trim() : 'Baby';
+      var name = widget.babyName.trim().isNotEmpty
+          ? widget.babyName.trim()
+          : 'Baby';
       if (journey != null) {
         final personalize = journey['personalize'];
         if (personalize is Map) {
-          final bn = Map<String, dynamic>.from(personalize)['babyName']
-              ?.toString()
-              .trim();
+          final bn = Map<String, dynamic>.from(
+            personalize,
+          )['babyName']?.toString().trim();
           if (bn != null && bn.isNotEmpty) name = bn;
         }
         final jBaby = journey['babyName']?.toString().trim();
@@ -186,7 +186,8 @@ class _NewMotherTummyTimeTimerScreenState
           break;
         }
       }
-      final today = existing ??
+      final today =
+          existing ??
           <String, dynamic>{
             'id': todayKey,
             'title': 'Baby care $todayKey',
@@ -274,11 +275,7 @@ class _NewMotherTummyTimeTimerScreenState
   Future<void> _saveSession({bool showSnack = true}) async {
     final seconds = _sessionSeconds;
     if (seconds < 5) return;
-    await _persistSeconds(
-      seconds,
-      showSnack: showSnack,
-      clearSession: true,
-    );
+    await _persistSeconds(seconds, showSnack: showSnack, clearSession: true);
   }
 
   Future<void> _quickAddMinutes(int minutes) async {
@@ -302,8 +299,10 @@ class _NewMotherTummyTimeTimerScreenState
         for (final e in _todayEntries)
           if (e['id']?.toString() != id) e,
       ];
-      _todaySavedSeconds =
-          (_todaySavedSeconds - removedSec).clamp(0, 24 * 60 * 60);
+      _todaySavedSeconds = (_todaySavedSeconds - removedSec).clamp(
+        0,
+        24 * 60 * 60,
+      );
       _saving = true;
     });
     try {
@@ -348,8 +347,7 @@ class _NewMotherTummyTimeTimerScreenState
       if (!mounted) return;
       setState(() {
         _sessionSeconds += 1;
-        if (_todayTotal >= _targetSeconds &&
-            _todayTotal - 1 < _targetSeconds) {
+        if (_todayTotal >= _targetSeconds && _todayTotal - 1 < _targetSeconds) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Daily goal reached — great job!'),
@@ -422,16 +420,16 @@ class _NewMotherTummyTimeTimerScreenState
             '30–60 seconds is a real win',
           ]
         : _daysPostpartum <= 42
-            ? <String>[
-                'A toy just out of reach encourages lifts',
-                'Lie in front and make silly faces',
-                'Stop when $name gets fussy — try again later',
-              ]
-            : <String>[
-                'Mirror or rattle to encourage head lifts',
-                'Try tummy time on your lap',
-                'End on a happy note — even 1–2 minutes count',
-              ];
+        ? <String>[
+            'A toy just out of reach encourages lifts',
+            'Lie in front and make silly faces',
+            'Stop when $name gets fussy — try again later',
+          ]
+        : <String>[
+            'Mirror or rattle to encourage head lifts',
+            'Try tummy time on your lap',
+            'End on a happy note — even 1–2 minutes count',
+          ];
 
     showModalBottomSheet<void>(
       context: context,
@@ -662,8 +660,9 @@ class _NewMotherTummyTimeTimerScreenState
                             ),
                             child: Text(
                               'Save current ${_fmt(_sessionSeconds)}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ),
@@ -690,8 +689,8 @@ class _NewMotherTummyTimeTimerScreenState
     final quickAdds = _daysPostpartum <= 14
         ? const [1, 2]
         : _daysPostpartum <= 42
-            ? const [1, 2, 3]
-            : const [2, 3, 5];
+        ? const [1, 2, 3]
+        : const [2, 3, 5];
 
     return PopScope(
       // Allow system back when nothing to save, or after we choose to leave.
@@ -779,8 +778,8 @@ class _NewMotherTummyTimeTimerScreenState
                             _goalReached
                                 ? 'Goal reached!'
                                 : _running
-                                    ? 'You’re doing great'
-                                    : 'Let’s do tummy time',
+                                ? 'You’re doing great'
+                                : 'Let’s do tummy time',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 22,
@@ -806,8 +805,9 @@ class _NewMotherTummyTimeTimerScreenState
                               width: 220,
                               height: 220,
                               child: CustomPaint(
-                                painter:
-                                    _TimerRingPainter(progress: _ringProgress),
+                                painter: _TimerRingPainter(
+                                  progress: _ringProgress,
+                                ),
                                 child: Center(
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
@@ -935,8 +935,9 @@ class _NewMotherTummyTimeTimerScreenState
                                   width: 40,
                                   height: 40,
                                   decoration: BoxDecoration(
-                                    color: AppColors.magenta
-                                        .withValues(alpha: 0.12),
+                                    color: AppColors.magenta.withValues(
+                                      alpha: 0.12,
+                                    ),
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Icon(

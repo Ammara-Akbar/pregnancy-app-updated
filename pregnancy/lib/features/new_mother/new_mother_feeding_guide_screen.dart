@@ -4,10 +4,7 @@ import '../../core/theme/app_colors.dart';
 
 /// Feeding Guide — educational articles for baby feeding.
 class NewMotherFeedingGuideScreen extends StatelessWidget {
-  const NewMotherFeedingGuideScreen({
-    super.key,
-    this.babyName = 'Baby',
-  });
+  const NewMotherFeedingGuideScreen({super.key, this.babyName = 'Baby'});
 
   final String babyName;
 
@@ -21,7 +18,7 @@ class NewMotherFeedingGuideScreen extends StatelessWidget {
         iconColor: const Color(0xFFE8A03D),
         tint: const Color(0xFFFFF4E5),
         steps: [
-          'Get comfortable first — use pillows to support your arms and ${babyName}.',
+          'Get comfortable first — use pillows to support your arms and $babyName.',
           'Bring baby to breast (not breast to baby) and aim for a deep latch.',
           'Listen for swallows and watch jaw movement; switch sides as needed.',
           'If latch hurts beyond the first few seconds, break suction gently and try again.',
@@ -37,7 +34,7 @@ class NewMotherFeedingGuideScreen extends StatelessWidget {
           'Wash hands and clean bottles/nipples thoroughly before each feed.',
           'Follow the formula label exactly — don’t dilute or concentrate scoops.',
           'Test milk temperature on your wrist; it should feel lukewarm.',
-          'Hold ${babyName} semi-upright and burp during and after the bottle.',
+          'Hold $babyName semi-upright and burp during and after the bottle.',
         ],
       ),
       _Guide(
@@ -76,7 +73,7 @@ class NewMotherFeedingGuideScreen extends StatelessWidget {
           'Newborns often feed 8–12 times in 24 hours — follow cues more than the clock.',
           'By 1–3 months, gaps may stretch toward 2–4 hours between feeds.',
           'Night feeds usually reduce gradually as daytime intake grows.',
-          'Use ${babyName}’s wet diapers, contentment, and growth visits as your best guide.',
+          'Use $babyName’s wet diapers, contentment, and growth visits as your best guide.',
         ],
       ),
     ];
@@ -165,10 +162,7 @@ class _Guide {
 }
 
 class _GuideCard extends StatelessWidget {
-  const _GuideCard({
-    required this.guide,
-    required this.onTap,
-  });
+  const _GuideCard({required this.guide, required this.onTap});
 
   final _Guide guide;
   final VoidCallback onTap;
@@ -236,10 +230,7 @@ class _GuideCard extends StatelessWidget {
 }
 
 class _GuideDetailScreen extends StatelessWidget {
-  const _GuideDetailScreen({
-    required this.guide,
-    required this.babyName,
-  });
+  const _GuideDetailScreen({required this.guide, required this.babyName});
 
   final _Guide guide;
   final String babyName;

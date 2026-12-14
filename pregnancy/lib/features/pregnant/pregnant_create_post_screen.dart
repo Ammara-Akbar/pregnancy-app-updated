@@ -10,12 +10,20 @@ class PregnantCreatePostScreen extends StatelessWidget {
     this.groupNames = const [],
     this.groupIdsByName = const {},
     this.initialGroup,
+    this.postId,
+    this.initialBody,
+    this.initialPostType,
+    this.initialMedia = const [],
   });
 
   final String journeyId;
   final List<String> groupNames;
   final Map<String, String> groupIdsByName;
   final String? initialGroup;
+  final String? postId;
+  final String? initialBody;
+  final String? initialPostType;
+  final List<String> initialMedia;
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +33,10 @@ class PregnantCreatePostScreen extends StatelessWidget {
       groupNames: groupNames,
       groupIdsByName: groupIdsByName,
       initialGroup: initialGroup,
+      postId: postId,
+      initialBody: initialBody,
+      initialPostType: initialPostType,
+      initialMedia: initialMedia,
     );
   }
 }

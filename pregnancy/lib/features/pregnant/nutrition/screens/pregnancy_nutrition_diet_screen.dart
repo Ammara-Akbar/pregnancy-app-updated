@@ -14,10 +14,7 @@ import 'pregnancy_weekly_diet_plan_screen.dart';
 
 /// Nutrition & Diet hub — opens Weekly Diet Plan for the current trimester.
 class PregnancyNutritionDietScreen extends StatefulWidget {
-  const PregnancyNutritionDietScreen({
-    super.key,
-    required this.weeksPregnant,
-  });
+  const PregnancyNutritionDietScreen({super.key, required this.weeksPregnant});
 
   final int weeksPregnant;
 
@@ -34,8 +31,9 @@ class _PregnancyNutritionDietScreenState
   bool _loading = true;
   bool _bookmarked = false;
   late PregnancyTrimester _trimester;
-  PregnancyWeeklyDietPlan _plan =
-      PregnancyWeeklyDietData.buildForTrimester(PregnancyTrimester.second);
+  PregnancyWeeklyDietPlan _plan = PregnancyWeeklyDietData.buildForTrimester(
+    PregnancyTrimester.second,
+  );
 
   int get _todayIndex => (DateTime.now().weekday - 1).clamp(0, 6);
 
@@ -63,12 +61,7 @@ class _PregnancyNutritionDietScreenState
           break;
       }
     }
-    return [
-      if (breakfast != null) breakfast,
-      if (lunch != null) lunch,
-      if (snack != null) snack,
-      if (dinner != null) dinner,
-    ];
+    return [?breakfast, ?lunch, ?snack, ?dinner];
   }
 
   @override
@@ -345,7 +338,9 @@ class _PregnancyNutritionDietScreenState
                             height: 50,
                             child: ElevatedButton.icon(
                               onPressed: _openWeekly,
-                              icon: const Icon(Icons.calendar_view_week_rounded),
+                              icon: const Icon(
+                                Icons.calendar_view_week_rounded,
+                              ),
                               label: const Text(
                                 'Open Weekly Diet Plan',
                                 style: TextStyle(fontWeight: FontWeight.w800),

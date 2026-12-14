@@ -66,11 +66,11 @@ class PregnantDailyCheckIn {
   }
 
   Map<String, dynamic> toMap() => {
-        if (mood != null) 'mood': mood,
-        if (energy != null) 'energy': energy,
-        if (sleep != null) 'sleep': sleep,
-        'symptomsLogged': symptomsLogged,
-      };
+    if (mood != null) 'mood': mood,
+    if (energy != null) 'energy': energy,
+    if (sleep != null) 'sleep': sleep,
+    'symptomsLogged': symptomsLogged,
+  };
 
   factory PregnantDailyCheckIn.fromMap(Map<String, dynamic> map) {
     return PregnantDailyCheckIn(
@@ -116,11 +116,7 @@ class HomeBabyThisWeekCard extends StatelessWidget {
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                Color(0xFFFFF6F0),
-                Color(0xFFFFE0EC),
-                Color(0xFFFFD2C2),
-              ],
+              colors: [Color(0xFFFFF6F0), Color(0xFFFFE0EC), Color(0xFFFFD2C2)],
             ),
             border: Border.all(color: const Color(0xFFFFC2D9), width: 1.2),
             boxShadow: [
@@ -285,8 +281,9 @@ class HomeTodayRings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final waterPct =
-        waterGoal <= 0 ? 0.0 : (waterGlasses / waterGoal).clamp(0.0, 1.0);
+    final waterPct = waterGoal <= 0
+        ? 0.0
+        : (waterGlasses / waterGoal).clamp(0.0, 1.0);
     final vitTotal = vitaminsTotal <= 0 ? 1 : vitaminsTotal;
     final vitPct = vitaminsTotal <= 0
         ? 0.0
@@ -377,9 +374,7 @@ class _RingCard extends StatelessWidget {
                     color: color,
                     track: track,
                   ),
-                  child: Center(
-                    child: Icon(icon, size: 20, color: color),
-                  ),
+                  child: Center(child: Icon(icon, size: 20, color: color)),
                 ),
               ),
               const SizedBox(width: 8),
@@ -410,7 +405,7 @@ class _RingCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (action != null) action!,
+              ?action,
             ],
           ),
         ),
@@ -501,7 +496,9 @@ class HomeNextCheckupCard extends StatelessWidget {
             color: Colors.transparent,
             child: InkWell(
               onTap: onOpen,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 14, 12, 12),
                 child: Row(

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import 'new_mother_community_help_request_screen.dart';
+import 'new_mother_community_request_detail_screen.dart';
 import 'new_mother_private_chat_screen.dart';
 
 class _RequestStep {
@@ -24,11 +25,13 @@ class NewMotherCommunityRequestsScreen extends StatefulWidget {
     this.journeyId = 'new_mother',
     this.showBack = true,
     this.embedded = false,
+    this.groupNames = const ['My Local Moms Group'],
   });
 
   final String journeyId;
   final bool showBack;
   final bool embedded;
+  final List<String> groupNames;
 
   @override
   State<NewMotherCommunityRequestsScreen> createState() =>
@@ -40,10 +43,16 @@ class _NewMotherCommunityRequestsScreenState
   int _tab = 0;
   bool _loading = true;
   List<Map<String, dynamic>> _requests = const [];
+  Map<String, List<Map<String, dynamic>>> _offers = const {};
+  String? _busyId;
 
   @override
   void initState() {
     super.initState();
+    UserRepository.instance.markCommunityAlertsSeen(
+      journeyId: widget.journeyId,
+      screen: 'requests',
+    );
     _load();
   }
 
@@ -53,9 +62,18 @@ class _NewMotherCommunityRequestsScreenState
       final items = await UserRepository.instance.getMyHelpRequests(
         journeyId: widget.journeyId,
       );
+      final offers = <String, List<Map<String, dynamic>>>{};
+      for (final request in items) {
+        if ((request['status']?.toString() ?? 'open') != 'open') continue;
+        final id = request['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        offers[id] =
+            await UserRepository.instance.getHelpOffersForRequest(id);
+      }
       if (!mounted) return;
       setState(() {
         _requests = items;
+        _offers = offers;
         _loading = false;
       });
     } catch (_) {
@@ -64,15 +82,36 @@ class _NewMotherCommunityRequestsScreenState
     }
   }
 
+  bool _isPast(Map<String, dynamic> request) {
+    final status = request['status']?.toString() ?? 'open';
+    return status == 'completed' || status == 'cancelled';
+  }
+
   List<Map<String, dynamic>> get _ongoing => [
         for (final r in _requests)
-          if ((r['status']?.toString() ?? 'open') != 'completed') r,
+          if (!_isPast(r)) r,
       ];
 
   List<Map<String, dynamic>> get _past => [
         for (final r in _requests)
-          if ((r['status']?.toString() ?? '') == 'completed') r,
+          if (_isPast(r)) r,
       ];
+
+  String _whenLabel(Map<String, dynamic> request) {
+    final start = (request['startMs'] as num?)?.toInt() ?? 0;
+    final end = (request['endMs'] as num?)?.toInt() ?? 0;
+    if (start <= 0) return '';
+    String day(int ms) {
+      final d = DateTime.fromMillisecondsSinceEpoch(ms);
+      const months = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      ];
+      return '${d.day} ${months[d.month - 1]}';
+    }
+    if (end <= start) return day(start);
+    return '${day(start)} – ${day(end)}';
+  }
 
   IconData _iconForNeed(String needId) {
     return switch (needId) {
@@ -197,6 +236,40 @@ class _NewMotherCommunityRequestsScreenState
     );
   }
 
+  Future<void> _acceptOffer(Map<String, dynamic> offer) async {
+    final id = offer['id']?.toString() ?? '';
+    if (id.isEmpty || _busyId != null) return;
+    setState(() => _busyId = id);
+    try {
+      await UserRepository.instance.acceptHelpOffer(
+        offerId: id,
+        journeyId: widget.journeyId,
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _cancel(Map<String, dynamic> request) async {
+    final id = request['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    try {
+      await UserRepository.instance.cancelHelpRequest(requestId: id);
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
   Future<void> _complete(Map<String, dynamic> request) async {
     final id = request['id']?.toString() ?? '';
     if (id.isEmpty) return;
@@ -211,11 +284,63 @@ class _NewMotherCommunityRequestsScreenState
     }
   }
 
+  Future<void> _openDetail(Map<String, dynamic> request) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => NewMotherCommunityRequestDetailScreen(
+          request: request,
+          journeyId: widget.journeyId,
+        ),
+      ),
+    );
+    if (changed == true) await _load();
+  }
+
+  Future<void> _delete(Map<String, dynamic> request) async {
+    final id = request['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final title = request['needLabel']?.toString().trim().isNotEmpty == true
+        ? request['needLabel'].toString()
+        : 'this request';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this request?'),
+        content: Text('$title will be removed from your requests.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.magenta),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await UserRepository.instance.deleteHelpRequest(
+        requestId: id,
+        journeyId: widget.journeyId,
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
   Future<void> _createRequest() async {
     final posted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => NewMotherCommunityHelpRequestScreen(
           journeyId: widget.journeyId,
+          groupNames: widget.groupNames,
         ),
       ),
     );
@@ -234,18 +359,29 @@ class _NewMotherCommunityRequestsScreenState
             onBack: () => Navigator.of(context).maybePop(),
           ),
         if (widget.embedded)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'My Requests',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'My Requests',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textDark,
+                    ),
+                  ),
                 ),
-              ),
+                TextButton.icon(
+                  onPressed: _createRequest,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text(
+                    'New request',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
             ),
           ),
         Padding(
@@ -361,6 +497,8 @@ class _NewMotherCommunityRequestsScreenState
                                 helperName:
                                     request['acceptedHelperName']?.toString() ??
                                         'Helper',
+                                onOpen: () => _openDetail(request),
+                                onDelete: () => _delete(request),
                                 onMessage: () => _openChat(request),
                                 onComplete:
                                     (request['status']?.toString() ?? '') ==
@@ -372,16 +510,37 @@ class _NewMotherCommunityRequestsScreenState
                               _AwaitingCard(
                                 title: request['needLabel']?.toString() ??
                                     'Help request',
-                                subtitle: request['details']
-                                            ?.toString()
-                                            .trim()
-                                            .isNotEmpty ==
-                                        true
-                                    ? request['details'].toString()
-                                    : 'Awaiting offers...',
+                                subtitle: (request['status']?.toString() ?? '') ==
+                                        'cancelled'
+                                    ? 'You cancelled this request.'
+                                    : request['details']
+                                                ?.toString()
+                                                .trim()
+                                                .isNotEmpty ==
+                                            true
+                                        ? request['details'].toString()
+                                        : 'Waiting for someone nearby to offer help.',
+                                when: _whenLabel(request),
+                                group: request['shareWith']?.toString() ?? '',
+                                offers: (request['status']?.toString() ?? 'open') ==
+                                        'open'
+                                    ? _offers[request['id']?.toString() ?? ''] ??
+                                        const []
+                                    : const [],
+                                busyId: _busyId,
                                 icon: _iconForNeed(
                                   request['needId']?.toString() ?? '',
                                 ),
+                                onAccept: (request['status']?.toString() ?? 'open') ==
+                                        'open'
+                                    ? _acceptOffer
+                                    : null,
+                                onCancel: (request['status']?.toString() ?? 'open') ==
+                                        'open'
+                                    ? () => _cancel(request)
+                                    : null,
+                                onOpen: () => _openDetail(request),
+                                onDelete: () => _delete(request),
                               ),
                             const SizedBox(height: 12),
                           ],
@@ -407,6 +566,8 @@ class _TrackingCard extends StatelessWidget {
     required this.steps,
     required this.helperName,
     required this.onMessage,
+    required this.onOpen,
+    required this.onDelete,
     this.onComplete,
   });
 
@@ -415,14 +576,21 @@ class _TrackingCard extends StatelessWidget {
   final List<_RequestStep> steps;
   final String helperName;
   final VoidCallback onMessage;
+  final VoidCallback onOpen;
+  final VoidCallback onDelete;
   final VoidCallback? onComplete;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 8, 14),
       decoration: BoxDecoration(
-        color: AppColors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.ringPink),
         boxShadow: [
@@ -458,6 +626,7 @@ class _TrackingCard extends StatelessWidget {
                   ),
                 ),
               ),
+              _RequestMenu(onOpen: onOpen, onDelete: onDelete),
             ],
           ),
           const SizedBox(height: 16),
@@ -506,6 +675,30 @@ class _TrackingCard extends StatelessWidget {
           ],
         ],
       ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RequestMenu extends StatelessWidget {
+  const _RequestMenu({required this.onOpen, required this.onDelete});
+
+  final VoidCallback onOpen;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'Request options',
+      onSelected: (value) {
+        if (value == 'details') onOpen();
+        if (value == 'delete') onDelete();
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(value: 'details', child: Text('View details')),
+        PopupMenuItem(value: 'delete', child: Text('Delete')),
+      ],
     );
   }
 }
@@ -606,59 +799,221 @@ class _AwaitingCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.icon,
+    required this.when,
+    required this.group,
+    required this.offers,
+    required this.busyId,
+    required this.onOpen,
+    required this.onDelete,
+    this.onAccept,
+    this.onCancel,
   });
 
   final String title;
   final String subtitle;
   final IconData icon;
+  final String when;
+  final String group;
+  final List<Map<String, dynamic>> offers;
+  final String? busyId;
+  final VoidCallback onOpen;
+  final VoidCallback onDelete;
+  final void Function(Map<String, dynamic> offer)? onAccept;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+    final meta = [
+      if (when.isNotEmpty) when,
+      if (group.trim().isNotEmpty) group.trim(),
+    ].join(' · ');
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 4, 12),
       decoration: BoxDecoration(
-        color: AppColors.white,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.ringPink),
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppColors.softPink,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: AppColors.iconFamily, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textDark,
+                      ),
+                    ),
+                    if (meta.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        meta,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.magenta,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              _RequestMenu(onOpen: onOpen, onDelete: onDelete),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtitle,
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.35,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textMuted,
+            ),
+          ),
+          if (offers.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Offers',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textDark,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final offer in offers) ...[
+              _OfferRow(
+                offer: offer,
+                busy: busyId == offer['id']?.toString(),
+                onAccept: onAccept == null ? null : () => onAccept!(offer),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+          if (onCancel != null) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: onCancel,
+                child: const Text(
+                  'Cancel request',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OfferRow extends StatelessWidget {
+  const _OfferRow({
+    required this.offer,
+    required this.busy,
+    this.onAccept,
+  });
+
+  final Map<String, dynamic> offer;
+  final bool busy;
+  final VoidCallback? onAccept;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = offer['authorName']?.toString().trim().isNotEmpty == true
+        ? offer['authorName'].toString()
+        : 'A community member';
+    final note = offer['note']?.toString().trim() ?? '';
+    final accepted = offer['status']?.toString() == 'accepted';
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: AppColors.softPink,
+        borderRadius: BorderRadius.circular(14),
+      ),
       child: Row(
         children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: AppColors.softPink,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: AppColors.iconFamily, size: 22),
-          ),
-          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  name,
                   style: const TextStyle(
-                    fontSize: 15,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textDark,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textMuted,
+                if (note.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    note,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textMuted,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
+          if (accepted)
+            const Text(
+              'Accepted',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: AppColors.magenta,
+              ),
+            )
+          else if (onAccept != null)
+            TextButton(
+              onPressed: busy ? null : onAccept,
+              child: busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text(
+                      'Accept',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+            ),
         ],
       ),
     );

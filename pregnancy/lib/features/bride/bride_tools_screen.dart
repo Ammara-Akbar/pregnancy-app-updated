@@ -12,7 +12,6 @@ import 'bride_budget_planner_screen.dart';
 import 'bride_cycle_ovulation_screen.dart';
 import 'bride_daily_tips_data.dart';
 import 'bride_diet_nutrition_screen.dart';
-import 'bride_diet_planner_screen.dart';
 import 'bride_glow_tracker_screen.dart';
 import 'bride_haircare_tips_screen.dart';
 import 'bride_health_tracker_screen.dart';
@@ -91,11 +90,7 @@ class BrideToolsScreen extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                _ToolsUi.bgTop,
-                _ToolsUi.bg,
-                _ToolsUi.bg,
-              ],
+              colors: [_ToolsUi.bgTop, _ToolsUi.bg, _ToolsUi.bg],
               stops: [0, 0.2, 1],
             ),
           ),
@@ -286,13 +281,7 @@ class _ToolsAppBar extends StatelessWidget implements PreferredSizeWidget {
 }
 
 class _Tool {
-  const _Tool(
-    this.icon,
-    this.label,
-    this.accent,
-    this.tileBg,
-    this.imageAsset,
-  );
+  const _Tool(this.icon, this.label, this.accent, this.tileBg, this.imageAsset);
 
   final IconData icon;
   final String label;
@@ -323,8 +312,8 @@ class _ToolSection extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Row(
             children: [
               Container(
@@ -336,11 +325,11 @@ class _ToolSection extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-        Text(
-          title,
-          style: const TextStyle(
+              Text(
+                title,
+                style: const TextStyle(
                   fontSize: 18,
-            fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w800,
                   color: _ToolsUi.ink,
                   letterSpacing: -0.2,
                 ),
@@ -405,49 +394,45 @@ class _ToolTile extends StatelessWidget {
               ),
             ],
           ),
-        child: Padding(
+          child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-          child: Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
+              children: [
                 AspectRatio(
                   aspectRatio: 1,
-                        child: Container(
+                  child: Container(
                     width: double.infinity,
-                          decoration: BoxDecoration(
+                    decoration: BoxDecoration(
                       color: tool.tileBg,
                       borderRadius: BorderRadius.circular(14),
-                          ),
+                    ),
                     clipBehavior: Clip.antiAlias,
                     child: Image.asset(
                       tool.imageAsset,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => Center(
-                          child: Icon(
-                          tool.icon,
-                          color: tool.accent,
-                          size: 28,
-                        ),
+                        child: Icon(tool.icon, color: tool.accent, size: 28),
                       ),
                     ),
-                      ),
-              ),
-              const SizedBox(height: 8),
-              Text(
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
                   tool.label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                style: const TextStyle(
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                     color: _ToolsUi.ink,
-                  height: 1.2,
+                    height: 1.2,
                     letterSpacing: -0.1,
                   ),
                 ),
               ],
-              ),
+            ),
           ),
         ),
       ),
@@ -462,9 +447,9 @@ class _DailyTipBanner extends StatelessWidget {
     final tip = BrideDailyTipsData.tipForDate(DateTime.now());
     final article = tip.article;
     if (article == null) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const BrideArticlesScreen()),
-      );
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const BrideArticlesScreen()));
       return;
     }
     Navigator.of(context).push(
@@ -488,7 +473,7 @@ class _DailyTipBanner extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           child: Ink(
             padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
+            decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
               color: _ToolsUi.surface,
               border: Border.all(color: _ToolsUi.line),
@@ -501,14 +486,14 @@ class _DailyTipBanner extends StatelessWidget {
               ],
             ),
             child: Row(
-        children: [
+              children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),
-            child: Image.asset(
-              'assets/images/bride_tool_daily_tip.png',
+                  child: Image.asset(
+                    'assets/images/bride_tool_daily_tip.png',
                     width: 52,
                     height: 52,
-              fit: BoxFit.cover,
+                    fit: BoxFit.cover,
                     errorBuilder: (_, _, _) => Container(
                       width: 52,
                       height: 52,
@@ -522,14 +507,14 @@ class _DailyTipBanner extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       const Text(
-                      'Daily Tip',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
+                        'Daily Tip',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
                           color: _ToolsUi.ink,
                         ),
                       ),
@@ -537,21 +522,18 @@ class _DailyTipBanner extends StatelessWidget {
                       Text(
                         tipText,
                         maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 12.5,
-                      height: 1.35,
-                      fontWeight: FontWeight.w500,
+                          height: 1.35,
+                          fontWeight: FontWeight.w500,
                           color: _ToolsUi.muted,
                         ),
-                    ),
+                      ),
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: _ToolsUi.muted,
-                ),
+                const Icon(Icons.chevron_right_rounded, color: _ToolsUi.muted),
               ],
             ),
           ),

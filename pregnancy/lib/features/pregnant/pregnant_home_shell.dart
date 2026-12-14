@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/community/community_attention.dart';
 import '../../core/navigation/scroll_to_top.dart';
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
@@ -34,15 +35,30 @@ class _PregnantHomeShellState extends State<PregnantHomeShell> {
   /// Keep tabs alive; keys let us scroll the visible tab to top without reload.
   final List<GlobalKey> _tabKeys =
       List<GlobalKey>.generate(5, (_) => GlobalKey());
+  final _attention = CommunityAttention();
+  bool _communityDot = false;
 
   @override
   void initState() {
     super.initState();
     UserPreferences.instance.setJourneyId('pregnant');
+    _attention.attach(
+      journeyId: 'pregnant',
+      onDot: (hasDot) {
+        if (!mounted || hasDot == _communityDot) return;
+        setState(() => _communityDot = hasDot);
+      },
+    );
     if (UserPreferences.instance.hasPregnancyDates) {
       UserPreferences.instance.ensureWeeksPregnant(widget.weeksPregnant);
     }
     _hydrateFromFirebase();
+  }
+
+  @override
+  void dispose() {
+    _attention.dispose();
+    super.dispose();
   }
 
   Future<void> _hydrateFromFirebase() async {
@@ -142,10 +158,11 @@ class _PregnantHomeShellState extends State<PregnantHomeShell> {
                 icon: Icons.grid_view_outlined,
                 selectedIcon: Icons.grid_view_rounded,
               ),
-              const InstaBottomBarItem(
+              InstaBottomBarItem(
                 label: 'Community',
                 icon: Icons.chat_bubble_outline_rounded,
                 selectedIcon: Icons.chat_bubble_rounded,
+                showDot: _communityDot,
               ),
               InstaBottomBarItem(
                 label: 'Profile',

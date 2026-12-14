@@ -54,12 +54,7 @@ class _BrideNutritionDietScreenState extends State<BrideNutritionDietScreen> {
           break;
       }
     }
-    return [
-      if (breakfast != null) breakfast,
-      if (lunch != null) lunch,
-      if (snack != null) snack,
-      if (dinner != null) dinner,
-    ];
+    return [?breakfast, ?lunch, ?snack, ?dinner];
   }
 
   @override
@@ -122,18 +117,16 @@ class _BrideNutritionDietScreenState extends State<BrideNutritionDietScreen> {
   Future<void> _openWeekly() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => BrideWeeklyDietPlanScreen(
-          initialDayIndex: _todayIndex,
-        ),
+        builder: (_) => BrideWeeklyDietPlanScreen(initialDayIndex: _todayIndex),
       ),
     );
     if (mounted) await _load();
   }
 
   Future<void> _open(Widget page) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => page));
   }
 
   void _showBeautyBoostSheet() {
@@ -371,9 +364,8 @@ class _BrideNutritionDietScreenState extends State<BrideNutritionDietScreen> {
                                   label: 'Customize',
                                   bg: const Color(0xFFFFE8EF),
                                   fg: const Color(0xFFE45A7A),
-                                  onTap: () => _open(
-                                    const BrideDietPreferencesScreen(),
-                                  ),
+                                  onTap: () =>
+                                      _open(const BrideDietPreferencesScreen()),
                                 ),
                               ],
                             ),
@@ -427,16 +419,16 @@ class _BrideNutritionDietScreenState extends State<BrideNutritionDietScreen> {
                           const SizedBox(height: 8),
                           _DailyTipCard(
                             title: 'Daily Nutrition Tip',
-                            body: _today.tip ??
+                            body:
+                                _today.tip ??
                                 'Stay hydrated and keep your meals colorful today.',
                             imageAsset:
                                 'assets/images/new_mother_nutrition_tip.png',
                           ),
                           const SizedBox(height: 14),
                           TextButton(
-                            onPressed: () => _open(
-                              const BrideDietPreferencesScreen(),
-                            ),
+                            onPressed: () =>
+                                _open(const BrideDietPreferencesScreen()),
                             child: const Text(
                               'Customize My Plan',
                               style: TextStyle(
@@ -508,10 +500,7 @@ class _QuickLink extends StatelessWidget {
 }
 
 class _TodayMealCard extends StatelessWidget {
-  const _TodayMealCard({
-    required this.meal,
-    this.onTap,
-  });
+  const _TodayMealCard({required this.meal, this.onTap});
 
   final BrideMeal meal;
   final VoidCallback? onTap;

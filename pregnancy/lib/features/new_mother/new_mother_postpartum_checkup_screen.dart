@@ -488,8 +488,7 @@ class _NewMotherPostpartumCheckupScreenState
       final items = <_BabyCheckup>[];
       for (final m in maps) {
         final c = _BabyCheckup.fromMap(m);
-        if (c.id.isEmpty) continue;
-        if (!c.isScheduled && !c.done) continue;
+        if (c.id.isEmpty || c.title.trim().isEmpty) continue;
         items.add(c);
       }
       items.sort((a, b) {
@@ -510,33 +509,42 @@ class _NewMotherPostpartumCheckupScreenState
     }
   }
 
-  Future<void> _persist(List<_BabyCheckup> next) async {
+  _BabyCheckup? _forGuide(String guideId) {
+    for (final item in _items) {
+      if (item.guideId == guideId) return item;
+    }
+    return null;
+  }
+
+  Future<bool> _persist(List<_BabyCheckup> next) async {
     try {
       await UserRepository.instance.saveProfileToolItems(
         journeyId: _journeyId,
         toolType: _toolType,
         items: [for (final c in next) c.toMap()],
       );
-    try {
-      await UserRepository.instance.syncJourneyNotificationsInbox(
-        journeyId: _journeyId,
-      );
-    } catch (_) {}
-    try {
-      await ReminderNotificationService.instance.syncFromRepository(
-        journeyId: _journeyId,
-      );
-    } catch (_) {}
+      try {
+        await UserRepository.instance.syncJourneyNotificationsInbox(
+          journeyId: _journeyId,
+        );
+      } catch (_) {}
+      try {
+        await ReminderNotificationService.instance.syncFromRepository(
+          journeyId: _journeyId,
+        );
+      } catch (_) {}
+      return true;
     } catch (error) {
-    if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(UserRepository.instance.messageFor(error))),
       );
+      return false;
     }
   }
 
   List<_BabyCheckup> get _upcoming =>
-      _items.where((c) => !c.done && c.isScheduled).toList()
+      _items.where((c) => !c.done).toList()
         ..sort((a, b) {
           final aMs = a.dateTime?.millisecondsSinceEpoch ?? 0;
           final bMs = b.dateTime?.millisecondsSinceEpoch ?? 0;
@@ -562,6 +570,14 @@ class _NewMotherPostpartumCheckupScreenState
     final m = t.minute.toString().padLeft(2, '0');
     final period = t.period == DayPeriod.am ? 'AM' : 'PM';
     return '$h:$m $period';
+  }
+
+  String _cardSubtitle(_BabyCheckup c) {
+    final type = _BabyCatalog.byId(c.typeId).label;
+    final place = c.hospital.trim();
+    final when = _whenLabel(c);
+    if (place.isEmpty) return '$type · $when';
+    return '$type · $place\n$when';
   }
 
   String _whenLabel(_BabyCheckup c) {
@@ -606,14 +622,23 @@ class _NewMotherPostpartumCheckupScreenState
       next.add(result);
     }
     setState(() => _items = next);
-    await _persist(next);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+    final saved = await _persist(next);
+    if (!mounted || !saved) return;
+    ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
         content: Text(existing != null ? 'Checkup updated' : 'Checkup saved'),
       ),
     );
+  }
+
+  Future<void> _openGuide(_GuideItem guide) async {
+    final existing = _forGuide(guide.id);
+    if (existing != null) {
+      await _openDetails(existing);
+      return;
+    }
+    await _openAdd(guide: guide);
   }
 
   Future<void> _openDetails(_BabyCheckup item) async {
@@ -640,7 +665,8 @@ class _NewMotherPostpartumCheckupScreenState
       _items = next;
       if (result.checkup.done) _showUpcoming = false;
     });
-    await _persist(next);
+    final saved = await _persist(next);
+    if (!saved || !mounted) return;
 
     if (result.openedEditor) {
       await _openAdd(existing: result.checkup);
@@ -681,6 +707,27 @@ class _NewMotherPostpartumCheckupScreenState
           ? const Center(child: CircularProgressIndicator(color: _Cu.pink))
           : Column(
               children: [
+                if (upcoming.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                      decoration: BoxDecoration(
+                        color: _Cu.pink.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        'Next: ${upcoming.first.title}\n${_whenLabel(upcoming.first)}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          height: 1.35,
+                          fontWeight: FontWeight.w800,
+                          color: _Cu.ink,
+                        ),
+                      ),
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                   child: _SegmentTabs(
@@ -722,7 +769,7 @@ class _NewMotherPostpartumCheckupScreenState
                           for (final item in list) ...[
                             _AppointmentCard(
                               title: item.title,
-                              whenLabel: _whenLabel(item),
+                              whenLabel: _cardSubtitle(item),
                               icon: item.icon,
                               completed: item.done,
                               onTap: () => _openDetails(item),
@@ -755,7 +802,18 @@ class _NewMotherPostpartumCheckupScreenState
                           _GuideTimeline(
                             items: _BabyCatalog.guide,
                             isDone: _guideDone,
-                            onTap: (g) => _openAdd(guide: g),
+                            isSaved: (id) => _forGuide(id) != null,
+                            captionFor: (g) {
+                              final saved = _forGuide(g.id);
+                              final when = saved?.date ?? _suggestedDateForGuide(g);
+                              final state = saved == null
+                                  ? 'Tap to add'
+                                  : saved.done
+                                      ? 'Done'
+                                      : 'Saved';
+                              return '$state · ${_formatDate(when)} · ${g.detail}';
+                            },
+                            onTap: _openGuide,
                           ),
                         ],
                       ],
@@ -941,6 +999,8 @@ class _AppointmentCard extends StatelessWidget {
                     const SizedBox(height: 3),
                       Text(
                       whenLabel,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12.5,
                           fontWeight: FontWeight.w500,
@@ -963,11 +1023,15 @@ class _GuideTimeline extends StatelessWidget {
   const _GuideTimeline({
     required this.items,
     required this.isDone,
+    required this.isSaved,
+    required this.captionFor,
     required this.onTap,
   });
 
   final List<_GuideItem> items;
   final bool Function(String id) isDone;
+  final bool Function(String id) isSaved;
+  final String Function(_GuideItem item) captionFor;
   final ValueChanged<_GuideItem> onTap;
 
   @override
@@ -985,6 +1049,8 @@ class _GuideTimeline extends StatelessWidget {
             _GuideRow(
               item: items[i],
               done: isDone(items[i].id),
+              saved: isSaved(items[i].id),
+              caption: captionFor(items[i]),
               isLast: i == items.length - 1,
               onTap: () => onTap(items[i]),
           ),
@@ -998,12 +1064,16 @@ class _GuideRow extends StatelessWidget {
   const _GuideRow({
     required this.item,
     required this.done,
+    required this.saved,
+    required this.caption,
     required this.isLast,
     required this.onTap,
   });
 
   final _GuideItem item;
   final bool done;
+  final bool saved;
+  final String caption;
   final bool isLast;
   final VoidCallback onTap;
 
@@ -1065,7 +1135,7 @@ class _GuideRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      item.detail,
+                      caption,
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
@@ -1079,7 +1149,11 @@ class _GuideRow extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Icon(
-                done ? Icons.check_circle_rounded : Icons.add_circle_outline,
+                done
+                    ? Icons.check_circle_rounded
+                    : saved
+                        ? Icons.chevron_right_rounded
+                        : Icons.add_circle_outline,
                 size: 18,
                 color: done ? _Cu.green : _Cu.pink,
                 ),

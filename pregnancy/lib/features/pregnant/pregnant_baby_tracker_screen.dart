@@ -54,9 +54,7 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
   final ScrollController _weekStripCtrl = ScrollController();
 
   String get _journeyId =>
-      widget.journeyId ??
-      UserPreferences.instance.journeyId ??
-      'pregnant';
+      widget.journeyId ?? UserPreferences.instance.journeyId ?? 'pregnant';
 
   BabyGrowthWeek get _info => PregnantBabyGrowthGuide.forWeek(_week);
 
@@ -69,9 +67,9 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
   bool get _hasDates => UserPreferences.instance.hasPregnancyDates;
 
   List<Map<String, dynamic>> get _weekEntries => [
-        for (final e in _entries)
-          if (((e['week'] as num?)?.toInt() ?? 0) == _week) e,
-      ];
+    for (final e in _entries)
+      if (((e['week'] as num?)?.toInt() ?? 0) == _week) e,
+  ];
 
   List<String> get _careNudges {
     final w = _week;
@@ -103,12 +101,12 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
       PregnantFetusStages.minDay,
       PregnantFetusStages.maxDay,
     );
-    _myWeek = (widget.weeksPregnant ??
-            UserPreferences.instance.currentPregnancyWeek)
-        .clamp(
-      PregnantBabyGrowthGuide.minWeek,
-      PregnantBabyGrowthGuide.maxWeek,
-    );
+    _myWeek =
+        (widget.weeksPregnant ?? UserPreferences.instance.currentPregnancyWeek)
+            .clamp(
+              PregnantBabyGrowthGuide.minWeek,
+              PregnantBabyGrowthGuide.maxWeek,
+            );
     _day = _myDay;
     _week = _myWeek;
     if (UserPreferences.instance.hasPregnancyDates) {
@@ -223,10 +221,9 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
       PregnantFetusStages.maxDay,
     );
     HapticFeedback.selectionClick();
-    final week = PregnantFetusStages.weekFromDay(clamped).clamp(
-      PregnantBabyGrowthGuide.minWeek,
-      PregnantBabyGrowthGuide.maxWeek,
-    );
+    final week = PregnantFetusStages.weekFromDay(
+      clamped,
+    ).clamp(PregnantBabyGrowthGuide.minWeek, PregnantBabyGrowthGuide.maxWeek);
     setState(() {
       _day = clamped;
       _week = week;
@@ -312,9 +309,7 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
 
     if (draft == null || !mounted) return;
 
-    if (draft.lengthCm == null &&
-        draft.weightG == null &&
-        draft.note.isEmpty) {
+    if (draft.lengthCm == null && draft.weightG == null && draft.note.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Add a measurement or note first.')),
       );
@@ -341,9 +336,9 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
         _entries = [entry, ..._entries];
         _saving = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Measurement saved')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Measurement saved')));
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -355,7 +350,10 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
 
   Future<void> _deleteEntry(String id) async {
     setState(() {
-      _entries = [for (final e in _entries) if (e['id']?.toString() != id) e];
+      _entries = [
+        for (final e in _entries)
+          if (e['id']?.toString() != id) e,
+      ];
     });
     try {
       await UserRepository.instance.deleteBabyGrowthEntry(
@@ -574,10 +572,7 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
                 child: Column(
                   children: [
                     for (var i = 0; i < info.highlights.length; i++) ...[
-                      _BulletRow(
-                        index: i + 1,
-                        text: info.highlights[i],
-                      ),
+                      _BulletRow(index: i + 1, text: info.highlights[i]),
                       if (i < info.highlights.length - 1)
                         const SizedBox(height: 8),
                     ],
@@ -651,8 +646,7 @@ class _PregnantBabyTrackerScreenState extends State<PregnantBabyTrackerScreen> {
               const SizedBox(height: 12),
               _PeachCard(
                 title: 'Scan measurements',
-                subtitle:
-                    'Optional — log numbers from your ultrasound report.',
+                subtitle: 'Optional — log numbers from your ultrasound report.',
                 icon: Icons.monitor_heart_outlined,
                 accent: const Color(0xFF9B5DE5),
                 trailing: TextButton(
@@ -914,11 +908,7 @@ class _SizeHero extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            _GrowPeach.bgMid,
-            _GrowPeach.bgDeep,
-            Color(0xFFE8A090),
-          ],
+          colors: [_GrowPeach.bgMid, _GrowPeach.bgDeep, Color(0xFFE8A090)],
         ),
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
@@ -930,7 +920,7 @@ class _SizeHero extends StatelessWidget {
         ],
       ),
       child: Row(
-          children: [
+        children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -946,7 +936,7 @@ class _SizeHero extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   'About a ${size.fruitName.toLowerCase()}',
-                    style: const TextStyle(
+                  style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
                     color: _GrowPeach.ink,
@@ -976,29 +966,29 @@ class _SizeHero extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-                Container(
+          Container(
             width: 92,
             height: 92,
             padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
+            decoration: BoxDecoration(
               color: _GrowPeach.cream.withValues(alpha: 0.95),
-                    shape: BoxShape.circle,
-                    border: Border.all(
+              shape: BoxShape.circle,
+              border: Border.all(
                 color: _GrowPeach.white.withValues(alpha: 0.8),
                 width: 2,
-                    ),
-                  ),
-                  child: ClipOval(
-                    child: Image.asset(
+              ),
+            ),
+            child: ClipOval(
+              child: Image.asset(
                 size.imageAsset,
-                      fit: BoxFit.cover,
+                fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const Icon(
                   Icons.child_care_rounded,
                   color: _GrowPeach.magenta,
                   size: 36,
-                    ),
-                  ),
                 ),
+              ),
+            ),
           ),
         ],
       ),
@@ -1028,14 +1018,17 @@ class _StatCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _GrowPeach.bgMid),
       ),
-                  child: Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-          Text('$emoji  $label', style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: _GrowPeach.inkSoft,
-          )),
+        children: [
+          Text(
+            '$emoji  $label',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: _GrowPeach.inkSoft,
+            ),
+          ),
           const SizedBox(height: 6),
           Text(
             value,
@@ -1052,10 +1045,10 @@ class _StatCard extends StatelessWidget {
               fontSize: 11,
               color: _GrowPeach.inkSoft,
               fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
             ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1081,15 +1074,15 @@ class _PeachCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
         color: _GrowPeach.cream,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: _GrowPeach.bgMid),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Row(
             children: [
               Container(
@@ -1127,10 +1120,10 @@ class _PeachCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (trailing != null) trailing!,
+              ?trailing,
             ],
-                  ),
-                  const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 12),
           child,
         ],
       ),
@@ -1197,27 +1190,27 @@ class _CareNudge extends StatelessWidget {
         color: _GrowPeach.white.withValues(alpha: 0.88),
         borderRadius: BorderRadius.circular(12),
       ),
-                      child: Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(
+        children: [
+          const Icon(
             Icons.check_circle_outline_rounded,
             size: 16,
             color: _GrowPeach.coral,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
               text,
-                              style: const TextStyle(
+              style: const TextStyle(
                 fontSize: 13,
                 height: 1.35,
                 color: _GrowPeach.ink,
                 fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1244,10 +1237,7 @@ class _DayNav extends StatelessWidget {
       child: Row(
         children: [
           if (leading) Icon(icon, size: 18),
-          Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
           if (!leading) Icon(icon, size: 18),
         ],
       ),
@@ -1277,7 +1267,8 @@ class _WeekStrip extends StatelessWidget {
       child: ListView.separated(
         controller: controller,
         scrollDirection: Axis.horizontal,
-        itemCount: PregnantBabyGrowthGuide.maxWeek -
+        itemCount:
+            PregnantBabyGrowthGuide.maxWeek -
             PregnantBabyGrowthGuide.minWeek +
             1,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
@@ -1323,8 +1314,8 @@ class _WeekStrip extends StatelessWidget {
                     color: isSelected
                         ? _GrowPeach.white.withValues(alpha: 0.85)
                         : (bookmarked || isMine
-                            ? _GrowPeach.magenta
-                            : _GrowPeach.bgDeep),
+                              ? _GrowPeach.magenta
+                              : _GrowPeach.bgDeep),
                   ),
                 ],
               ),
@@ -1431,9 +1422,9 @@ class _MeasurementSheetState extends State<_MeasurementSheet> {
               fontSize: 17,
               fontWeight: FontWeight.w900,
               color: _GrowPeach.ink,
-                      ),
-                    ),
-                  const SizedBox(height: 6),
+            ),
+          ),
+          const SizedBox(height: 6),
           const Text(
             'Optional values from your ultrasound. Your clinician’s numbers always win.',
             style: TextStyle(
@@ -1467,8 +1458,9 @@ class _MeasurementSheetState extends State<_MeasurementSheet> {
                   selected: _source == 'self',
                   selectedColor: _GrowPeach.magenta,
                   labelStyle: TextStyle(
-                    color:
-                        _source == 'self' ? _GrowPeach.white : _GrowPeach.ink,
+                    color: _source == 'self'
+                        ? _GrowPeach.white
+                        : _GrowPeach.ink,
                     fontWeight: FontWeight.w700,
                   ),
                   onSelected: (_) => setState(() => _source = 'self'),
@@ -1505,26 +1497,26 @@ class _MeasurementSheetState extends State<_MeasurementSheet> {
             decoration: _field('Note', hint: 'EFW, position, clinic notes…'),
           ),
           const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
+          SizedBox(
+            width: double.infinity,
             height: 48,
             child: FilledButton(
               onPressed: _save,
-                      style: FilledButton.styleFrom(
+              style: FilledButton.styleFrom(
                 backgroundColor: _GrowPeach.magenta,
                 foregroundColor: _GrowPeach.white,
                 elevation: 0,
-                        shape: RoundedRectangleBorder(
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: const Text(
+                ),
+              ),
+              child: const Text(
                 'Save measurement',
                 style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1545,11 +1537,9 @@ class _EntryTile extends StatelessWidget {
     final ms = (entry['createdAtMs'] as num?)?.toInt();
     final when = ms == null
         ? ''
-        : DateTime.fromMillisecondsSinceEpoch(ms)
-            .toLocal()
-            .toString()
-            .split(' ')
-            .first;
+        : DateTime.fromMillisecondsSinceEpoch(
+            ms,
+          ).toLocal().toString().split(' ').first;
 
     final parts = <String>[
       if (length != null) '${length.toStringAsFixed(1)} cm',
@@ -1585,10 +1575,10 @@ class _EntryTile extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 11,
                     color: _GrowPeach.inkSoft,
-              ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
           ),
           IconButton(
             onPressed: onDelete,
@@ -1624,11 +1614,11 @@ class _TimelineTile extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
+        decoration: BoxDecoration(
           color: selected
               ? _GrowPeach.bgMid.withValues(alpha: 0.65)
               : _GrowPeach.cream,
-        borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: selected ? _GrowPeach.magenta : _GrowPeach.bgMid,
           ),
@@ -1655,33 +1645,30 @@ class _TimelineTile extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
                     'Week $week · ${size.fruitName}${isMine ? ' · yours' : ''}',
-              style: const TextStyle(
+                    style: const TextStyle(
                       fontSize: 14,
-                fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w800,
                       color: _GrowPeach.ink,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     '${info.lengthLabel} · ${info.weightLabel}',
-                  style: const TextStyle(
+                    style: const TextStyle(
                       fontSize: 12,
                       color: _GrowPeach.inkSoft,
-                    fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: _GrowPeach.inkSoft,
-            ),
+            const Icon(Icons.chevron_right_rounded, color: _GrowPeach.inkSoft),
           ],
         ),
       ),

@@ -31,7 +31,7 @@ class NewMotherHealthScreen extends StatefulWidget {
   final NewMotherHealthTab initialTab;
   final int daysPostpartum;
   final void Function(int daysPostpartum, DateTime deliveryDate)?
-      onDeliveryDateChanged;
+  onDeliveryDateChanged;
 
   @override
   State<NewMotherHealthScreen> createState() => _NewMotherHealthScreenState();
@@ -69,8 +69,9 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     UserPreferences.instance.setJourneyId(_journeyId);
-    _deliveryDate =
-        DateTime.now().subtract(Duration(days: widget.daysPostpartum));
+    _deliveryDate = DateTime.now().subtract(
+      Duration(days: widget.daysPostpartum),
+    );
     _load();
   }
 
@@ -99,14 +100,15 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
       final tasks = results[0] as Map<String, bool>;
       final waterSettings = results[1] as Map<String, dynamic>;
       final waterIntake = results[2] as Map<String, dynamic>;
-      final sleepLog = results[3] as Map<String, dynamic>?;
-      final journey = results[4] as Map<String, dynamic>?;
+      final sleepLog = results[3];
+      final journey = results[4];
 
       final goalRaw = waterSettings['goalGlasses'];
-      final goal =
-          goalRaw is num ? goalRaw.round().clamp(4, 20) : 8;
-      final glasses =
-          ((waterIntake['glasses'] as num?)?.toInt() ?? 0).clamp(0, 30);
+      final goal = goalRaw is num ? goalRaw.round().clamp(4, 20) : 8;
+      final glasses = ((waterIntake['glasses'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        30,
+      );
 
       var sleepHours = 0.0;
       var hasSleep = false;
@@ -197,7 +199,8 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
   }
 
   Future<void> _pickDeliveryDate() async {
-    final initial = _deliveryDate ??
+    final initial =
+        _deliveryDate ??
         DateTime.now().subtract(Duration(days: _daysPostpartum));
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -210,9 +213,9 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: Theme.of(context).colorScheme.copyWith(
-                  primary: AppColors.magenta,
-                  onPrimary: AppColors.white,
-                ),
+              primary: AppColors.magenta,
+              onPrimary: AppColors.white,
+            ),
           ),
           child: child!,
         );
@@ -247,9 +250,7 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Saved — Day $days postpartum',
-            ),
+            content: Text('Saved — Day $days postpartum'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -267,14 +268,22 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
   }
 
   Future<void> _open(Widget page) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute<void>(builder: (_) => page));
     if (mounted) await _load();
   }
 
   double get _motherScore {
-    const tracked = ['water', 'meds', 'meals', 'feed', 'walk', 'pelvic', 'mood'];
+    const tracked = [
+      'water',
+      'meds',
+      'meals',
+      'feed',
+      'walk',
+      'pelvic',
+      'mood',
+    ];
     var done = 0;
     for (final id in tracked) {
       if (_tasks[id] == true) done++;
@@ -333,8 +342,7 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
     return '${h}h ${m}m';
   }
 
-  String get _moodValue =>
-      _tasks['mood'] == true ? 'Logged' : 'Check in';
+  String get _moodValue => _tasks['mood'] == true ? 'Logged' : 'Check in';
 
   String get _waterValue => '$_waterGlasses of $_waterGoal glasses';
 
@@ -442,7 +450,10 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
                         IconButton(
                           tooltip: 'Date you became a new mother',
                           onPressed: _pickDeliveryDate,
-                          icon: const Icon(Icons.edit_calendar_outlined, size: 24),
+                          icon: const Icon(
+                            Icons.edit_calendar_outlined,
+                            size: 24,
+                          ),
                           color: AppColors.textDark,
                         ),
                     ],
@@ -502,10 +513,7 @@ class _NewMotherHealthScreenState extends State<NewMotherHealthScreen>
 }
 
 class _MotherBabyToggle extends StatelessWidget {
-  const _MotherBabyToggle({
-    required this.selected,
-    required this.onChanged,
-  });
+  const _MotherBabyToggle({required this.selected, required this.onChanged});
 
   final NewMotherHealthTab selected;
   final ValueChanged<NewMotherHealthTab> onChanged;
@@ -604,18 +612,8 @@ class _MotherHealthCard extends StatelessWidget {
     final metrics = [
       (Icons.eco_rounded, 'Energy Level', energy, AppColors.iconHealth),
       (Icons.nightlight_round, 'Sleep Quality', sleep, AppColors.iconBaby),
-      (
-        Icons.sentiment_satisfied_alt_rounded,
-        'Mood',
-        mood,
-        AppColors.magenta,
-      ),
-      (
-        Icons.water_drop_rounded,
-        'Water Intake',
-        water,
-        AppColors.iconFamily,
-      ),
+      (Icons.sentiment_satisfied_alt_rounded, 'Mood', mood, AppColors.magenta),
+      (Icons.water_drop_rounded, 'Water Intake', water, AppColors.iconFamily),
     ];
 
     return Container(
@@ -721,9 +719,7 @@ class _MotherHealthCard extends StatelessWidget {
                   );
                 } else if (label == 'Sleep Quality' ||
                     label == 'Energy Level') {
-                  page = const BrideSleepTrackerScreen(
-                    journeyId: 'new_mother',
-                  );
+                  page = const BrideSleepTrackerScreen(journeyId: 'new_mother');
                 } else if (label == 'Mood') {
                   page = const NewMotherDailyCheckinScreen();
                 }
@@ -857,10 +853,7 @@ class _BabyHealthCard extends StatelessWidget {
           const SizedBox(height: 8),
           for (var i = 0; i < metrics.length; i++) ...[
             if (i > 0)
-              Divider(
-                height: 1,
-                color: _lavenderBorder.withValues(alpha: 0.9),
-              ),
+              Divider(height: 1, color: _lavenderBorder.withValues(alpha: 0.9)),
             _MetricRow(
               icon: metrics[i].$1,
               label: metrics[i].$2,

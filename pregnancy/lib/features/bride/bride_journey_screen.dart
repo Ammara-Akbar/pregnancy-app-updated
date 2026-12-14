@@ -22,10 +22,7 @@ import 'bride_workout_plan_screen.dart';
 
 /// Bridal My Journey — guided by days remaining until the wedding.
 class BrideJourneyScreen extends StatefulWidget {
-  const BrideJourneyScreen({
-    super.key,
-    this.journeyId = 'bride',
-  });
+  const BrideJourneyScreen({super.key, this.journeyId = 'bride'});
 
   final String journeyId;
 
@@ -233,24 +230,22 @@ class _BrideJourneyScreenState extends State<BrideJourneyScreen> {
       BrideJourneyActionTarget.skincare => const BrideSkincareGuideScreen(),
       BrideJourneyActionTarget.haircare => const BrideHaircareTipsScreen(),
       BrideJourneyActionTarget.checklist => BrideWeddingChecklistScreen(
-          journeyId: widget.journeyId,
-        ),
+        journeyId: widget.journeyId,
+      ),
       BrideJourneyActionTarget.healthReports => BrideHealthReportsGuideScreen(
-          journeyId: widget.journeyId,
-        ),
+        journeyId: widget.journeyId,
+      ),
       BrideJourneyActionTarget.stress => BrideWellnessGuideScreen(
-          content: BrideWellnessGuideData.stress,
-        ),
+        content: BrideWellnessGuideData.stress,
+      ),
       BrideJourneyActionTarget.venues => const BrideVenuesScreen(),
       BrideJourneyActionTarget.budget => BrideBudgetPlannerScreen(
-          journeyId: widget.journeyId,
-        ),
+        journeyId: widget.journeyId,
+      ),
       BrideJourneyActionTarget.vitamins => const BrideVitaminsScreen(),
     };
 
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => page),
-    );
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
     if (mounted) await _load();
   }
 
@@ -317,76 +312,75 @@ class _BrideJourneyScreenState extends State<BrideJourneyScreen> {
           : RefreshIndicator(
               color: AppColors.magenta,
               onRefresh: _load,
-      child: ListView(
+              child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'My Journey',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'My Journey',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.textDark,
-                  ),
-                ),
-              ),
-              IconButton(
+                          ),
+                        ),
+                      ),
+                      IconButton(
                         tooltip: 'Wedding date',
                         onPressed: _openDates,
-                icon: const Icon(
-                  Icons.calendar_today_outlined,
+                        icon: const Icon(
+                          Icons.calendar_today_outlined,
                           color: AppColors.textDark,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _FlowerBadge(),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Bride-to-Be',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _FlowerBadge(),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Bride-to-Be',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
                                 color: AppColors.textDark,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
                               'Your journey adapts to how many days are left until the wedding.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.35,
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.35,
                                 color: AppColors.textMuted,
-                        fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+                    ],
+                  ),
                   const SizedBox(height: 16),
                   if (daysLeft == null)
                     _NeedDateCard(onTap: _openDates)
                   else ...[
                     _JourneySummaryCard(
                       daysLeft: daysLeft,
-                      horizonDays:
-                          math.max(_horizonDays ?? daysLeft, daysLeft),
+                      horizonDays: math.max(_horizonDays ?? daysLeft, daysLeft),
                       phase: current,
                       tip: tip,
-            percent: percent,
+                      percent: percent,
                       progress: _overallProgress,
                       milestoneDone: _milestoneDoneCount,
                       milestoneTotal: _milestoneTotalCount,
@@ -400,17 +394,14 @@ class _BrideJourneyScreenState extends State<BrideJourneyScreen> {
                       ),
                     ],
                     const SizedBox(height: 14),
-                    _JourneyNoteCard(
-                      note: _note,
-                      onEdit: _editNote,
-                    ),
+                    _JourneyNoteCard(note: _note, onEdit: _editNote),
                   ],
-          const SizedBox(height: 22),
-          const Text(
-            'Journey Phases',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
+                  const SizedBox(height: 22),
+                  const Text(
+                    'Journey Phases',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
                       color: AppColors.textDark,
                     ),
                   ),
@@ -423,9 +414,9 @@ class _BrideJourneyScreenState extends State<BrideJourneyScreen> {
                       fontSize: 12.5,
                       color: AppColors.textMuted,
                       fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 14),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   for (var i = 0; i < _phases.length; i++) ...[
                     _PhaseRow(
                       phase: _phases[i],
@@ -436,11 +427,11 @@ class _BrideJourneyScreenState extends State<BrideJourneyScreen> {
                       onTap: () => _openPhase(_phases[i]),
                     ),
                   ],
-          const SizedBox(height: 18),
-          const _MotivationCard(),
-        ],
+                  const SizedBox(height: 18),
+                  const _MotivationCard(),
+                ],
               ),
-      ),
+            ),
     );
   }
 }
@@ -458,8 +449,9 @@ class _JourneyNoteSheet extends StatefulWidget {
 }
 
 class _JourneyNoteSheetState extends State<_JourneyNoteSheet> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.initialNote);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialNote,
+  );
 
   @override
   void dispose() {
@@ -470,9 +462,7 @@ class _JourneyNoteSheetState extends State<_JourneyNoteSheet> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.viewInsetsOf(context).bottom,
-      ),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Container(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
         decoration: const BoxDecoration(
@@ -487,7 +477,7 @@ class _JourneyNoteSheetState extends State<_JourneyNoteSheet> {
               child: Container(
                 width: 40,
                 height: 4,
-      decoration: BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.mistPink,
                   borderRadius: BorderRadius.circular(4),
                 ),
@@ -523,7 +513,7 @@ class _JourneyNoteSheetState extends State<_JourneyNoteSheet> {
                 filled: true,
                 fillColor: AppColors.softPink,
                 border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(14),
                   borderSide: BorderSide.none,
                 ),
               ),
@@ -639,8 +629,8 @@ class _JourneySummaryCard extends StatelessWidget {
     final dayLabel = daysLeft == 0
         ? 'Wedding day'
         : daysLeft == 1
-            ? '1 day left'
-            : '$daysLeft days left';
+        ? '1 day left'
+        : '$daysLeft days left';
     final elapsed = (horizonDays - daysLeft).clamp(0, horizonDays);
 
     return Material(
@@ -651,17 +641,17 @@ class _JourneySummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(color: AppColors.mistPink),
-      ),
-      child: Row(
+          ),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Row(
                       children: [
                         Container(
@@ -699,8 +689,8 @@ class _JourneySummaryCard extends StatelessWidget {
                     Text(
                       phase.guideTitle,
                       style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
                         color: AppColors.textDark,
                       ),
                     ),
@@ -711,14 +701,14 @@ class _JourneySummaryCard extends StatelessWidget {
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
                       tip,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                      style: const TextStyle(
                         fontSize: 12,
                         height: 1.35,
                         fontWeight: FontWeight.w500,
@@ -730,13 +720,13 @@ class _JourneySummaryCard extends StatelessWidget {
                       '$milestoneDone/$milestoneTotal milestones · $elapsed/$horizonDays days',
                       style: const TextStyle(
                         fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w600,
                         color: AppColors.magenta,
-                  ),
-                ),
+                      ),
+                    ),
                     const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
                       child: LinearProgressIndicator(
                         value: progress.clamp(0.05, 1.0),
                         minHeight: 8,
@@ -784,10 +774,7 @@ class _FlowerBadge extends StatelessWidget {
 }
 
 class _NextPhaseCard extends StatelessWidget {
-  const _NextPhaseCard({
-    required this.phase,
-    required this.onTap,
-  });
+  const _NextPhaseCard({required this.phase, required this.onTap});
 
   final BrideJourneyPhase phase;
   final VoidCallback onTap;
@@ -800,7 +787,7 @@ class _NextPhaseCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
-                          child: Container(
+        child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
@@ -866,20 +853,20 @@ class _NextPhaseCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: AppColors.skipGrey),
-                      ],
-                    ),
-                  ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.skipGrey,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
 class _JourneyNoteCard extends StatelessWidget {
-  const _JourneyNoteCard({
-    required this.note,
-    required this.onEdit,
-  });
+  const _JourneyNoteCard({required this.note, required this.onEdit});
 
   final String note;
   final VoidCallback onEdit;
@@ -919,9 +906,9 @@ class _JourneyNoteCard extends StatelessWidget {
                     empty ? Icons.add_rounded : Icons.edit_outlined,
                     size: 18,
                     color: AppColors.magenta,
-                ),
-              ],
-            ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 8),
               Text(
                 empty
@@ -1067,9 +1054,7 @@ class _PhaseRow extends StatelessWidget {
                   height: 26,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: active || completed
-                        ? phase.accent
-                        : AppColors.white,
+                    color: active || completed ? phase.accent : AppColors.white,
                     shape: BoxShape.circle,
                     border: Border.all(color: phase.accent, width: 2),
                   ),
@@ -1083,7 +1068,7 @@ class _PhaseRow extends StatelessWidget {
                           phase.icon,
                           size: 13,
                           color: active ? AppColors.white : phase.accent,
-                  ),
+                        ),
                 ),
                 if (!isLast)
                   Expanded(
@@ -1106,18 +1091,18 @@ class _PhaseRow extends StatelessWidget {
                 child: InkWell(
                   onTap: enabled ? onTap : null,
                   borderRadius: BorderRadius.circular(18),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: AppColors.mistPink),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Row(
                                 children: [
                                   Icon(
@@ -1128,74 +1113,80 @@ class _PhaseRow extends StatelessWidget {
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
-                            phase.title,
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w800,
+                                      phase.title,
+                                      style: const TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w800,
                                         color: AppColors.textDark,
-                            ),
+                                      ),
                                     ),
                                   ),
                                 ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
                                 phase.windowLabel,
                                 style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                   color: phase.accent,
                                 ),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 '$doneCount/${phase.milestones.length} milestones'
-                                '${!enabled ? '' : active ? ' · Current' : completed ? ' · Done' : ' · Upcoming'}',
+                                '${!enabled
+                                    ? ''
+                                    : active
+                                    ? ' · Current'
+                                    : completed
+                                    ? ' · Done'
+                                    : ' · Upcoming'}',
                                 style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            phase.description,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              height: 1.35,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                phase.description,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  height: 1.35,
                                   color: AppColors.textMuted,
-                              fontWeight: FontWeight.w500,
-                            ),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
+                        ),
+                        const SizedBox(width: 6),
                         Container(
                           width: 72,
                           height: 72,
                           decoration: BoxDecoration(
                             color: AppColors.white,
-                      borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: AppColors.mistPink),
                           ),
                           clipBehavior: Clip.antiAlias,
-                      child: Image.asset(
-                        phase.image,
+                          child: Image.asset(
+                            phase.image,
                             width: 72,
                             height: 72,
                             fit: BoxFit.contain,
                             errorBuilder: (context, error, stackTrace) =>
                                 Center(
-                              child: Icon(
-                                phase.icon,
-                                color: phase.accent,
-                                size: 28,
-                              ),
-                            ),
-                      ),
-                    ),
-                  ],
+                                  child: Icon(
+                                    phase.icon,
+                                    color: phase.accent,
+                                    size: 28,
+                                  ),
+                                ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1290,7 +1281,7 @@ class _PhaseDetailScreen extends StatefulWidget {
 
 class _PhaseDetailScreenState extends State<_PhaseDetailScreen> {
   static const _bg = Color(0xFFFFF5F7);
-  late Map<String, bool> _done = Map.of(widget.initialDone);
+  late final Map<String, bool> _done = Map.of(widget.initialDone);
 
   int get _doneCount =>
       widget.phase.milestones.where((m) => _done[m.id] == true).length;

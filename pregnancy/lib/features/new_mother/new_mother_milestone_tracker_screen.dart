@@ -27,7 +27,6 @@ class _MilestoneItem {
     required this.ageKey,
     required this.title,
     required this.status,
-    this.achievedAtMs,
   });
 
   final String id;
@@ -40,10 +39,7 @@ class _MilestoneItem {
 
 /// Baby Milestone Tracker — monthly stages UI + Firebase progress.
 class NewMotherMilestoneTrackerScreen extends StatefulWidget {
-  const NewMotherMilestoneTrackerScreen({
-    super.key,
-    this.daysPostpartum,
-  });
+  const NewMotherMilestoneTrackerScreen({super.key, this.daysPostpartum});
 
   final int? daysPostpartum;
 
@@ -289,8 +285,7 @@ class _NewMotherMilestoneTrackerScreenState
   int get _achieved =>
       _current.where((e) => e.status == _MilestoneStatus.achieved).length;
 
-  double get _progress =>
-      _current.isEmpty ? 0 : _achieved / _current.length;
+  double get _progress => _current.isEmpty ? 0 : _achieved / _current.length;
 
   Future<void> _load() async {
     setState(() => _loading = true);
@@ -342,8 +337,9 @@ class _NewMotherMilestoneTrackerScreenState
 
   Future<int?> _resolveDaysPostpartum() async {
     try {
-      final journey =
-          await UserRepository.instance.hydrateLocalFromJourney(_journeyId);
+      final journey = await UserRepository.instance.hydrateLocalFromJourney(
+        _journeyId,
+      );
       if (journey == null) return null;
       final days = journey['daysPostpartum'];
       if (days is num && days >= 0) return days.round();
@@ -493,7 +489,9 @@ class _NewMotherMilestoneTrackerScreenState
             Expanded(
               child: _loading
                   ? const Center(
-                      child: CircularProgressIndicator(color: AppColors.magenta),
+                      child: CircularProgressIndicator(
+                        color: AppColors.magenta,
+                      ),
                     )
                   : RefreshIndicator(
                       color: AppColors.magenta,
@@ -583,8 +581,9 @@ class _NewMotherMilestoneTrackerScreenState
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(16),
                                   border: Border.all(
-                                    color: AppColors.magenta
-                                        .withValues(alpha: 0.45),
+                                    color: AppColors.magenta.withValues(
+                                      alpha: 0.45,
+                                    ),
                                   ),
                                 ),
                                 child: const Row(
@@ -634,11 +633,7 @@ class _HeroCard extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFFFE4EE),
-            Color(0xFFF8D6E8),
-            Color(0xFFF3D0EA),
-          ],
+          colors: [Color(0xFFFFE4EE), Color(0xFFF8D6E8), Color(0xFFF3D0EA)],
         ),
         border: Border.all(color: AppColors.ringPink, width: 1.2),
       ),
@@ -747,9 +742,7 @@ class _MilestoneCheckRow extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              done
-                  ? Icons.check_circle_rounded
-                  : Icons.circle_outlined,
+              done ? Icons.check_circle_rounded : Icons.circle_outlined,
               color: done ? const Color(0xFF2E9E6F) : const Color(0xFFC9C0C6),
               size: 24,
             ),
@@ -967,8 +960,9 @@ class _AllMilestonesScreen extends StatelessWidget {
         itemBuilder: (context, i) {
           final stage = stages[i];
           final list = byStage[stage.key] ?? const <_MilestoneItem>[];
-          final done =
-              list.where((e) => e.status == _MilestoneStatus.achieved).length;
+          final done = list
+              .where((e) => e.status == _MilestoneStatus.achieved)
+              .length;
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Material(

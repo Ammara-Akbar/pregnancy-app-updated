@@ -24,7 +24,19 @@ class NmLocalOffer {
     this.longitude,
     this.authorId = '',
     this.placeLabel = '',
+    this.formattedAddress = '',
+    this.geohash = '',
     this.category = '',
+    this.status = 'active',
+    this.expiresAtMs,
+    this.startsAtMs,
+    this.storeName = '',
+    this.subcategory = '',
+    this.discountType = 'none',
+    this.discountValue = 0,
+    this.originalPrice = 0,
+    this.discountedPrice = 0,
+    this.terms = '',
   });
 
   final String id;
@@ -48,7 +60,57 @@ class NmLocalOffer {
   final double? longitude;
   final String authorId;
   final String placeLabel;
+  final String formattedAddress;
+  final String geohash;
   final String category;
+  final String status;
+  final int? expiresAtMs;
+  final int? startsAtMs;
+  final String storeName;
+  final String subcategory;
+  final String discountType;
+  final double discountValue;
+  final double originalPrice;
+  final double discountedPrice;
+  final String terms;
+
+  String get displayStore =>
+      storeName.trim().isNotEmpty ? storeName.trim() : by;
+
+  bool get hasDiscount =>
+      discountType != 'none' && discountValue > 0 && originalPrice > 0;
+
+  double get discountPercent {
+    if (!hasDiscount) return 0;
+    if (discountType == 'percent') return discountValue;
+    return discountValue / originalPrice * 100;
+  }
+
+  String get discountBadge {
+    if (!hasDiscount) return '';
+    if (discountType == 'percent') {
+      final whole = discountValue == discountValue.roundToDouble();
+      final label = whole
+          ? discountValue.toStringAsFixed(0)
+          : discountValue.toStringAsFixed(1);
+      return '$label% OFF';
+    }
+    final amount = discountValue == discountValue.roundToDouble()
+        ? discountValue.toStringAsFixed(0)
+        : discountValue.toStringAsFixed(2);
+    return '$amount OFF';
+  }
+
+  String get expiryLabel {
+    final ms = expiresAtMs;
+    if (ms == null || ms <= 0) return '';
+    final date = DateTime.fromMillisecondsSinceEpoch(ms);
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return 'Expires ${date.day} ${months[date.month - 1]} ${date.year}';
+  }
 
   /// Category label used when editing an offer that was published earlier.
   String get editCategory {
@@ -160,8 +222,24 @@ class NmLocalOffer {
       latitude: point?.lat,
       longitude: point?.lng,
       authorId: raw['authorId']?.toString() ?? '',
-      placeLabel: raw['placeLabel']?.toString() ?? '',
+      placeLabel: raw['placeLabel']?.toString().trim().isNotEmpty == true
+          ? raw['placeLabel'].toString()
+          : raw['formattedAddress']?.toString() ?? '',
+      formattedAddress: raw['formattedAddress']?.toString() ??
+          raw['placeLabel']?.toString() ??
+          '',
+      geohash: raw['geohash']?.toString() ?? '',
       category: raw['category']?.toString() ?? '',
+      status: raw['status']?.toString() ?? 'active',
+      expiresAtMs: (raw['expiresAtMs'] as num?)?.toInt(),
+      startsAtMs: (raw['startsAtMs'] as num?)?.toInt(),
+      storeName: raw['storeName']?.toString() ?? '',
+      subcategory: raw['subcategory']?.toString() ?? '',
+      discountType: raw['discountType']?.toString() ?? 'none',
+      discountValue: (raw['discountValue'] as num?)?.toDouble() ?? 0,
+      originalPrice: (raw['originalPrice'] as num?)?.toDouble() ?? 0,
+      discountedPrice: (raw['discountedPrice'] as num?)?.toDouble() ?? 0,
+      terms: raw['terms']?.toString() ?? '',
     );
   }
 }

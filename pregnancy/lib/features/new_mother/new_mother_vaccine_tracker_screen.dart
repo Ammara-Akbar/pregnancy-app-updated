@@ -95,10 +95,11 @@ class _NewMotherVaccineTrackerScreenState
         repo.hydrateLocalFromJourney(_journeyId),
       ]);
       final data = results[0] as Map<String, dynamic>;
-      final journey = results[1] as Map<String, dynamic>?;
+      final journey = results[1];
 
-      var name =
-          widget.babyName.trim().isNotEmpty ? widget.babyName.trim() : 'Baby';
+      var name = widget.babyName.trim().isNotEmpty
+          ? widget.babyName.trim()
+          : 'Baby';
       DateTime? delivery;
       if (journey != null) {
         final personalize = journey['personalize'];
@@ -188,8 +189,8 @@ class _NewMotherVaccineTrackerScreenState
             result == _VaccineStatus.completed
                 ? '${item.name} marked completed'
                 : result == _VaccineStatus.missed
-                    ? '${item.name} marked missed'
-                    : '${item.name} set to upcoming',
+                ? '${item.name} marked missed'
+                : '${item.name} set to upcoming',
           ),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
@@ -220,11 +221,13 @@ class _NewMotherVaccineTrackerScreenState
       ]);
     }
     final next = _nextVaccine;
-    final done =
-        _schedule.where((e) => e.status == _VaccineStatus.completed).length;
+    final done = _schedule
+        .where((e) => e.status == _VaccineStatus.completed)
+        .length;
     return DoctorReport(
       title: 'Baby vaccine schedule',
-      clinicalFocus: 'Parent-tracked immunization checklist (not a clinic record).',
+      clinicalFocus:
+          'Parent-tracked immunization checklist (not a clinic record).',
       summary: [
         DoctorKv('Baby', _babyName),
         DoctorKv(
@@ -431,13 +434,15 @@ class _NewMotherVaccineTrackerScreenState
                               ),
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(
-                                color:
-                                    AppColors.mistPink.withValues(alpha: 0.8),
+                                color: AppColors.mistPink.withValues(
+                                  alpha: 0.8,
+                                ),
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color:
-                                      AppColors.magenta.withValues(alpha: 0.08),
+                                  color: AppColors.magenta.withValues(
+                                    alpha: 0.08,
+                                  ),
                                   blurRadius: 14,
                                   offset: const Offset(0, 5),
                                 ),
@@ -460,8 +465,8 @@ class _NewMotherVaccineTrackerScreenState
                                             next == null
                                                 ? '✓'
                                                 : daysLeft <= 0
-                                                    ? 'Due'
-                                                    : '$daysLeft',
+                                                ? 'Due'
+                                                : '$daysLeft',
                                             style: const TextStyle(
                                               fontSize: 22,
                                               fontWeight: FontWeight.w800,
@@ -474,8 +479,8 @@ class _NewMotherVaccineTrackerScreenState
                                             next == null
                                                 ? 'All set'
                                                 : daysLeft <= 0
-                                                    ? 'Now'
-                                                    : 'Days Left',
+                                                ? 'Now'
+                                                : 'Days Left',
                                             style: const TextStyle(
                                               fontSize: 10,
                                               fontWeight: FontWeight.w700,
@@ -545,13 +550,13 @@ class _NewMotherVaccineTrackerScreenState
                                     height: 52,
                                     errorBuilder: (_, __, ___) =>
                                         Transform.rotate(
-                                      angle: -0.45,
-                                      child: const Icon(
-                                        Icons.vaccines_rounded,
-                                        size: 46,
-                                        color: AppColors.magenta,
-                                      ),
-                                    ),
+                                          angle: -0.45,
+                                          child: const Icon(
+                                            Icons.vaccines_rounded,
+                                            size: 46,
+                                            color: AppColors.magenta,
+                                          ),
+                                        ),
                                   ),
                                 ),
                               ],
@@ -592,14 +597,17 @@ class _NewMotherVaccineTrackerScreenState
                             ),
                             child: Column(
                               children: [
-                                for (var i = 0;
-                                    i < _previewSchedule.length;
-                                    i++) ...[
+                                for (
+                                  var i = 0;
+                                  i < _previewSchedule.length;
+                                  i++
+                                ) ...[
                                   if (i > 0)
                                     Divider(
                                       height: 1,
-                                      color: AppColors.mistPink
-                                          .withValues(alpha: 0.55),
+                                      color: AppColors.mistPink.withValues(
+                                        alpha: 0.55,
+                                      ),
                                     ),
                                   _VaccineRow(
                                     item: _previewSchedule[i],
@@ -665,8 +673,7 @@ class _VaccineItem {
   final String iconKey;
   final String note;
 
-  String get dateLabel =>
-      dueDate == null ? timing : DoctorShare.date(dueDate!);
+  String get dateLabel => dueDate == null ? timing : DoctorShare.date(dueDate!);
 }
 
 Future<_VaccineStatus?> _showStatusSheet(
@@ -852,10 +859,10 @@ class _VaccineRow extends StatelessWidget {
   final VoidCallback onTap;
 
   String get _statusAsset => switch (item.status) {
-        _VaccineStatus.completed => 'assets/images/vaccine_icon_done.png',
-        _VaccineStatus.missed => 'assets/images/vaccine_icon_missed.png',
-        _VaccineStatus.upcoming => 'assets/images/vaccine_icon_upcoming.png',
-      };
+    _VaccineStatus.completed => 'assets/images/vaccine_icon_done.png',
+    _VaccineStatus.missed => 'assets/images/vaccine_icon_missed.png',
+    _VaccineStatus.upcoming => 'assets/images/vaccine_icon_upcoming.png',
+  };
 
   @override
   Widget build(BuildContext context) {

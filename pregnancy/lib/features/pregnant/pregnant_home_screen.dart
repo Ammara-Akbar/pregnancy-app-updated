@@ -195,16 +195,16 @@ class _PregnantHomeScreenState extends State<PregnantHomeScreen>
         journeyId: _journeyId,
       );
 
-      final upcomingCheckups = checkups.where((c) {
-        if (c['done'] == true) return false;
-        final ms = (c['dateMs'] as num?)?.toInt() ?? 0;
-        return ms > 0;
-      }).toList()
-        ..sort((a, b) {
-          final aMs = (a['dateMs'] as num?)?.toInt() ?? 1 << 62;
-          final bMs = (b['dateMs'] as num?)?.toInt() ?? 1 << 62;
-          return aMs.compareTo(bMs);
-        });
+      final upcomingCheckups =
+          checkups.where((c) {
+            if (c['done'] == true) return false;
+            final ms = (c['dateMs'] as num?)?.toInt() ?? 0;
+            return ms > 0;
+          }).toList()..sort((a, b) {
+            final aMs = (a['dateMs'] as num?)?.toInt() ?? 1 << 62;
+            final bMs = (b['dateMs'] as num?)?.toInt() ?? 1 << 62;
+            return aMs.compareTo(bMs);
+          });
       Map<String, dynamic>? nextCheckup;
       if (upcomingCheckups.isNotEmpty) {
         nextCheckup = upcomingCheckups.first;
@@ -263,8 +263,7 @@ class _PregnantHomeScreenState extends State<PregnantHomeScreen>
   Future<void> _openWaterTracker() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            const PregnantWaterTrackerScreen(journeyId: 'pregnant'),
+        builder: (_) => const PregnantWaterTrackerScreen(journeyId: 'pregnant'),
       ),
     );
     if (!mounted) return;
@@ -377,21 +376,22 @@ class _PregnantHomeScreenState extends State<PregnantHomeScreen>
     int weeks,
   ) async {
     final Widget page = switch (item.target) {
-      PregnantWeekFocusTarget.water =>
-        const PregnantWaterTrackerScreen(journeyId: 'pregnant'),
+      PregnantWeekFocusTarget.water => const PregnantWaterTrackerScreen(
+        journeyId: 'pregnant',
+      ),
       PregnantWeekFocusTarget.gentleMove => PregnantGentleMovementScreen(
-          weeksPregnant: weeks,
-        ),
+        weeksPregnant: weeks,
+      ),
       PregnantWeekFocusTarget.kickAwareness => PregnantKickAwarenessScreen(
-          weeksPregnant: weeks,
-        ),
+        weeksPregnant: weeks,
+      ),
       PregnantWeekFocusTarget.kickCounter => const PregnantKickCounterScreen(),
       PregnantWeekFocusTarget.breathing => const PregnantBreathingScreen(),
-      PregnantWeekFocusTarget.vitamins =>
-        PregnantTodaysPlanScreen(weeksPregnant: weeks),
+      PregnantWeekFocusTarget.vitamins => PregnantTodaysPlanScreen(
+        weeksPregnant: weeks,
+      ),
       PregnantWeekFocusTarget.hospitalBag => const PregnantHospitalBagScreen(),
-      PregnantWeekFocusTarget.diet =>
-        PregnantDietScreen(weeksPregnant: weeks),
+      PregnantWeekFocusTarget.diet => PregnantDietScreen(weeksPregnant: weeks),
     };
 
     await Navigator.of(context).push(
@@ -407,9 +407,7 @@ class _PregnantHomeScreenState extends State<PregnantHomeScreen>
 
   Future<void> _openNotifications() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const PregnantNotificationsScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => const PregnantNotificationsScreen()),
     );
     if (!mounted) return;
     try {
@@ -472,221 +470,234 @@ class _PregnantHomeScreenState extends State<PregnantHomeScreen>
                         controller: _scrollController,
                         padding: EdgeInsets.zero,
                         children: [
-                    if (hasDates)
-                      _HomeBabyHero(
-                        displayDay: displayDay,
-                        todayDay: todayDay,
-                        onUpdateDue: _updatePregnancy,
-                        onSelectDay: (day) {
-                          setState(() => _browseDay = day);
-                        },
-                        onOpenGrowth: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                              builder: (_) => PregnantBabyTrackerScreen(
-                                weeksPregnant: weeks,
-                  ),
-                ),
-              );
-            },
-                      )
-                    else
-                      _NoDatesHero(onAddDates: _updatePregnancy),
-                    Container(
-                      width: double.infinity,
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            _HomePeach.bgDeep,
-                            _HomePeach.bgMid,
-                            _HomePeach.bgTop,
-                          ],
-                          stops: [0.0, 0.2, 1.0],
-                        ),
-                      ),
-                      child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 110),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const SizedBox(height: 6),
-                          const Text(
-                            'Quick Actions',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: _HomePeach.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _QuickAction(
-                                  icon: Icons.checklist_rounded,
-                                  label: 'Plan',
-                                  color: _HomePeach.magenta,
-                                  tint: const Color(0xFFFFC2D9),
-                                  onTap: () => _openTodaysPlan(),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _QuickAction(
-                                  icon: Icons.restaurant_rounded,
-                                  label: 'Diet',
-                                  color: _HomePeach.plum,
-                                  tint: const Color(0xFFE8C8F2),
-                                  onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                                        builder: (_) => PregnantDietScreen(
-                                          weeksPregnant: weeks,
-                                        ),
-                ),
-              );
-            },
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _QuickAction(
-                                  icon: Icons.alarm_rounded,
-                                  label: 'Remind',
-                                  color: _HomePeach.teal,
-                                  tint: const Color(0xFFB8E8E4),
-                                  onTap: _openReminders,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _QuickAction(
-                                  icon: Icons.healing_outlined,
-                                  label: 'Symptoms',
-                                  color: _HomePeach.plum,
-                                  tint: const Color(0xFFE8C8F2),
-                                  onTap: _openSymptoms,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          if (hasDates) ...[
-                            HomeBabyThisWeekCard(
-                              week: weeks,
-                              fruitName: size.fruitName,
-                              sizeLabel: size.sizeLabel,
-                              imageAsset: size.imageAsset,
-                              fact: growth.highlights.isNotEmpty
-                                  ? growth.highlights.first
-                                  : size.blurb,
-                              forYou: growth.momTip,
-                              onOpen: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                                    builder: (_) => PregnantBabySizeGuideScreen(
+                          if (hasDates)
+                            _HomeBabyHero(
+                              displayDay: displayDay,
+                              todayDay: todayDay,
+                              onUpdateDue: _updatePregnancy,
+                              onSelectDay: (day) {
+                                setState(() => _browseDay = day);
+                              },
+                              onOpenGrowth: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => PregnantBabyTrackerScreen(
                                       weeksPregnant: weeks,
-                  ),
-                ),
-              );
-            },
-          ),
-                            const SizedBox(height: 12),
-                          ],
-                          _TodaysPlanStrip(
-                            waterGlasses: _waterGlasses,
-                            waterGoal: _waterGoal,
-                            tabletsTaken: _vitaminsTaken,
-                            tabletsTotal: _vitaminsTotal <= 0 ? 3 : _vitaminsTotal,
-                            onViewAll: () => _openTodaysPlan(),
-                            onOpenWater: _openWaterTracker,
-                            onToggleWater: _addWaterGlass,
-                            onOpenTablet: _openVitamins,
-                            onToggleTablet: _openVitamins,
-                            onOpenMeal: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => PregnantDietScreen(
-                                    weeksPregnant: weeks,
-                                  ),
-                                ),
-                              );
-                            },
-                            onToggleMeal: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => PregnantDietScreen(
-                                    weeksPregnant: weeks,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          _UpcomingCheckupCard(
-                            title: !hasDates
-                                ? 'Log your dates first'
-                                : _nextCheckup == null
-                                    ? 'Prenatal Checkup'
-                                    : (_nextCheckup!['title']?.toString() ??
-                                        'Prenatal Checkup'),
-                            whenLabel: !hasDates
-                                ? 'Add your due date to plan checkups'
-                                : _nextCheckup == null
-                                    ? 'Tap to schedule your checkup'
-                                    : _checkupSubtitle(_nextCheckup!),
-                            hasAppointment:
-                                hasDates && _nextCheckup != null,
-                            onOpen: _openCheckups,
-                          ),
-                          if (hasDates) ...[
-                            const SizedBox(height: 26),
-                            _SectionHeader(
-                              title: 'This week',
-                              action: focus.weekLabel,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              focus.headline,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                height: 1.4,
-                                fontWeight: FontWeight.w600,
-                                color: _HomePeach.inkSoft,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                Row(
-                  children: [
-                                for (var i = 0;
-                                    i < focus.items.length;
-                                    i++) ...[
-                                  if (i > 0) const SizedBox(width: 10),
-                                  Expanded(
-                                    child: _FocusCard(
-                                      icon: focus.items[i].icon,
-                                      imageAsset: focus.items[i].imageAsset,
-                                      title: focus.items[i].title,
-                                      subtitle: focus.items[i].subtitle,
-                                      color: focus.items[i].color,
-                                      background: focus.items[i].background,
-                                      onTap: () => _openWeekFocus(
-                                        context,
-                                        focus.items[i],
-                                        weeks,
-                                      ),
                                     ),
                                   ),
+                                );
+                              },
+                            )
+                          else
+                            _NoDatesHero(onAddDates: _updatePregnancy),
+                          Container(
+                            width: double.infinity,
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  _HomePeach.bgDeep,
+                                  _HomePeach.bgMid,
+                                  _HomePeach.bgTop,
                                 ],
-                              ],
+                                stops: [0.0, 0.2, 1.0],
+                              ),
                             ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    ),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                8,
+                                20,
+                                110,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Quick Actions',
+                                    style: TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                      color: _HomePeach.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _QuickAction(
+                                          icon: Icons.checklist_rounded,
+                                          label: 'Plan',
+                                          color: _HomePeach.magenta,
+                                          tint: const Color(0xFFFFC2D9),
+                                          onTap: () => _openTodaysPlan(),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: _QuickAction(
+                                          icon: Icons.restaurant_rounded,
+                                          label: 'Diet',
+                                          color: _HomePeach.plum,
+                                          tint: const Color(0xFFE8C8F2),
+                                          onTap: () {
+                                            Navigator.of(context).push(
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    PregnantDietScreen(
+                                                      weeksPregnant: weeks,
+                                                    ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: _QuickAction(
+                                          icon: Icons.alarm_rounded,
+                                          label: 'Remind',
+                                          color: _HomePeach.teal,
+                                          tint: const Color(0xFFB8E8E4),
+                                          onTap: _openReminders,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: _QuickAction(
+                                          icon: Icons.healing_outlined,
+                                          label: 'Symptoms',
+                                          color: _HomePeach.plum,
+                                          tint: const Color(0xFFE8C8F2),
+                                          onTap: _openSymptoms,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 16),
+                                  if (hasDates) ...[
+                                    HomeBabyThisWeekCard(
+                                      week: weeks,
+                                      fruitName: size.fruitName,
+                                      sizeLabel: size.sizeLabel,
+                                      imageAsset: size.imageAsset,
+                                      fact: growth.highlights.isNotEmpty
+                                          ? growth.highlights.first
+                                          : size.blurb,
+                                      forYou: growth.momTip,
+                                      onOpen: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                PregnantBabySizeGuideScreen(
+                                                  weeksPregnant: weeks,
+                                                ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(height: 12),
+                                  ],
+                                  _TodaysPlanStrip(
+                                    waterGlasses: _waterGlasses,
+                                    waterGoal: _waterGoal,
+                                    tabletsTaken: _vitaminsTaken,
+                                    tabletsTotal: _vitaminsTotal <= 0
+                                        ? 3
+                                        : _vitaminsTotal,
+                                    onViewAll: () => _openTodaysPlan(),
+                                    onOpenWater: _openWaterTracker,
+                                    onToggleWater: _addWaterGlass,
+                                    onOpenTablet: _openVitamins,
+                                    onToggleTablet: _openVitamins,
+                                    onOpenMeal: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => PregnantDietScreen(
+                                            weeksPregnant: weeks,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    onToggleMeal: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => PregnantDietScreen(
+                                            weeksPregnant: weeks,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _UpcomingCheckupCard(
+                                    title: !hasDates
+                                        ? 'Log your dates first'
+                                        : _nextCheckup == null
+                                        ? 'Prenatal Checkup'
+                                        : (_nextCheckup!['title']?.toString() ??
+                                              'Prenatal Checkup'),
+                                    whenLabel: !hasDates
+                                        ? 'Add your due date to plan checkups'
+                                        : _nextCheckup == null
+                                        ? 'Tap to schedule your checkup'
+                                        : _checkupSubtitle(_nextCheckup!),
+                                    hasAppointment:
+                                        hasDates && _nextCheckup != null,
+                                    onOpen: _openCheckups,
+                                  ),
+                                  if (hasDates) ...[
+                                    const SizedBox(height: 26),
+                                    _SectionHeader(
+                                      title: 'This week',
+                                      action: focus.weekLabel,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      focus.headline,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        height: 1.4,
+                                        fontWeight: FontWeight.w600,
+                                        color: _HomePeach.inkSoft,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Row(
+                                      children: [
+                                        for (
+                                          var i = 0;
+                                          i < focus.items.length;
+                                          i++
+                                        ) ...[
+                                          if (i > 0) const SizedBox(width: 10),
+                                          Expanded(
+                                            child: _FocusCard(
+                                              icon: focus.items[i].icon,
+                                              imageAsset:
+                                                  focus.items[i].imageAsset,
+                                              title: focus.items[i].title,
+                                              subtitle: focus.items[i].subtitle,
+                                              color: focus.items[i].color,
+                                              background:
+                                                  focus.items[i].background,
+                                              onTap: () => _openWeekFocus(
+                                                context,
+                                                focus.items[i],
+                                                weeks,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -738,15 +749,11 @@ class _NoDatesHeroState extends State<_NoDatesHero>
     return Container(
       width: double.infinity,
       height: 420,
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            _HomePeach.bgTop,
-            _HomePeach.bgMid,
-            _HomePeach.bgDeep,
-          ],
+          colors: [_HomePeach.bgTop, _HomePeach.bgMid, _HomePeach.bgDeep],
         ),
       ),
       child: SafeArea(
@@ -764,8 +771,7 @@ class _NoDatesHeroState extends State<_NoDatesHero>
                   AnimatedBuilder(
                     animation: Listenable.merge([_pulse, _orbit]),
                     builder: (context, _) {
-                      final breathe =
-                          Curves.easeInOut.transform(_pulse.value);
+                      final breathe = Curves.easeInOut.transform(_pulse.value);
                       final scale = 0.94 + (breathe * 0.06);
                       return SizedBox(
                         width: 168,
@@ -790,8 +796,9 @@ class _NoDatesHeroState extends State<_NoDatesHero>
                               angle: _orbit.value * math.pi * 2,
                               child: CustomPaint(
                                 size: const Size(152, 152),
-                                painter:
-                                    _NoDatesOrbitPainter(progress: breathe),
+                                painter: _NoDatesOrbitPainter(
+                                  progress: breathe,
+                                ),
                               ),
                             ),
                             Transform.scale(
@@ -812,19 +819,19 @@ class _NoDatesHeroState extends State<_NoDatesHero>
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: _HomePeach.magenta
-                                          .withValues(alpha: 0.18),
+                                      color: _HomePeach.magenta.withValues(
+                                        alpha: 0.18,
+                                      ),
                                       blurRadius: 22,
                                       offset: const Offset(0, 10),
                                     ),
                                   ],
                                   border: Border.all(
-                                    color:
-                                        Colors.white.withValues(alpha: 0.9),
+                                    color: Colors.white.withValues(alpha: 0.9),
                                     width: 3,
-                        ),
-                      ),
-                      child: const Icon(
+                                  ),
+                                ),
+                                child: const Icon(
                                   Icons.calendar_month_rounded,
                                   size: 36,
                                   color: _HomePeach.coral,
@@ -841,31 +848,34 @@ class _NoDatesHeroState extends State<_NoDatesHero>
                                   height: 11,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: _HomePeach.magenta
-                                        .withValues(alpha: 0.85),
+                                    color: _HomePeach.magenta.withValues(
+                                      alpha: 0.85,
+                                    ),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: _HomePeach.magenta
-                                            .withValues(alpha: 0.35),
+                                        color: _HomePeach.magenta.withValues(
+                                          alpha: 0.35,
+                                        ),
                                         blurRadius: 7,
                                       ),
                                     ],
                                   ),
                                 ),
-                          ),
-                        ),
-                        Positioned(
+                              ),
+                            ),
+                            Positioned(
                               left: 28,
                               bottom: 32,
                               child: Transform.translate(
                                 offset: Offset(0, 2 - breathe * 5),
-                          child: Container(
+                                child: Container(
                                   width: 8,
                                   height: 8,
                                   decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                                    color: _HomePeach.coral
-                                        .withValues(alpha: 0.75),
+                                    shape: BoxShape.circle,
+                                    color: _HomePeach.coral.withValues(
+                                      alpha: 0.75,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -878,8 +888,8 @@ class _NoDatesHeroState extends State<_NoDatesHero>
                   const SizedBox(height: 18),
                   const Text(
                     'Log your last period',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w900,
                       color: _HomePeach.ink,
@@ -895,10 +905,10 @@ class _NoDatesHeroState extends State<_NoDatesHero>
                       height: 1.45,
                       fontWeight: FontWeight.w500,
                       color: _HomePeach.inkSoft,
-                          ),
-                        ),
-                      ],
                     ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1057,7 +1067,7 @@ class _PinnedHomeAppBar extends StatelessWidget {
       // Same peach as the fetus/womb top so bar + body read as one surface.
       color: _HomePeach.bgTop,
       child: Row(
-                                        children: [
+        children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1085,16 +1095,16 @@ class _PinnedHomeAppBar extends StatelessWidget {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
+                    style: TextStyle(
                       fontSize: 12 - (t * 0.4),
                       fontWeight: FontWeight.w600,
                       color: _HomePeach.inkSoft,
                     ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (browsing) ...[
             TextButton(
               onPressed: onJumpToToday,
@@ -1106,10 +1116,7 @@ class _PinnedHomeAppBar extends StatelessWidget {
               ),
               child: const Text(
                 'Today',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                ),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
               ),
             ),
             const SizedBox(width: 4),
@@ -1148,9 +1155,7 @@ class _HeroGlassButton extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Material(
-          color: solid
-              ? Colors.white
-              : Colors.white.withValues(alpha: 0.72),
+          color: solid ? Colors.white : Colors.white.withValues(alpha: 0.72),
           elevation: solid ? 1.5 : 0,
           shadowColor: _HomePeach.coral.withValues(alpha: 0.25),
           shape: const CircleBorder(),
@@ -1171,20 +1176,20 @@ class _HeroGlassButton extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               decoration: BoxDecoration(
-                                color: AppColors.magenta,
+                color: AppColors.magenta,
                 borderRadius: BorderRadius.circular(99),
               ),
               child: Text(
                 badge!,
-                              style: const TextStyle(
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 9,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-                              ),
-                            ),
-                          ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1245,10 +1250,7 @@ class _TodaysPlanStrip extends StatelessWidget {
               ),
               child: const Text(
                 'View All',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
               ),
             ),
           ],
@@ -1406,11 +1408,7 @@ class _PregPlanCard extends StatelessWidget {
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.title,
-    this.action,
-    this.onAction = null,
-  });
+  const _SectionHeader({required this.title, this.action, this.onAction});
 
   final String title;
   final String? action;
@@ -1435,7 +1433,7 @@ class _SectionHeader extends StatelessWidget {
             onTap: onAction,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                        decoration: BoxDecoration(
+              decoration: BoxDecoration(
                 color: _HomePeach.magenta,
                 borderRadius: BorderRadius.circular(99),
                 boxShadow: [
@@ -1454,9 +1452,9 @@ class _SectionHeader extends StatelessWidget {
                   color: Colors.white,
                 ),
               ),
-                        ),
-                      ),
-                    ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1502,7 +1500,7 @@ class _TodayTasksPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-                  children: [
+            children: [
               const Expanded(
                 child: Text(
                   "Today's tasks",
@@ -1530,41 +1528,38 @@ class _TodayTasksPanel extends StatelessWidget {
                 ),
                 child: const Text(
                   'See all',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                 ),
-                    ),
-                  ],
-                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
           Row(
-                        children: [
-                          Expanded(
+            children: [
+              Expanded(
                 child: Text(
                   remaining == 0
                       ? 'All done — nice work'
                       : '$completed of $total done · $remaining left',
-                                  style: const TextStyle(
+                  style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: _HomePeach.inkSoft,
                   ),
                 ),
               ),
-                                Text(
+              Text(
                 '$percent%',
-                                  style: const TextStyle(
-                                    fontSize: 13,
+                style: const TextStyle(
+                  fontSize: 13,
                   fontWeight: FontWeight.w800,
                   color: _HomePeach.magenta,
-                                  ),
-                                ),
-                              ],
-                            ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
-                          ClipRRect(
+          ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: LinearProgressIndicator(
               value: value,
@@ -1575,10 +1570,7 @@ class _TodayTasksPanel extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           for (var i = 0; i < tasks.length; i++) ...[
-            _HomeTaskRow(
-              task: tasks[i],
-              onToggle: () => onToggle(tasks[i]),
-            ),
+            _HomeTaskRow(task: tasks[i], onToggle: () => onToggle(tasks[i])),
             if (i < tasks.length - 1) const SizedBox(height: 8),
           ],
         ],
@@ -1601,11 +1593,7 @@ class _TodayTipCard extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            _HomePeach.bgDeep,
-            _HomePeach.warm,
-            _HomePeach.coral,
-          ],
+          colors: [_HomePeach.bgDeep, _HomePeach.warm, _HomePeach.coral],
         ),
         boxShadow: [
           BoxShadow(
@@ -1615,39 +1603,39 @@ class _TodayTipCard extends StatelessWidget {
           ),
         ],
       ),
-                      child: Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
+        children: [
+          Container(
             width: 42,
             height: 42,
-                            decoration: BoxDecoration(
+            decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.28),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: const Icon(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
               Icons.auto_awesome_rounded,
               color: Colors.white,
               size: 22,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
                   "Today's tip",
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w900,
                     color: Colors.white.withValues(alpha: 0.95),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
                   tip,
-                                  style: const TextStyle(
+                  style: const TextStyle(
                     fontSize: 14,
                     height: 1.4,
                     fontWeight: FontWeight.w700,
@@ -1665,10 +1653,10 @@ class _TodayTipCard extends StatelessWidget {
               width: 58,
               height: 58,
               fit: BoxFit.cover,
-                                  ),
-                                ),
-                              ],
-                            ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1706,10 +1694,7 @@ class _FeatureTile extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
-              colors: [
-                tint,
-                Color.lerp(tint, const Color(0xFFFFF1E8), 0.55)!,
-              ],
+              colors: [tint, Color.lerp(tint, const Color(0xFFFFF1E8), 0.55)!],
             ),
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: accent, width: 1.6),
@@ -1718,9 +1703,9 @@ class _FeatureTile extends StatelessWidget {
                 color: accent.withValues(alpha: 0.22),
                 blurRadius: 16,
                 offset: const Offset(0, 7),
-                          ),
-                        ],
-                      ),
+              ),
+            ],
+          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(
@@ -1748,23 +1733,23 @@ class _FeatureTile extends StatelessWidget {
                     ),
                   )
                 else
-                Container(
+                  Container(
                     width: 58,
                     height: 58,
-                  decoration: BoxDecoration(
+                    decoration: BoxDecoration(
                       color: tint,
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Icon(
                       icon ?? Icons.chevron_right_rounded,
                       color: accent,
-                  ),
+                    ),
                   ),
                 const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
                         title,
                         style: const TextStyle(
@@ -1774,11 +1759,11 @@ class _FeatureTile extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 3),
-                            Text(
+                      Text(
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                        style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: _HomePeach.inkSoft,
@@ -1817,10 +1802,10 @@ class _FeatureTile extends StatelessWidget {
                     Icons.arrow_forward_rounded,
                     size: 17,
                     color: Colors.white,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1829,10 +1814,7 @@ class _FeatureTile extends StatelessWidget {
 }
 
 class _HomeTaskRow extends StatelessWidget {
-  const _HomeTaskRow({
-    required this.task,
-    required this.onToggle,
-  });
+  const _HomeTaskRow({required this.task, required this.onToggle});
 
   final PregnantHomeTask task;
   final VoidCallback onToggle;
@@ -1859,13 +1841,13 @@ class _HomeTaskRow extends StatelessWidget {
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-      child: Row(
-        children: [
+            child: Row(
+              children: [
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   width: 26,
                   height: 26,
-            decoration: BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: done ? _HomePeach.green : Colors.transparent,
                     border: Border.all(
@@ -1882,35 +1864,34 @@ class _HomeTaskRow extends StatelessWidget {
                       : null,
                 ),
                 const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
                         task.title,
                         style: TextStyle(
                           fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w700,
                           color: _HomePeach.ink,
-                          decoration:
-                              done ? TextDecoration.lineThrough : null,
+                          decoration: done ? TextDecoration.lineThrough : null,
                           decorationColor: _HomePeach.inkSoft,
-                  ),
-                ),
+                        ),
+                      ),
                       const SizedBox(height: 2),
-                Text(
+                      Text(
                         task.subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                           color: _HomePeach.inkSoft,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
                 const SizedBox(width: 8),
                 Container(
                   width: 40,
@@ -2080,18 +2061,18 @@ class _QuickAction extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-      onTap: onTap,
+        onTap: onTap,
         borderRadius: BorderRadius.circular(20),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(
-          children: [
-            Container(
+          child: Column(
+            children: [
+              Container(
                 width: 60,
                 height: 60,
-              decoration: BoxDecoration(
+                decoration: BoxDecoration(
                   color: tint,
-                shape: BoxShape.circle,
+                  shape: BoxShape.circle,
                   border: Border.all(color: color, width: 2.2),
                   boxShadow: [
                     BoxShadow(
@@ -2104,16 +2085,16 @@ class _QuickAction extends StatelessWidget {
                 child: Icon(icon, color: color, size: 26),
               ),
               const SizedBox(height: 8),
-            Text(
-              label,
-              textAlign: TextAlign.center,
+              Text(
+                label,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w900,
                   color: color,
+                ),
               ),
-            ),
-          ],
+            ],
           ),
         ),
       ),
@@ -2160,56 +2141,51 @@ class _FocusCard extends StatelessWidget {
               ),
             ],
           ),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Container(
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: color.withValues(alpha: 0.35),
-                    ),
+                    border: Border.all(color: color.withValues(alpha: 0.35)),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: imageAsset != null
                       ? Image.asset(
                           imageAsset!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Icon(
-                            icon,
-                            color: color,
-                            size: 22,
-                          ),
+                          errorBuilder: (_, _, _) =>
+                              Icon(icon, color: color, size: 22),
                         )
                       : Icon(icon, color: color, size: 22),
                 ),
                 const SizedBox(height: 12),
-              Text(
-                title,
-                style: const TextStyle(
+                Text(
+                  title,
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w900,
                     color: _HomePeach.ink,
                   ),
                 ),
                 const SizedBox(height: 4),
-              Text(
-                subtitle,
+                Text(
+                  subtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                  fontSize: 12,
+                    fontSize: 12,
                     height: 1.3,
                     color: color,
                     fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-            ],
+              ],
             ),
           ),
         ),
@@ -2252,10 +2228,7 @@ class _WeekFocusActivityScreen extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
                 gradient: LinearGradient(
-                  colors: [
-                    item.background,
-                    AppColors.white,
-                  ],
+                  colors: [item.background, AppColors.white],
                 ),
                 border: Border.all(color: item.color.withValues(alpha: 0.22)),
               ),
@@ -2280,16 +2253,16 @@ class _WeekFocusActivityScreen extends StatelessWidget {
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
+                      children: [
+                        Text(
                           'Week $weeksPregnant',
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w800,
                             color: item.color,
-              ),
-            ),
-            const SizedBox(height: 4),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
                         Text(
                           item.title,
                           style: const TextStyle(
@@ -2346,9 +2319,9 @@ class _WeekFocusActivityScreen extends StatelessWidget {
               height: 52,
               child: FilledButton(
                 onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => destination),
-                  );
+                  Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute(builder: (_) => destination));
                 },
                 style: FilledButton.styleFrom(
                   backgroundColor: item.color,

@@ -78,12 +78,67 @@ class _NewMotherMyOffersScreenState extends State<NewMotherMyOffersScreen> {
           initialLatitude: offer.latitude,
           initialLongitude: offer.longitude,
           initialPlaceLabel: offer.placeLabel,
+          initialStoreName: offer.displayStore,
+          initialSubcategory: offer.subcategory,
+          initialDiscountType: offer.discountType,
+          initialDiscountValue: offer.discountValue,
+          initialOriginalPrice: offer.originalPrice,
+          initialStartsAtMs: offer.startsAtMs,
+          initialExpiresAtMs: offer.expiresAtMs,
+          initialTerms: offer.terms,
         ),
       ),
     );
     if (saved == true) {
       _changed = true;
       await _load();
+    }
+  }
+
+  Future<void> _toggleActive(NmLocalOffer offer) async {
+    try {
+      await UserRepository.instance.setLocalOfferActive(
+        offerId: offer.id,
+        active: offer.status == 'inactive',
+      );
+      _changed = true;
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _delete(NmLocalOffer offer) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this offer?'),
+        content: Text(offer.title),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await UserRepository.instance.deleteLocalOffer(offer.id);
+      _changed = true;
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
     }
   }
 
@@ -193,6 +248,8 @@ class _NewMotherMyOffersScreenState extends State<NewMotherMyOffersScreen> {
                                 .toList(),
                             onEdit: () => _edit(offer),
                             onOpenRequest: _openRequest,
+                            onToggleActive: () => _toggleActive(offer),
+                            onDelete: () => _delete(offer),
                           ),
                           const SizedBox(height: 12),
                         ],
@@ -237,12 +294,16 @@ class _OfferEditorCard extends StatelessWidget {
     required this.requests,
     required this.onEdit,
     required this.onOpenRequest,
+    required this.onToggleActive,
+    required this.onDelete,
   });
 
   final NmLocalOffer offer;
   final List<NmSupportRequest> requests;
   final VoidCallback onEdit;
   final ValueChanged<NmSupportRequest> onOpenRequest;
+  final VoidCallback onToggleActive;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -321,21 +382,48 @@ class _OfferEditorCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: OutlinedButton.icon(
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const Text(
-                'Edit',
-                style: TextStyle(fontWeight: FontWeight.w800),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: onToggleActive,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.magenta,
+                  side: const BorderSide(color: AppColors.magenta),
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(
+                  offer.status == 'inactive' ? 'Activate' : 'Deactivate',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
               ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.magenta,
-                side: const BorderSide(color: AppColors.magenta),
-                visualDensity: VisualDensity.compact,
+              OutlinedButton.icon(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text(
+                  'Edit',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.magenta,
+                  side: const BorderSide(color: AppColors.magenta),
+                  visualDensity: VisualDensity.compact,
+                ),
               ),
-            ),
+              OutlinedButton(
+                onPressed: onDelete,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.magenta,
+                  side: const BorderSide(color: AppColors.magenta),
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: const Text(
+                  'Delete',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
           ),
           const Divider(height: 16),
           Text(

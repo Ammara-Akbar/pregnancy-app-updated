@@ -14,6 +14,10 @@ class CreateCommunityPostScreen extends StatefulWidget {
     this.groupNames = const [],
     this.groupIdsByName = const {},
     this.initialGroup,
+    this.postId,
+    this.initialBody,
+    this.initialPostType,
+    this.initialMedia = const [],
   });
 
   final String journeyType;
@@ -21,6 +25,10 @@ class CreateCommunityPostScreen extends StatefulWidget {
   final List<String> groupNames;
   final Map<String, String> groupIdsByName;
   final String? initialGroup;
+  final String? postId;
+  final String? initialBody;
+  final String? initialPostType;
+  final List<String> initialMedia;
 
   @override
   State<CreateCommunityPostScreen> createState() =>
@@ -58,6 +66,9 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
       widget.journeyId ??
       (_isNewMother ? 'new_mother' : 'pregnant');
 
+  bool get _editing =>
+      widget.postId != null && widget.postId!.trim().isNotEmpty;
+
   String get _hintText => _isNewMother
       ? 'Share a feeding tip, sleep question, or postpartum win…'
       : 'Ask a question, share a tip, or write about your week…';
@@ -65,6 +76,16 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
   @override
   void initState() {
     super.initState();
+    final initialBody = widget.initialBody?.trim();
+    if (initialBody != null && initialBody.isNotEmpty) {
+      _body.text = initialBody;
+    }
+    _type = switch (widget.initialPostType) {
+      'tip' => CreatePostType.tip,
+      'experience' => CreatePostType.experience,
+      _ => CreatePostType.question,
+    };
+    _media.addAll(widget.initialMedia.take(4));
     final options = _groupOptions;
     final preferred = widget.initialGroup?.trim();
     if (preferred != null &&
@@ -95,6 +116,7 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
     }
 
     add(_fallbackGroup);
+    add(widget.initialGroup ?? '');
     for (final g in widget.groupNames) {
       add(g);
     }
@@ -139,20 +161,32 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
         CreatePostType.experience => 'experience',
         CreatePostType.question => 'question',
       };
-      await UserRepository.instance.createCommunityPost(
-        journeyId: _journeyId,
-        journeyType: widget.journeyType,
-        body: text,
-        postType: postType,
-        groupTitle: _postTo,
-        groupId: widget.groupIdsByName[_postTo] ?? '',
-        mediaAssets: List<String>.of(_media),
-      );
+      if (_editing) {
+        await UserRepository.instance.updateCommunityPost(
+          journeyType: widget.journeyType,
+          postId: widget.postId!.trim(),
+          body: text,
+          postType: postType,
+          groupTitle: _postTo,
+          groupId: widget.groupIdsByName[_postTo] ?? '',
+          mediaAssets: List<String>.of(_media),
+        );
+      } else {
+        await UserRepository.instance.createCommunityPost(
+          journeyId: _journeyId,
+          journeyType: widget.journeyType,
+          body: text,
+          postType: postType,
+          groupTitle: _postTo,
+          groupId: widget.groupIdsByName[_postTo] ?? '',
+          mediaAssets: List<String>.of(_media),
+        );
+      }
       if (!mounted) return;
       Navigator.of(context).pop(true);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Posted to $_postTo'),
+          content: Text(_editing ? 'Post updated' : 'Posted to $_postTo'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -174,6 +208,7 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
     final options = _groupOptions;
     final selectedGroup =
         options.contains(_postTo) ? _postTo : options.first;
+    final letters = _body.text.trim().length;
 
     return Scaffold(
       backgroundColor: AppColors.softPink,
@@ -181,185 +216,284 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-              child: SizedBox(
-                height: 48,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    const Text(
-                      'Create Post',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: IconButton(
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          size: 20,
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              padding: const EdgeInsets.fromLTRB(4, 4, 16, 0),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      _TypePill(
-                        label: 'Question',
-                        selected: _type == CreatePostType.question,
-                        onTap: () =>
-                            setState(() => _type = CreatePostType.question),
-                      ),
-                      const SizedBox(width: 10),
-                      _TypePill(
-                        label: 'Tip',
-                        selected: _type == CreatePostType.tip,
-                        onTap: () =>
-                            setState(() => _type = CreatePostType.tip),
-                      ),
-                      const SizedBox(width: 10),
-                      _TypePill(
-                        label: 'Experience',
-                        selected: _type == CreatePostType.experience,
-                        onTap: () => setState(
-                          () => _type = CreatePostType.experience,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  TextField(
-                    controller: _body,
-                    maxLines: 6,
-                    minLines: 5,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: _hintText,
-                      hintStyle: const TextStyle(
-                        color: AppColors.textMuted,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      filled: true,
-                      fillColor: AppColors.white,
-                      contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide(
-                          color: Colors.grey.shade300,
-                        ),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide(
-                          color: Colors.grey.shade300,
-                        ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(
-                          color: AppColors.magenta,
-                          width: 1.4,
-                        ),
-                      ),
-                    ),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      height: 1.45,
-                      fontWeight: FontWeight.w500,
+                  IconButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 20,
                       color: AppColors.textDark,
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    height: 72,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (var i = 0; i < _media.length; i++) ...[
-                          _MediaThumb(
-                            asset: _media[i],
-                            onRemove: () => _removeMedia(i),
+                        Text(
+                          _editing ? 'Edit post' : 'Create post',
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textDark,
+                            letterSpacing: -0.3,
                           ),
-                          const SizedBox(width: 10),
-                        ],
-                        _AddMediaButton(onTap: _addMedia),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _editing
+                              ? 'Update what you shared'
+                              : 'Share something with your community',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      const Text(
-                        'Post to:',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF3F3F5),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: selectedGroup,
-                              isExpanded: true,
-                              icon: const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                color: AppColors.textMuted,
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textDark,
-                              ),
-                              items: [
-                                for (final g in options)
-                                  DropdownMenuItem(
-                                    value: g,
-                                    child: Text(
-                                      g,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (v) {
-                                if (v == null) return;
-                                setState(() => _postTo = v);
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
             ),
-            Padding(
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.ringPink),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _TypePill(
+                            label: 'Question',
+                            icon: Icons.help_outline_rounded,
+                            selected: _type == CreatePostType.question,
+                            onTap: () => setState(
+                              () => _type = CreatePostType.question,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: _TypePill(
+                            label: 'Tip',
+                            icon: Icons.lightbulb_outline_rounded,
+                            selected: _type == CreatePostType.tip,
+                            onTap: () =>
+                                setState(() => _type = CreatePostType.tip),
+                          ),
+                        ),
+                        Expanded(
+                          child: _TypePill(
+                            label: 'Experience',
+                            icon: Icons.auto_stories_outlined,
+                            selected: _type == CreatePostType.experience,
+                            onTap: () => setState(
+                              () => _type = CreatePostType.experience,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.ringPink),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Your post',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        TextField(
+                          controller: _body,
+                          maxLines: 7,
+                          minLines: 6,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: _hintText,
+                            hintStyle: const TextStyle(
+                              color: AppColors.skipGrey,
+                              fontWeight: FontWeight.w500,
+                              height: 1.4,
+                            ),
+                            filled: false,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                            ),
+                          ),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            height: 1.45,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            '$letters/2000',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: letters > 2000
+                                  ? AppColors.magenta
+                                  : AppColors.skipGrey,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.ringPink),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Text(
+                              'Photos',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textDark,
+                              ),
+                            ),
+                            Spacer(),
+                            Text(
+                              'Optional · up to 4',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 84,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              for (var i = 0; i < _media.length; i++) ...[
+                                _MediaThumb(
+                                  asset: _media[i],
+                                  onRemove: () => _removeMedia(i),
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              _AddMediaButton(onTap: _addMedia),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.ringPink),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Share with',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.groups_rounded,
+                              size: 20,
+                              color: AppColors.magenta,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<String>(
+                                  value: selectedGroup,
+                                  isExpanded: true,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    color: AppColors.magenta,
+                                  ),
+                                  borderRadius: BorderRadius.circular(16),
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textDark,
+                                  ),
+                                  items: [
+                                    for (final g in options)
+                                      DropdownMenuItem(
+                                        value: g,
+                                        child: Text(
+                                          g,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v == null) return;
+                                    setState(() => _postTo = v);
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              decoration: const BoxDecoration(
+                color: AppColors.white,
+                border: Border(
+                  top: BorderSide(color: AppColors.ringPink),
+                ),
+              ),
               padding: EdgeInsets.fromLTRB(
-                20,
-                8,
-                20,
-                16 + MediaQuery.paddingOf(context).bottom,
+                16,
+                12,
+                16,
+                12 + MediaQuery.paddingOf(context).bottom,
               ),
               child: SizedBox(
                 width: double.infinity,
@@ -373,7 +507,7 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
                         AppColors.magenta.withValues(alpha: 0.55),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(28),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                   ),
                   child: _posting
@@ -385,10 +519,12 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
                             color: AppColors.white,
                           ),
                         )
-                      : const Text(
-                          'Post',
-                          style: TextStyle(
-                            fontSize: 17,
+                      : Text(
+                          _editing ? 'Save changes' : 'Post to $selectedGroup',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -405,37 +541,45 @@ class _CreateCommunityPostScreenState extends State<CreateCommunityPostScreen> {
 class _TypePill extends StatelessWidget {
   const _TypePill({
     required this.label,
+    required this.icon,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
+  final IconData icon;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? AppColors.magenta : const Color(0xFFF0F0F2),
-      borderRadius: BorderRadius.circular(12),
+      color: selected ? AppColors.magenta : Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? AppColors.magenta : const Color(0xFFE4E4E8),
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: selected ? AppColors.white : AppColors.textDark,
-            ),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: selected ? AppColors.white : AppColors.magenta,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? AppColors.white : AppColors.textDark,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -458,15 +602,15 @@ class _MediaThumb extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           child: Image.asset(
             asset,
-            width: 72,
-            height: 72,
+            width: 84,
+            height: 84,
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => Container(
-              width: 72,
-              height: 72,
+              width: 84,
+              height: 84,
               color: AppColors.blush,
               alignment: Alignment.center,
               child: const Icon(
@@ -477,17 +621,21 @@ class _MediaThumb extends StatelessWidget {
           ),
         ),
         Positioned(
-          top: -6,
-          right: -6,
+          top: 4,
+          right: 4,
           child: Material(
-            color: AppColors.textDark.withValues(alpha: 0.72),
+            color: AppColors.white,
             shape: const CircleBorder(),
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: onRemove,
               child: const Padding(
-                padding: EdgeInsets.all(3),
-                child: Icon(Icons.close_rounded, size: 14, color: Colors.white),
+                padding: EdgeInsets.all(2),
+                child: Icon(
+                  Icons.close_rounded,
+                  size: 14,
+                  color: AppColors.magenta,
+                ),
               ),
             ),
           ),
@@ -505,67 +653,35 @@ class _AddMediaButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.transparent,
+      color: AppColors.blush,
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: CustomPaint(
-          painter: _DashedRRectPainter(
-            color: Colors.grey.shade400,
-            radius: 12,
-          ),
-          child: const SizedBox(
-            width: 72,
-            height: 72,
-            child: Center(
-              child: Icon(
+        borderRadius: BorderRadius.circular(16),
+        child: const SizedBox(
+          width: 84,
+          height: 84,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
                 Icons.add_rounded,
-                size: 28,
-                color: AppColors.textMuted,
+                size: 26,
+                color: AppColors.magenta,
               ),
-            ),
+              SizedBox(height: 2),
+              Text(
+                'Add',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.magenta,
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
-  }
-}
-
-class _DashedRRectPainter extends CustomPainter {
-  _DashedRRectPainter({
-    required this.color,
-    required this.radius,
-  });
-
-  final Color color;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
-
-    final rrect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(1, 1, size.width - 2, size.height - 2),
-      Radius.circular(radius),
-    );
-    final path = Path()..addRRect(rrect);
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      const dash = 5.0;
-      const gap = 4.0;
-      while (distance < metric.length) {
-        final next = (distance + dash).clamp(0.0, metric.length);
-        canvas.drawPath(metric.extractPath(distance, next), paint);
-        distance = next + gap;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedRRectPainter oldDelegate) {
-    return oldDelegate.color != color || oldDelegate.radius != radius;
   }
 }

@@ -13,6 +13,7 @@ Future<int?> showCommunityPostCommentsSheet({
   required String postBody,
   required String authorName,
   int initialCommentsCount = 0,
+  ValueChanged<int>? onLiveCount,
 }) {
   return showModalBottomSheet<int>(
     context: context,
@@ -28,6 +29,7 @@ Future<int?> showCommunityPostCommentsSheet({
         postBody: postBody,
         authorName: authorName,
         initialCommentsCount: initialCommentsCount,
+        onLiveCount: onLiveCount,
       );
     },
   );
@@ -40,6 +42,7 @@ class _CommunityPostCommentsSheet extends StatefulWidget {
     required this.postBody,
     required this.authorName,
     required this.initialCommentsCount,
+    this.onLiveCount,
   });
 
   final String postId;
@@ -47,6 +50,7 @@ class _CommunityPostCommentsSheet extends StatefulWidget {
   final String postBody;
   final String authorName;
   final int initialCommentsCount;
+  final ValueChanged<int>? onLiveCount;
 
   @override
   State<_CommunityPostCommentsSheet> createState() =>
@@ -58,22 +62,53 @@ class _CommunityPostCommentsSheetState
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final _focus = FocusNode();
-  StreamSubscription<List<Map<String, dynamic>>>? _sub;
+  StreamSubscription<({List<Map<String, dynamic>> comments, bool fromCache})>?
+      _sub;
   List<Map<String, dynamic>> _comments = const [];
   bool _loading = true;
+  bool _failed = false;
   bool _sending = false;
+  int _shown = 0;
+  static const _commentLimit = 200;
 
   @override
   void initState() {
     super.initState();
+    _shown = widget.initialCommentsCount;
+    UserRepository.instance.markCommunityAlertsSeen(
+      journeyId: widget.journeyType,
+      screen: 'posts',
+      sourceId: widget.postId,
+    );
     _sub = UserRepository.instance
-        .watchCommunityPostComments(postId: widget.postId)
-        .listen((rows) {
+        .watchCommunityPostComments(
+          postId: widget.postId,
+          limit: _commentLimit,
+        )
+        .listen((update) {
       if (!mounted) return;
+      final rows = update.comments;
+      if (update.fromCache && rows.isEmpty && widget.initialCommentsCount > 0) {
+        return;
+      }
+      final raise = !update.fromCache &&
+          rows.length < _commentLimit &&
+          rows.length > _shown;
       setState(() {
         _comments = rows;
         _loading = false;
+        _failed = false;
+        if (raise) _shown = rows.length;
       });
+      if (raise) {
+        widget.onLiveCount?.call(rows.length);
+        UserRepository.instance
+            .alignCommunityPostCommentCount(
+              postId: widget.postId,
+              count: rows.length,
+            )
+            .catchError((_) {});
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_scroll.hasClients) return;
         _scroll.animateTo(
@@ -84,7 +119,10 @@ class _CommunityPostCommentsSheetState
       });
     }, onError: (_) {
       if (!mounted) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
     });
   }
 
@@ -128,6 +166,8 @@ class _CommunityPostCommentsSheetState
         text: text,
       );
       if (!mounted) return;
+      setState(() => _shown++);
+      widget.onLiveCount?.call(_shown);
       _input.clear();
       _focus.requestFocus();
     } catch (e) {
@@ -150,7 +190,11 @@ class _CommunityPostCommentsSheetState
       await UserRepository.instance.deleteCommunityPostComment(
         postId: widget.postId,
         commentId: id,
+        journeyType: widget.journeyType,
       );
+      if (!mounted) return;
+      setState(() => _shown = _shown > 0 ? _shown - 1 : 0);
+      widget.onLiveCount?.call(_shown);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -166,16 +210,13 @@ class _CommunityPostCommentsSheetState
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    final count = _comments.isEmpty
-        ? widget.initialCommentsCount
-        : _comments.length;
+    final count = _shown;
 
     return PopScope(
       canPop: true,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) {
-          Navigator.of(context).pop(_comments.length);
-        }
+        if (didPop) return;
+        Navigator.of(context).pop(count);
       },
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.78,

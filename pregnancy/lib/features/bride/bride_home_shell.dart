@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/community/community_attention.dart';
 import '../../core/navigation/scroll_to_top.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
@@ -42,11 +43,26 @@ class _BrideHomeShellState extends State<BrideHomeShell> {
   List<Widget> _pages = const [];
   final List<GlobalKey> _tabKeys =
       List<GlobalKey>.generate(5, (_) => GlobalKey());
+  final _attention = CommunityAttention();
+  bool _communityDot = false;
 
   @override
   void initState() {
     super.initState();
+    _attention.attach(
+      journeyId: 'bride',
+      onDot: (hasDot) {
+        if (!mounted || hasDot == _communityDot) return;
+        setState(() => _communityDot = hasDot);
+      },
+    );
     _hydrateFromFirebase();
+  }
+
+  @override
+  void dispose() {
+    _attention.dispose();
+    super.dispose();
   }
 
   void _buildPages() {
@@ -171,10 +187,11 @@ class _BrideHomeShellState extends State<BrideHomeShell> {
             icon: Icons.grid_view_outlined,
             selectedIcon: Icons.grid_view_rounded,
           ),
-          const InstaBottomBarItem(
+          InstaBottomBarItem(
             label: 'Community',
             icon: Icons.chat_bubble_outline_rounded,
             selectedIcon: Icons.chat_bubble_rounded,
+            showDot: _communityDot,
           ),
           InstaBottomBarItem(
             label: 'Profile',
