@@ -1,38 +1,23 @@
 import 'package:flutter/foundation.dart';
 
-/// Content & cultural preference for global users.
+/// Kept for pricing helpers and legacy Firebase fields.
+/// Content is unified — the app no longer offers Desi vs International.
 enum ContentRegion { desi, international }
 
 extension ContentRegionX on ContentRegion {
-  String get label => switch (this) {
-    ContentRegion.desi => 'Desi / South Asian',
-    ContentRegion.international => 'International',
-  };
+  String get label => 'General';
 
-  String get shortLabel => switch (this) {
-    ContentRegion.desi => 'Desi',
-    ContentRegion.international => 'International',
-  };
+  String get shortLabel => 'General';
 
-  String get description => switch (this) {
-    ContentRegion.desi =>
-      'Meals, tips & guidance tailored for South Asian lifestyles.',
-    ContentRegion.international =>
-      'Meals, tips & guidance tailored for global lifestyles.',
-  };
+  String get description =>
+      'General meals, tips & guidance for everyone.';
 
-  String get currencyCode => switch (this) {
-    ContentRegion.desi => 'PKR',
-    ContentRegion.international => 'USD',
-  };
+  String get currencyCode => 'USD';
 
-  /// Converts a PKR monthly amount label into the display currency.
+  /// Converts a PKR monthly amount label into USD display currency.
   String formatMoney(String pkrAmountLabel) {
     if (pkrAmountLabel == '0') return 'Free';
     final pkr = int.tryParse(pkrAmountLabel) ?? 0;
-    if (this == ContentRegion.desi) {
-      return 'PKR $pkrAmountLabel';
-    }
     // Approx display conversion for UI mock pricing.
     final usd = (pkr / 280).round().clamp(1, 9999);
     return '\$$usd';
@@ -43,20 +28,28 @@ class UserPreferences extends ChangeNotifier {
   UserPreferences._();
   static final UserPreferences instance = UserPreferences._();
 
-  ContentRegion _region = ContentRegion.desi;
+  ContentRegion _region = ContentRegion.international;
   int _weeksPregnant = 12;
   DateTime? _dueDate;
   DateTime? _lastPeriodDate;
   DateTime? _weddingDate;
   String? _journeyId;
+  String _language = 'en';
 
-  ContentRegion get region => _region;
+  /// Always general/international — Desi vs International selection was removed.
+  ContentRegion get region => ContentRegion.international;
 
-  bool get isDesi => _region == ContentRegion.desi;
+  /// Always false so diet/tips use one general content set.
+  bool get isDesi => false;
 
   int get weeksPregnant => _weeksPregnant;
 
   String? get journeyId => _journeyId;
+
+  /// App language preference from Settings (`en` or `en_ur`).
+  String get language => _language;
+
+  bool get includeUrduTips => _language == 'en_ur';
 
   bool get isBrideJourney => _journeyId == 'bride';
 
@@ -121,8 +114,9 @@ class UserPreferences extends ChangeNotifier {
   }
 
   void setRegion(ContentRegion region) {
-    if (_region == region) return;
-    _region = region;
+    // Region selection removed — keep a single general content style.
+    if (_region == ContentRegion.international) return;
+    _region = ContentRegion.international;
     notifyListeners();
   }
 
@@ -133,6 +127,13 @@ class UserPreferences extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setLanguage(String language) {
+    final next = language == 'en_ur' ? 'en_ur' : 'en';
+    if (_language == next) return;
+    _language = next;
+    notifyListeners();
+  }
+
   /// Clears user-scoped session fields (call on sign-out / account switch).
   void clearSessionLocal() {
     _journeyId = null;
@@ -140,6 +141,7 @@ class UserPreferences extends ChangeNotifier {
     _dueDate = null;
     _lastPeriodDate = null;
     _weeksPregnant = 12;
+    _language = 'en';
     notifyListeners();
   }
 

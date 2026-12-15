@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/preferences/user_preferences.dart';
 import '../../core/theme/app_colors.dart';
 
 class BridePlanTask {
@@ -132,28 +131,19 @@ class BridePlanTask {
   }
 
   static List<BridePlanTask> get defaults {
-    final desi = UserPreferences.instance.isDesi;
     return [
       BridePlanTask(
         id: 'iron',
         title: 'Eat iron rich foods',
-        subtitle: desi
-            ? 'Add spinach, daal, and dates to today\'s meals.'
-            : 'Add leafy greens, lentils, and lean protein today.',
+        subtitle: 'Add leafy greens, lentils, and lean protein today.',
         duration: 'With meals',
         icon: Icons.rice_bowl_rounded,
         color: const Color(0xFFE07A4A),
-        steps: desi
-            ? [
-                'Include saag, daal, or chickpeas in lunch.',
-                'Add soaked almonds or dates as a snack.',
-                'Pair with lemon or orange for better iron absorption.',
-              ]
-            : [
-                'Include spinach salad or lentil soup at lunch.',
-                'Snack on nuts or an iron-fortified cereal bar.',
-                'Pair with citrus fruit for better iron absorption.',
-              ],
+        steps: const [
+          'Include spinach salad or lentil soup at lunch.',
+          'Snack on nuts or an iron-fortified cereal bar.',
+          'Pair with citrus fruit for better iron absorption.',
+        ],
         tips: const [
           'Avoid tea or coffee right with iron-rich meals.',
           'Stay consistent — small daily choices build long-term health.',

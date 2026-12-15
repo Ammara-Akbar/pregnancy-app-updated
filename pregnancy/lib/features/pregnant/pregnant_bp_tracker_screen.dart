@@ -6,6 +6,7 @@ import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
+import 'pregnant_tool_log_history_screen.dart';
 
 abstract final class _BpPeach {
   static const bgTop = AppColors.softPink;
@@ -279,6 +280,103 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
     );
   }
 
+  PregnantToolLogItem _toHistoryItem(Map<String, dynamic> reading) {
+    final at = _takenAtOf(reading);
+    final sys = (reading['systolic'] as num?)?.toInt() ?? 0;
+    final dia = (reading['diastolic'] as num?)?.toInt() ?? 0;
+    final pulse = (reading['pulse'] as num?)?.toInt() ?? 0;
+    final note = reading['note']?.toString().trim() ?? '';
+    final cat = _categorize(sys, dia);
+    return PregnantToolLogItem(
+      id: reading['id']?.toString() ??
+          'bp_${at.millisecondsSinceEpoch}',
+      at: at,
+      title: '$sys/$dia mmHg',
+      subtitle: pulse > 0
+          ? '${_timeLabel(at)} · Pulse $pulse'
+          : _timeLabel(at),
+      badge: cat.label,
+      badgeColor: cat.color,
+      details: [
+        (label: 'Reading', value: '$sys/$dia mmHg'),
+        (label: 'Category', value: cat.label),
+        if (pulse > 0) (label: 'Pulse', value: '$pulse bpm'),
+        (
+          label: 'Taken',
+          value: '${DoctorShare.date(at)} ${DoctorShare.clock(at)}',
+        ),
+        if (note.isNotEmpty) (label: 'Note', value: note),
+      ],
+      raw: reading,
+    );
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PregnantToolLogHistoryScreen(
+          title: 'BP History',
+          accent: _BpPeach.magenta,
+          background: _BpPeach.cream,
+          ink: _BpPeach.ink,
+          muted: _BpPeach.muted,
+          border: _BpPeach.border,
+          surface: _BpPeach.white,
+          emptyMessage: 'No blood pressure readings saved yet.',
+          loadLogs: () async {
+            final readings = await UserRepository.instance.getBpReadings(
+              journeyId: _journeyId,
+              limit: 120,
+            );
+            return [for (final r in readings) _toHistoryItem(r)];
+          },
+          onDelete: (item) => UserRepository.instance.deleteBpReading(
+            journeyId: _journeyId,
+            readingId: item.id,
+          ),
+          doctorReport: (items) {
+            if (items.isEmpty) return _doctorReport();
+            return DoctorReport(
+              title: 'Blood Pressure Log',
+              clinicalFocus: 'Patient-reported blood pressure readings',
+              pregnancyWeek: UserPreferences.instance.currentPregnancyWeek,
+              summary: [
+                DoctorKv('Readings included', '${items.length}'),
+                DoctorKv('Latest', items.first.title),
+              ],
+              sections: [
+                DoctorSection(
+                  title: 'Readings',
+                  tableHeaders: const [
+                    'When',
+                    'BP',
+                    'Pulse',
+                    'Category',
+                    'Note',
+                  ],
+                  tableRows: [
+                    for (final item in items)
+                      [
+                        '${DoctorShare.date(item.at)} ${DoctorShare.clock(item.at)}',
+                        item.title,
+                        '${(item.raw?['pulse'] as num?)?.toInt() ?? '—'}',
+                        item.badge ?? '—',
+                        (item.raw?['note']?.toString().trim().isNotEmpty ??
+                                false)
+                            ? item.raw!['note'].toString().trim()
+                            : '—',
+                      ],
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   Future<void> _openReadingSheet({Map<String, dynamic>? existing}) async {
     if (_saving) return;
 
@@ -428,6 +526,11 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
           ),
           actions: [
+            IconButton(
+              tooltip: 'History',
+              onPressed: _loading ? null : _openHistory,
+              icon: const Icon(Icons.history_rounded),
+            ),
             DoctorShare.appBarIcon(
               onPressed: _loading ? null : _shareWithDoctor,
               color: _BpPeach.ink,
@@ -862,7 +965,18 @@ class _PregnantBpTrackerScreenState extends State<PregnantBpTrackerScreen> {
                                             color: _BpPeach.muted,
                                           ),
                                         ),
-                                      const SizedBox(width: 8),
+                                      TextButton(
+                                        onPressed: _openHistory,
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: _BpPeach.magenta,
+                                        ),
+                                        child: const Text(
+                                          'View all',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),

@@ -39,8 +39,6 @@ class _PregnantProfileScreenState extends State<PregnantProfileScreen> {
   String _location = '';
   int _reminderCount = 0;
   int _notesCount = 0;
-  int _bookmarkCount = 0;
-  int _appointmentCount = 0;
   bool _loading = true;
   bool _saving = false;
 
@@ -148,8 +146,6 @@ class _PregnantProfileScreenState extends State<PregnantProfileScreen> {
         }
         _reminderCount = counts['reminders'] ?? 0;
         _notesCount = counts['notes'] ?? 0;
-        _bookmarkCount = counts['bookmarks'] ?? 0;
-        _appointmentCount = counts['calendar'] ?? 0;
         _loading = false;
       });
     } catch (_) {
@@ -316,9 +312,8 @@ class _PregnantProfileScreenState extends State<PregnantProfileScreen> {
                 case BrideProfileToolType.notes:
                   _notesCount = count;
                 case BrideProfileToolType.bookmarks:
-                  _bookmarkCount = count;
                 case BrideProfileToolType.calendar:
-                  _appointmentCount = count;
+                  break;
               }
             });
           },
@@ -769,30 +764,6 @@ class _PregnantProfileScreenState extends State<PregnantProfileScreen> {
                           title: 'My Notes',
                           subtitle: '$_notesCount saved',
                           onTap: () => _openTool(BrideProfileToolType.notes),
-                        ),
-                        const Divider(
-                          height: 1,
-                          indent: 56,
-                          color: Color(0xFFFFE8DC),
-                        ),
-                        _MenuTile(
-                          icon: Icons.bookmark_border_rounded,
-                          title: 'Saved Articles',
-                          subtitle: '$_bookmarkCount saved',
-                          onTap: () =>
-                              _openTool(BrideProfileToolType.bookmarks),
-                        ),
-                        const Divider(
-                          height: 1,
-                          indent: 56,
-                          color: Color(0xFFFFE8DC),
-                        ),
-                        _MenuTile(
-                          icon: Icons.event_available_outlined,
-                          title: 'My Appointments',
-                          subtitle: '$_appointmentCount upcoming',
-                          onTap: () =>
-                              _openTool(BrideProfileToolType.calendar),
                         ),
                       ],
                     ),

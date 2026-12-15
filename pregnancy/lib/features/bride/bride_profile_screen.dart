@@ -5,7 +5,6 @@ import '../../core/preferences/user_preferences.dart';
 import '../../core/services/auth_session.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/content_region_picker.dart';
 import 'bride_notes_screen.dart';
 import 'bride_profile_edit_screen.dart';
 import 'bride_profile_tools_screen.dart';
@@ -452,9 +451,9 @@ class _BrideProfileScreenState extends State<BrideProfileScreen> {
                               color: AppColors.magenta,
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              'Bride-to-Be · ${UserPreferences.instance.region.shortLabel}',
-                              style: const TextStyle(
+                            const Text(
+                              'Bride-to-Be',
+                              style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.magenta,
@@ -614,12 +613,6 @@ class _BrideProfileScreenState extends State<BrideProfileScreen> {
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  const ContentRegionPicker(
-                    title: 'Content style',
-                    subtitle:
-                        'Switch between Desi and International meals, tips, and pricing anytime.',
                   ),
                   const SizedBox(height: 16),
                   _MenuGroup(

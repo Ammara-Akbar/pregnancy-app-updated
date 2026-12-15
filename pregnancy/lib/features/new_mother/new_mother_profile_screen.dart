@@ -340,7 +340,7 @@ class _NewMotherProfileScreenState extends State<NewMotherProfileScreen> {
         _open(context, const NewMotherJournalScreen());
       case 'Community':
         _open(context, const NewMotherCommunityScreen(showBack: true));
-      case 'Settings':
+      case 'App Settings':
         _open(context, const NewMotherSettingsScreen());
     }
   }
@@ -351,7 +351,7 @@ class _NewMotherProfileScreenState extends State<NewMotherProfileScreen> {
       (Icons.notifications_active_outlined, 'My Reminders'),
       (Icons.sticky_note_2_outlined, 'My Notes'),
       (Icons.groups_outlined, 'Community'),
-      (Icons.settings_outlined, 'Settings'),
+      (Icons.settings_outlined, 'App Settings'),
     ];
 
     if (_loading) {
@@ -415,7 +415,8 @@ class _NewMotherProfileScreenState extends State<NewMotherProfileScreen> {
                           ),
                         ),
                         IconButton(
-                          onPressed: () => _onMenu(context, 'Settings'),
+                          tooltip: 'App Settings',
+                          onPressed: () => _onMenu(context, 'App Settings'),
                           icon: const Icon(
                             Icons.settings_outlined,
                             color: AppColors.textDark,

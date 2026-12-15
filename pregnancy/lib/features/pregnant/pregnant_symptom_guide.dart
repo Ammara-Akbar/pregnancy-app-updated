@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/preferences/user_preferences.dart';
-
 enum SymptomKind { sickness, illness, pain }
 
 enum PainLevel {
@@ -136,9 +134,7 @@ class PregnantTrimesterSymptoms {
     return 2;
   }
 
-  static List<PregnantTrimesterSymptoms> all() {
-    return UserPreferences.instance.isDesi ? _desi() : _intl();
-  }
+  static List<PregnantTrimesterSymptoms> all() => _intl();
 
   static PregnantTrimesterSymptoms forWeek(int weeks) {
     final plans = all();

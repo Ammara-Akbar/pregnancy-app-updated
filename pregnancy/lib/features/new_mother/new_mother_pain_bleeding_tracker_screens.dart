@@ -313,6 +313,50 @@ class _NewMotherPainTrackerScreenState extends State<NewMotherPainTrackerScreen>
     return null;
   }
 
+  Future<void> _deleteHistoryEntry(Map<String, dynamic> entry) async {
+    final id = entry['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final title =
+        '${entry['locationLabel'] ?? 'Pain'} · ${entry['levelLabel'] ?? ''}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete pain log?'),
+        content: Text('Remove “$title” from your recent logs.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.magenta),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await UserRepository.instance.deletePainAssessment(
+        journeyId: _journeyId,
+        entryId: id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _history = [
+          for (final e in _history)
+            if ((e['id']?.toString() ?? '') != id) e,
+        ];
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
   Future<void> _save({bool showGuidance = true}) async {
     if (_saving) return;
     setState(() => _saving = true);
@@ -1066,6 +1110,7 @@ class _NewMotherPainTrackerScreenState extends State<NewMotherPainTrackerScreen>
                                   ];
                                   return parts.join(' · ');
                                 }(),
+                                onDelete: () => _deleteHistoryEntry(e),
                               ),
                               const SizedBox(height: 8),
                             ],
@@ -1609,18 +1654,20 @@ class _PainHistoryTile extends StatelessWidget {
     required this.meta,
     required this.urgent,
     required this.note,
+    required this.onDelete,
   });
 
   final String title;
   final String meta;
   final bool urgent;
   final String note;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(14),
@@ -1630,54 +1677,73 @@ class _PainHistoryTile extends StatelessWidget {
               : AppColors.mistPink,
         ),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textDark,
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                      ),
+                      if (urgent)
+                        const Text(
+                          'Urgent',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.magenta,
+                          ),
+                        ),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 2),
+                  Text(
+                    meta,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  if (note.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      note,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textDark,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              if (urgent)
-                const Text(
-                  'Urgent',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.magenta,
-                  ),
-                ),
-            ],
+            ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            meta,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
+          IconButton(
+            tooltip: 'Delete log',
+            onPressed: onDelete,
+            icon: const Icon(
+              Icons.delete_outline_rounded,
               color: AppColors.textMuted,
+              size: 20,
             ),
           ),
-          if (note.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              note,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textDark,
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -1908,6 +1974,50 @@ class _NewMotherBleedingTrackerScreenState
       }
     } catch (_) {}
     return null;
+  }
+
+  Future<void> _deleteHistoryEntry(Map<String, dynamic> entry) async {
+    final id = entry['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final title =
+        '${entry['flowLabel'] ?? 'Flow'} · ${entry['colorLabel'] ?? ''}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete bleeding log?'),
+        content: Text('Remove “$title” from your recent logs.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.magenta),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await UserRepository.instance.deleteBleedingLog(
+        journeyId: _journeyId,
+        entryId: id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _history = [
+          for (final e in _history)
+            if ((e['id']?.toString() ?? '') != id) e,
+        ];
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
   }
 
   Future<void> _save() async {
@@ -2677,6 +2787,7 @@ class _NewMotherBleedingTrackerScreenState
                                   ];
                                   return parts.join(' · ');
                                 }(),
+                                onDelete: () => _deleteHistoryEntry(e),
                               ),
                               const SizedBox(height: 8),
                             ],

@@ -6,6 +6,7 @@ import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
+import 'pregnant_tool_log_history_screen.dart';
 
 abstract final class _WtPeach {
   static const bgTop = AppColors.softPink;
@@ -96,83 +97,12 @@ class _PregnantWeightTrackerScreenState
     return '$sign${delta.toStringAsFixed(1)} kg since last log';
   }
 
-  int? get _daysSinceLastLog {
-    if (_logs.isEmpty) return null;
-    final key = _logs.last['date']?.toString() ?? '';
-    final parts = key.split('-');
-    if (parts.length != 3) return null;
-    final d = DateTime(
-      int.parse(parts[0]),
-      int.parse(parts[1]),
-      int.parse(parts[2]),
-    );
-    final today = DateTime.now();
-    final todayDay = DateTime(today.year, today.month, today.day);
-    return todayDay.difference(d).inDays;
-  }
-
-  /// Approximate kg/week from last two spaced logs.
-  String get _weeklyRateLabel {
-    if (_logs.length < 2) return '—';
-    final a = _logs[_logs.length - 1];
-    final b = _logs[_logs.length - 2];
-    final wa = (a['weightKg'] as num).toDouble();
-    final wb = (b['weightKg'] as num).toDouble();
-    final da = _parseKey(a['date']?.toString() ?? '');
-    final db = _parseKey(b['date']?.toString() ?? '');
-    if (da == null || db == null) return '—';
-    final days = da.difference(db).inDays.abs();
-    if (days < 1) return '—';
-    final perWeek = (wa - wb) / days * 7;
-    final sign = perWeek >= 0 ? '+' : '';
-    return '$sign${perWeek.toStringAsFixed(2)} kg/wk';
-  }
-
-  DateTime? _parseKey(String key) {
-    final parts = key.split('-');
-    if (parts.length != 3) return null;
-    return DateTime(
-      int.parse(parts[0]),
-      int.parse(parts[1]),
-      int.parse(parts[2]),
-    );
-  }
-
-  String get _trimesterTip {
-    if (!_isPregnantJourney) {
-      return 'Weigh at a similar time of day when you can — consistency matters more than perfect numbers.';
-    }
-    if (_weeks < 14) {
-      return '1st trimester: little or no gain is common. Focus on nourishment; swings from nausea are normal.';
-    }
-    if (_weeks < 28) {
-      return '2nd trimester: many people gain more steadily. Aim for gradual change — not daily perfection.';
-    }
-    return '3rd trimester: gain may slow or plateau near the end. Sudden big jumps with swelling deserve a clinician check.';
-  }
-
   String get _statusTitle {
     if (_currentWeight == null) return 'Let’s get started';
-    if (_startingWeight <= 0) return 'Almost there';
+    if (_startingWeight <= 0) return 'Tap “Set start” to track change';
     if (_isHealthy) return 'Within your target range';
     if (_gain < _goalMin) return 'Below your target range';
     return 'Above your target range';
-  }
-
-  String get _statusBody {
-    if (_currentWeight == null) {
-      return 'Add today’s weight — it only takes a second. Your first log can set your starting weight.';
-    }
-    if (_startingWeight <= 0) {
-      return 'Your first log becomes your starting weight. You can change it anytime in settings.';
-    }
-    if (_isHealthy) {
-      return 'You’re within ${_goalMin.toStringAsFixed(1)}–${_goalMax.toStringAsFixed(1)} kg of your start. Keep the gentle pace that feels right for you.';
-    }
-    if (_gain < _goalMin) {
-      return 'Change is ${_gain.toStringAsFixed(1)} kg so far. Target starts at ${_goalMin.toStringAsFixed(1)} kg — talk with your clinician if you’re unsure.';
-    }
-    return 'Change is ${_gain.toStringAsFixed(1)} kg. Target tops out at ${_goalMax.toStringAsFixed(1)} kg. Ranges are guides, not rules.';
   }
 
   @override
@@ -315,12 +245,154 @@ class _PregnantWeightTrackerScreenState
     );
   }
 
+  PregnantToolLogItem _toHistoryItem(Map<String, dynamic> log) {
+    final dateKey = log['date']?.toString() ?? '';
+    final parts = dateKey.split('-');
+    var at = DateTime.now();
+    if (parts.length == 3) {
+      final y = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      final d = int.tryParse(parts[2]);
+      if (y != null && m != null && d != null) {
+        at = DateTime(y, m, d);
+      }
+    }
+    final kg = (log['weightKg'] as num?)?.toDouble() ?? 0;
+    final note = log['note']?.toString().trim() ?? '';
+    final gain = _startingWeight > 0 ? kg - _startingWeight : null;
+    return PregnantToolLogItem(
+      id: dateKey.isEmpty ? 'wt_${at.millisecondsSinceEpoch}' : dateKey,
+      at: at,
+      title: '${kg.toStringAsFixed(1)} kg',
+      subtitle: note.isEmpty ? _prettyDate(dateKey) : note,
+      badge: gain == null
+          ? null
+          : '${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} kg',
+      badgeColor: _WtPeach.teal,
+      details: [
+        (label: 'Date', value: _prettyDate(dateKey)),
+        (label: 'Weight', value: '${kg.toStringAsFixed(1)} kg'),
+        if (_startingWeight > 0)
+          (
+            label: 'From start',
+            value:
+                '${gain! >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} kg (start ${_startingWeight.toStringAsFixed(1)})',
+          ),
+        if (note.isNotEmpty) (label: 'Note', value: note),
+      ],
+      raw: log,
+    );
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PregnantToolLogHistoryScreen(
+          title: 'Weight History',
+          accent: _WtPeach.magenta,
+          background: _WtPeach.cream,
+          ink: _WtPeach.ink,
+          muted: _WtPeach.muted,
+          border: _WtPeach.border,
+          surface: _WtPeach.white,
+          emptyMessage: 'No weight logs saved yet.',
+          loadLogs: () async {
+            final logs = await UserRepository.instance.getWeightLogs(
+              journeyId: _journeyId,
+              limit: 180,
+            );
+            return [for (final log in logs) _toHistoryItem(log)];
+          },
+          onDelete: (item) => UserRepository.instance.deleteWeightLog(
+            journeyId: _journeyId,
+            dateKey: item.id,
+          ),
+          doctorReport: (items) {
+            if (items.isEmpty) return _doctorReport();
+            return DoctorReport(
+              title: 'Weight Log',
+              clinicalFocus: 'Patient-reported pregnancy weight tracking',
+              pregnancyWeek: UserPreferences.instance.currentPregnancyWeek,
+              summary: [
+                DoctorKv('Logs included', '${items.length}'),
+                DoctorKv('Latest', items.first.title),
+              ],
+              sections: [
+                DoctorSection(
+                  title: 'Weight entries',
+                  tableHeaders: const ['Date', 'Weight (kg)', 'Note'],
+                  tableRows: [
+                    for (final item in items)
+                      [
+                        DoctorShare.date(item.at),
+                        item.title.replaceAll(' kg', ''),
+                        (item.raw?['note']?.toString().trim().isNotEmpty ??
+                                false)
+                            ? item.raw!['note'].toString().trim()
+                            : '—',
+                      ],
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   void _nudgeDraft(double delta) {
     HapticFeedback.selectionClick();
     setState(() {
       _draftWeight = (_draftWeight + delta).clamp(20.0, 250.0);
       _draftWeight = double.parse(_draftWeight.toStringAsFixed(1));
     });
+  }
+
+  Future<void> _typeDraftWeight() async {
+    final ctrl = TextEditingController(text: _draftWeight.toStringAsFixed(1));
+    final saved = await showDialog<double>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _WtPeach.cream,
+        title: const Text(
+          'Enter weight',
+          style: TextStyle(color: _WtPeach.ink, fontWeight: FontWeight.w800),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            suffixText: 'kg',
+            filled: true,
+            fillColor: _WtPeach.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final v = double.tryParse(ctrl.text.trim().replaceAll(',', '.'));
+              if (v == null || v < 20 || v > 250) return;
+              Navigator.pop(context, double.parse(v.toStringAsFixed(1)));
+            },
+            style: FilledButton.styleFrom(backgroundColor: _WtPeach.coral),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _draftWeight = saved);
   }
 
   Future<void> _saveDraftAsToday() async {
@@ -536,9 +608,8 @@ class _PregnantWeightTrackerScreenState
   Widget build(BuildContext context) {
     final current = _currentWeight;
     final gain = _gain;
-    final recent = _logs.reversed.take(8).toList();
+    final recent = _logs.reversed.take(3).toList();
     final empty = current == null;
-    final daysSince = _daysSinceLastLog;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark.copyWith(
@@ -558,6 +629,11 @@ class _PregnantWeightTrackerScreenState
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
           ),
           actions: [
+            IconButton(
+              tooltip: 'History',
+              onPressed: _loading ? null : _openHistory,
+              icon: const Icon(Icons.history_rounded),
+            ),
             DoctorShare.appBarIcon(
               onPressed: _loading ? null : _shareWithDoctor,
               color: _WtPeach.ink,
@@ -594,12 +670,12 @@ class _PregnantWeightTrackerScreenState
                         physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics(),
                         ),
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
                         children: [
                           Text(
                             _isPregnantJourney
-                                ? 'Week $_weeks · gentle tracking, no pressure'
-                                : 'Log when you like. Small check-ins are enough.',
+                                ? 'Week $_weeks · log once, then you’re done'
+                                : 'One quick log for today',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 13,
@@ -608,22 +684,11 @@ class _PregnantWeightTrackerScreenState
                               color: _WtPeach.muted,
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          _TipBanner(text: _trimesterTip),
-                          if (daysSince != null && daysSince >= 3) ...[
-                            const SizedBox(height: 10),
-                            _TipBanner(
-                              text: daysSince == 1
-                                  ? 'Last log was yesterday — a quick weigh-in keeps your trend useful.'
-                                  : 'It’s been $daysSince days since your last log. A check-in helps spot sudden changes.',
-                              icon: Icons.schedule_rounded,
-                            ),
-                          ],
                           const SizedBox(height: 14),
 
-                          // Hero / quick update
+                          // One job: save today's weight
                           Container(
-                            padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+                            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
                             decoration: BoxDecoration(
                               color: _WtPeach.white,
                               borderRadius: BorderRadius.circular(22),
@@ -633,15 +698,13 @@ class _PregnantWeightTrackerScreenState
                               children: [
                                 Row(
                                   children: [
-                                    Expanded(
+                                    const Expanded(
                                       child: Text(
-                                        empty
-                                            ? 'Your weight'
-                                            : 'Today’s weight',
-                                        style: const TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: _WtPeach.muted,
+                                        'Today',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: _WtPeach.ink,
                                         ),
                                       ),
                                     ),
@@ -659,9 +722,7 @@ class _PregnantWeightTrackerScreenState
                                         borderRadius: BorderRadius.circular(20),
                                       ),
                                       child: Text(
-                                        _loggedToday
-                                            ? 'Logged today'
-                                            : 'Not logged',
+                                        _loggedToday ? 'Saved' : 'Not saved',
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w800,
@@ -673,7 +734,7 @@ class _PregnantWeightTrackerScreenState
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 18),
+                                const SizedBox(height: 16),
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
@@ -681,52 +742,94 @@ class _PregnantWeightTrackerScreenState
                                       icon: Icons.remove_rounded,
                                       onTap: _saving
                                           ? null
-                                          : () => _nudgeDraft(-0.1),
+                                          : () => _nudgeDraft(-0.5),
                                     ),
-                                    const SizedBox(width: 18),
-                                    Column(
-                                      children: [
-                                        Text(
-                                          _draftWeight.toStringAsFixed(1),
-                                          style: const TextStyle(
-                                            fontSize: 48,
-                                            fontWeight: FontWeight.w800,
-                                            color: _WtPeach.ink,
-                                            height: 1,
-                                          ),
+                                    const SizedBox(width: 12),
+                                    InkWell(
+                                      onTap: _saving ? null : _typeDraftWeight,
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 6,
                                         ),
-                                        const SizedBox(height: 4),
-                                        const Text(
-                                          'kg',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w700,
-                                            color: _WtPeach.muted,
-                                          ),
+                                        child: Column(
+                                          children: [
+                                            Text(
+                                              _draftWeight.toStringAsFixed(1),
+                                              style: const TextStyle(
+                                                fontSize: 52,
+                                                fontWeight: FontWeight.w800,
+                                                color: _WtPeach.ink,
+                                                height: 1,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            const Text(
+                                              'kg · tap to type',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: _WtPeach.muted,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ],
+                                      ),
                                     ),
-                                    const SizedBox(width: 18),
+                                    const SizedBox(width: 12),
                                     _RoundBtn(
                                       icon: Icons.add_rounded,
                                       filled: true,
                                       onTap: _saving
                                           ? null
-                                          : () => _nudgeDraft(0.1),
+                                          : () => _nudgeDraft(0.5),
                                     ),
                                   ],
                                 ),
                                 const SizedBox(height: 10),
-                                const Text(
-                                  'Tap − / + to adjust by 0.1 kg',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: _WtPeach.muted,
-                                  ),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    TextButton(
+                                      onPressed: _saving
+                                          ? null
+                                          : () => _nudgeDraft(-0.1),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: _WtPeach.muted,
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        '−0.1',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 16),
+                                    TextButton(
+                                      onPressed: _saving
+                                          ? null
+                                          : () => _nudgeDraft(0.1),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: _WtPeach.muted,
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        '+0.1',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 if (_changeSinceLast.isNotEmpty) ...[
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 4),
                                   Text(
                                     _changeSinceLast,
                                     style: const TextStyle(
@@ -736,10 +839,10 @@ class _PregnantWeightTrackerScreenState
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 14),
                                 SizedBox(
                                   width: double.infinity,
-                                  height: 52,
+                                  height: 54,
                                   child: FilledButton(
                                     onPressed:
                                         _saving ||
@@ -766,32 +869,17 @@ class _PregnantWeightTrackerScreenState
                                           )
                                         : Text(
                                             empty
-                                                ? 'Save my first weight'
+                                                ? 'Save weight'
                                                 : (_loggedToday && !_draftDirty
                                                       ? 'Saved for today'
                                                       : (_loggedToday
-                                                            ? 'Update today’s weight'
+                                                            ? 'Update today'
                                                             : 'Save for today')),
                                             style: const TextStyle(
                                               fontWeight: FontWeight.w800,
-                                              fontSize: 15,
+                                              fontSize: 16,
                                             ),
                                           ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                TextButton(
-                                  onPressed: _saving
-                                      ? null
-                                      : () => _openLogSheet(),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: _WtPeach.magenta,
-                                  ),
-                                  child: const Text(
-                                    'Log a different day',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
                                   ),
                                 ),
                               ],
@@ -799,234 +887,141 @@ class _PregnantWeightTrackerScreenState
                           ),
 
                           if (!empty) ...[
-                            const SizedBox(height: 14),
+                            const SizedBox(height: 12),
                             Row(
                               children: [
+                                Expanded(
+                                  child: _MiniStat(
+                                    label: 'Since start',
+                                    value: _startingWeight <= 0
+                                        ? 'Set start'
+                                        : '${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} kg',
+                                    onTap: _startingWeight <= 0
+                                        ? _editSettings
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: _MiniStat(
                                     label: 'Latest',
-                                    value: '${current.toStringAsFixed(1)} kg',
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _MiniStat(
-                                    label: 'Change',
-                                    value: _startingWeight <= 0
-                                        ? '—'
-                                        : '${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} kg',
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _MiniStat(
-                                    label: 'Rate',
-                                    value: _weeklyRateLabel,
+                                    value: '${current!.toStringAsFixed(1)} kg',
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _MiniStat(
-                                    label: 'Start',
-                                    value: _startingWeight > 0
-                                        ? '${_startingWeight.toStringAsFixed(1)} kg'
-                                        : '—',
-                                    onTap: _editSettings,
-                                  ),
+                            if (_startingWeight > 0) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                _statusTitle,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: _isHealthy
+                                      ? _WtPeach.teal
+                                      : _WtPeach.muted,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _MiniStat(
-                                    label: 'Target',
-                                    value:
-                                        '${_goalMin.toStringAsFixed(0)}–${_goalMax.toStringAsFixed(0)} kg',
-                                    onTap: _editSettings,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _MiniStat(
-                                    label: 'Logs',
-                                    value: '${_logs.length}',
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-                            Container(
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  colors: [
-                                    AppColors.blush,
-                                    AppColors.softPink,
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: _WtPeach.border),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        _isHealthy
-                                            ? Icons.check_circle_rounded
-                                            : Icons.info_outline_rounded,
-                                        color: _isHealthy
-                                            ? _WtPeach.teal
-                                            : _WtPeach.coral,
-                                        size: 22,
+                            ],
+                            if (_chartWeights.length >= 2) ...[
+                              const SizedBox(height: 14),
+                              Container(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  14,
+                                  16,
+                                  12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _WtPeach.white,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: _WtPeach.border),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Trend',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: _WtPeach.ink,
                                       ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          _statusTitle,
-                                          style: const TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w800,
-                                            color: _WtPeach.ink,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    _statusBody,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      height: 1.4,
-                                      fontWeight: FontWeight.w500,
-                                      color: _WtPeach.muted,
                                     ),
-                                  ),
-                                  if (_startingWeight > 0) ...[
-                                    const SizedBox(height: 14),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: LinearProgressIndicator(
-                                        minHeight: 8,
-                                        value: _goalMax <= 0
-                                            ? 0
-                                            : (gain / _goalMax).clamp(0.0, 1.0),
-                                        backgroundColor: _WtPeach.white
-                                            .withValues(alpha: 0.7),
-                                        valueColor: AlwaysStoppedAnimation(
-                                          _isHealthy
-                                              ? _WtPeach.teal
-                                              : _WtPeach.coral,
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      height: 120,
+                                      width: double.infinity,
+                                      child: CustomPaint(
+                                        painter: _WeightChartPainter(
+                                          weights: _chartWeights,
+                                          labels: _chartLabels,
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Progress toward max target (${_goalMax.toStringAsFixed(1)} kg)',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: _WtPeach.muted,
-                                      ),
-                                    ),
                                   ],
-                                ],
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 14),
-                            Container(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                16,
-                                16,
-                                14,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _WtPeach.white,
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: _WtPeach.border),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Your trend',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: _WtPeach.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  const Text(
-                                    'Recent weigh-ins',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: _WtPeach.muted,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  SizedBox(
-                                    height: 160,
-                                    width: double.infinity,
-                                    child: _chartWeights.length < 2
-                                        ? Center(
-                                            child: Text(
-                                              _chartWeights.isEmpty
-                                                  ? 'Save a few entries to see a chart'
-                                                  : 'Add one more entry to see your trend',
-                                              textAlign: TextAlign.center,
-                                              style: const TextStyle(
-                                                color: _WtPeach.muted,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          )
-                                        : CustomPaint(
-                                            painter: _WeightChartPainter(
-                                              weights: _chartWeights,
-                                              labels: _chartLabels,
-                                            ),
-                                          ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            ],
                           ],
 
-                          if (recent.isNotEmpty) ...[
-                            const SizedBox(height: 20),
-                            Row(
-                              children: [
-                                const Expanded(
-                                  child: Text(
-                                    'History',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
-                                      color: _WtPeach.ink,
-                                    ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Recent',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: _WtPeach.ink,
                                   ),
                                 ),
-                                TextButton(
-                                  onPressed: () => _openLogSheet(),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: _WtPeach.coral,
-                                  ),
-                                  child: const Text(
-                                    'Add past day',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                              ),
+                              TextButton(
+                                onPressed: _openHistory,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: _WtPeach.coral,
                                 ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
+                                child: const Text(
+                                  'View all',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _saving
+                                    ? null
+                                    : () => _openLogSheet(),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: _WtPeach.coral,
+                                ),
+                                child: const Text(
+                                  'Past day',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (recent.isEmpty)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: _WtPeach.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: _WtPeach.border),
+                              ),
+                              child: const Text(
+                                'No logs yet — save today’s weight above.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: _WtPeach.muted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            )
+                          else ...[
                             for (final log in recent) ...[
                               Dismissible(
                                 key: ValueKey(log['date']?.toString() ?? ''),
@@ -1123,7 +1118,7 @@ class _PregnantWeightTrackerScreenState
                                                   ),
                                                 ] else
                                                   const Text(
-                                                    'Tap to edit · swipe to delete',
+                                                    'Tap to edit',
                                                     style: TextStyle(
                                                       fontSize: 12,
                                                       color: _WtPeach.muted,
@@ -1132,9 +1127,16 @@ class _PregnantWeightTrackerScreenState
                                               ],
                                             ),
                                           ),
-                                          const Icon(
-                                            Icons.chevron_right_rounded,
-                                            color: _WtPeach.muted,
+                                          IconButton(
+                                            tooltip: 'Delete log',
+                                            onPressed: () => _deleteLog(
+                                              log['date']?.toString() ?? '',
+                                            ),
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              color: _WtPeach.muted,
+                                              size: 20,
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -1161,46 +1163,6 @@ class _PregnantWeightTrackerScreenState
                   ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _TipBanner extends StatelessWidget {
-  const _TipBanner({
-    required this.text,
-    this.icon = Icons.lightbulb_outline_rounded,
-  });
-
-  final String text;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: _WtPeach.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _WtPeach.border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: _WtPeach.coral),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 12.5,
-                height: 1.4,
-                fontWeight: FontWeight.w600,
-                color: _WtPeach.ink,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

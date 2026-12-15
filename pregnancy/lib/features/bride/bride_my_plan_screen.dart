@@ -165,7 +165,6 @@ class _BrideMyPlanScreenState extends State<BrideMyPlanScreen> {
   @override
   Widget build(BuildContext context) {
     final visibleTests = _tests.take(5).toList();
-    final region = UserPreferences.instance.region.shortLabel;
 
     return Scaffold(
       backgroundColor: const Color(0xFFFFF5F7),
@@ -215,7 +214,6 @@ class _BrideMyPlanScreenState extends State<BrideMyPlanScreen> {
                     _PlanOverviewCard(
                       tasksDone: _tasksDone,
                       tasksTotal: _todayTasks.length,
-                      regionLabel: region,
                     ),
                     const SizedBox(height: 22),
                     Row(
@@ -419,12 +417,10 @@ class _PlanOverviewCard extends StatelessWidget {
   const _PlanOverviewCard({
     required this.tasksDone,
     required this.tasksTotal,
-    required this.regionLabel,
   });
 
   final int tasksDone;
   final int tasksTotal;
-  final String regionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -463,7 +459,7 @@ class _PlanOverviewCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$regionLabel guidance · $tasksDone/$tasksTotal tasks today',
+                  '$tasksDone/$tasksTotal tasks today',
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textMuted,

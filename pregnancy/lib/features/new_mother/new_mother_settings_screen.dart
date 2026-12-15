@@ -1,9 +1,12 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/preferences/user_preferences.dart';
+import '../../core/services/reminder_notification_service.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 
-/// New Mother app settings — reminders, privacy, and content region.
+/// App Settings for the new-mother journey — same options as pregnancy.
 class NewMotherSettingsScreen extends StatefulWidget {
   const NewMotherSettingsScreen({super.key});
 
@@ -19,15 +22,29 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
   bool _saving = false;
 
   bool _push = true;
+  bool _email = false;
+  bool _habitReminders = true;
   bool _feedingReminders = true;
   bool _recoveryReminders = true;
   bool _appointmentAlerts = true;
   bool _communityAlerts = false;
   bool _privateProfile = true;
 
+  String get _accountEmail {
+    final email = FirebaseAuth.instance.currentUser?.email?.trim() ?? '';
+    return email.isEmpty ? 'Signed in' : email;
+  }
+
+  String get _accountName {
+    final name =
+        FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
+    return name.isEmpty ? 'Your account' : name;
+  }
+
   @override
   void initState() {
     super.initState();
+    UserPreferences.instance.setJourneyId(_journeyId);
     _load();
   }
 
@@ -39,7 +56,9 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _push = data['pushNotifications'] == true;
+        _push = data['pushNotifications'] != false;
+        _email = data['emailUpdates'] == true;
+        _habitReminders = data['habitReminders'] != false;
         _feedingReminders = data['feedingReminders'] != false;
         _recoveryReminders = data['recoveryReminders'] != false;
         _appointmentAlerts = data['appointmentAlerts'] != false;
@@ -54,13 +73,15 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
   }
 
   Map<String, dynamic> get _payload => {
-    'pushNotifications': _push,
-    'feedingReminders': _feedingReminders,
-    'recoveryReminders': _recoveryReminders,
-    'appointmentAlerts': _appointmentAlerts,
-    'communityAlerts': _communityAlerts,
-    'privateProfile': _privateProfile,
-  };
+        'pushNotifications': _push,
+        'emailUpdates': _email,
+        'habitReminders': _habitReminders,
+        'feedingReminders': _feedingReminders,
+        'recoveryReminders': _recoveryReminders,
+        'appointmentAlerts': _appointmentAlerts,
+        'communityAlerts': _communityAlerts,
+        'privateProfile': _privateProfile,
+      };
 
   Future<void> _persist() async {
     if (_saving) return;
@@ -69,6 +90,9 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
       await UserRepository.instance.saveAppSettings(
         journeyId: _journeyId,
         settings: _payload,
+      );
+      await ReminderNotificationService.instance.syncFromRepository(
+        journeyId: _journeyId,
       );
     } catch (e) {
       if (!mounted) return;
@@ -83,6 +107,24 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
   Future<void> _setToggle(void Function() apply) async {
     setState(apply);
     await _persist();
+  }
+
+  Future<void> _onPushChanged(bool value) async {
+    if (value) {
+      final granted =
+          await ReminderNotificationService.instance.ensurePermissions();
+      if (!granted && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ReminderNotificationService.instance.lastError ??
+                  'Notification permission is required for push alerts.',
+            ),
+          ),
+        );
+      }
+    }
+    await _setToggle(() => _push = value);
   }
 
   @override
@@ -101,7 +143,7 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
           ),
         ),
         title: const Text(
-          'Settings',
+          'App Settings',
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w700,
@@ -133,6 +175,40 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
+                _SettingsCard(
+                  children: [
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppColors.blush,
+                        child: Text(
+                          _accountName.isNotEmpty
+                              ? _accountName[0].toUpperCase()
+                              : '?',
+                          style: const TextStyle(
+                            color: AppColors.magenta,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      title: Text(
+                        _accountName,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textDark,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _accountEmail,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
                 const Text(
                   'Notifications',
                   style: TextStyle(
@@ -146,20 +222,39 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
                   children: [
                     _ToggleRow(
                       title: 'Push notifications',
-                      subtitle: 'General app alerts',
+                      subtitle: 'Device alerts for reminders and updates',
                       value: _push,
-                      onChanged: (v) => _setToggle(() => _push = v),
+                      enabled: !_saving,
+                      onChanged: _onPushChanged,
+                    ),
+                    _ToggleRow(
+                      title: 'Email updates',
+                      subtitle: 'Tips and product news by email',
+                      value: _email,
+                      enabled: !_saving,
+                      onChanged: (v) => _setToggle(() => _email = v),
+                    ),
+                    _ToggleRow(
+                      title: 'Habit reminders',
+                      subtitle: 'Feeding, recovery, water, and daily habits',
+                      value: _habitReminders,
+                      enabled: !_saving,
+                      onChanged: (v) =>
+                          _setToggle(() => _habitReminders = v),
                     ),
                     _ToggleRow(
                       title: 'Feeding & baby care',
                       subtitle: 'Feed, diaper, and sleep nudges',
                       value: _feedingReminders,
-                      onChanged: (v) => _setToggle(() => _feedingReminders = v),
+                      enabled: !_saving,
+                      onChanged: (v) =>
+                          _setToggle(() => _feedingReminders = v),
                     ),
                     _ToggleRow(
                       title: 'Recovery reminders',
                       subtitle: 'Water, rest, and gentle exercise',
                       value: _recoveryReminders,
+                      enabled: !_saving,
                       onChanged: (v) =>
                           _setToggle(() => _recoveryReminders = v),
                     ),
@@ -167,21 +262,24 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
                       title: 'Appointments',
                       subtitle: 'Checkups for you and baby',
                       value: _appointmentAlerts,
+                      enabled: !_saving,
                       onChanged: (v) =>
                           _setToggle(() => _appointmentAlerts = v),
                     ),
                     _ToggleRow(
-                      title: 'Community',
-                      subtitle: 'Group and expert updates',
+                      title: 'Community alerts',
+                      subtitle: 'Group messages and activity',
                       value: _communityAlerts,
-                      onChanged: (v) => _setToggle(() => _communityAlerts = v),
+                      enabled: !_saving,
+                      onChanged: (v) =>
+                          _setToggle(() => _communityAlerts = v),
                       showDivider: false,
                     ),
                   ],
                 ),
                 const SizedBox(height: 20),
                 const Text(
-                  'Privacy & content',
+                  'Privacy',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -193,12 +291,23 @@ class _NewMotherSettingsScreenState extends State<NewMotherSettingsScreen> {
                   children: [
                     _ToggleRow(
                       title: 'Private profile',
-                      subtitle: 'Hide personal details in community',
+                      subtitle: 'Hide your profile from community discovery',
                       value: _privateProfile,
-                      onChanged: (v) => _setToggle(() => _privateProfile = v),
+                      enabled: !_saving,
+                      onChanged: (v) =>
+                          _setToggle(() => _privateProfile = v),
                       showDivider: false,
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Changes save to your account automatically and apply right away.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                    height: 1.35,
+                  ),
                 ),
               ],
             ),
@@ -237,6 +346,7 @@ class _ToggleRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.showDivider = true,
+    this.enabled = true,
   });
 
   final String title;
@@ -244,6 +354,7 @@ class _ToggleRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool showDivider;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -251,7 +362,7 @@ class _ToggleRow extends StatelessWidget {
       children: [
         SwitchListTile.adaptive(
           value: value,
-          onChanged: onChanged,
+          onChanged: enabled ? onChanged : null,
           activeTrackColor: AppColors.magenta,
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           title: Text(

@@ -118,7 +118,7 @@ class _PregnancyDietPreferencesScreenState
                       padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
                       children: [
                         const Text(
-                          'Guidance is based on nutrition needs (calories, protein, folate, iron, calcium) — not Desi vs International cuisine.',
+                          'Guidance is based on nutrition needs — calories, protein, folate, iron, and calcium.',
                           style: TextStyle(
                             fontSize: 13.5,
                             height: 1.4,

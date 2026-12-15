@@ -5,6 +5,7 @@ import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
+import 'pregnant_tool_log_history_screen.dart';
 
 abstract final class _PainPeach {
   static const bgTop = Color(0xFFFFE8DC);
@@ -248,6 +249,65 @@ class _PregnantPainAssessmentScreenState
     }
   }
 
+  Future<void> _deleteHistoryEntry(Map<String, dynamic> entry) async {
+    final id = entry['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+
+    final title =
+        '${entry['locationLabel'] ?? 'Pain'} · ${entry['levelLabel'] ?? ''}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _PainPeach.white,
+        title: const Text(
+          'Delete pain log?',
+          style: TextStyle(color: _PainPeach.ink),
+        ),
+        content: Text(
+          'Remove “$title” from your recent pain logs.',
+          style: const TextStyle(color: _PainPeach.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: _PainPeach.magenta),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    try {
+      await UserRepository.instance.deletePainAssessment(
+        journeyId: widget.journeyId,
+        entryId: id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _history = [
+          for (final e in _history)
+            if ((e['id']?.toString() ?? '') != id) e,
+        ];
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Pain log deleted'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
+      );
+    }
+  }
+
   Future<void> _saveAndShowGuidance() async {
     if (_saving) return;
     setState(() => _saving = true);
@@ -406,6 +466,112 @@ class _PregnantPainAssessmentScreenState
       subject: 'Pain assessment log for my care team',
       report: _doctorReport(),
     );
+  }
+
+  PregnantToolLogItem _toHistoryItem(Map<String, dynamic> e) {
+    final ms = (e['createdAtMs'] as num?)?.toInt() ??
+        DateTime.now().millisecondsSinceEpoch;
+    final urgency = e['urgency']?.toString() ?? 'monitor';
+    final symptoms = ((e['symptoms'] as List?) ?? const [])
+        .map((s) => s.toString())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final note = e['note']?.toString().trim() ?? '';
+    return PregnantToolLogItem(
+      id: e['id']?.toString() ?? 'pain_$ms',
+      at: DateTime.fromMillisecondsSinceEpoch(ms),
+      title: '${e['locationLabel'] ?? 'Pain'} · ${e['levelLabel'] ?? ''}',
+      subtitle: 'Week ${e['weeksPregnant'] ?? '—'}'
+          '${urgency == 'urgent' ? ' · Urgent' : ''}',
+      badge: urgency == 'urgent'
+          ? 'Urgent'
+          : urgency == 'mild'
+              ? 'Mild'
+              : 'Monitor',
+      badgeColor: urgency == 'urgent'
+          ? _PainPeach.urgent
+          : urgency == 'mild'
+              ? _PainPeach.teal
+              : _PainPeach.warn,
+      details: [
+        (label: 'Location', value: e['locationLabel']?.toString() ?? '—'),
+        (label: 'Level', value: e['levelLabel']?.toString() ?? '—'),
+        (label: 'Duration', value: e['durationKey']?.toString() ?? '—'),
+        (label: 'Pattern', value: e['patternKey']?.toString() ?? '—'),
+        (label: 'Urgency', value: urgency),
+        (label: 'Week', value: '${e['weeksPregnant'] ?? '—'}'),
+        if (symptoms.isNotEmpty)
+          (label: 'Symptoms', value: symptoms.join(', ')),
+        if (note.isNotEmpty) (label: 'Note', value: note),
+      ],
+      raw: e,
+    );
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PregnantToolLogHistoryScreen(
+          title: 'Pain History',
+          accent: _PainPeach.magenta,
+          background: _PainPeach.cream,
+          ink: _PainPeach.ink,
+          muted: _PainPeach.muted,
+          border: _PainPeach.border,
+          surface: _PainPeach.white,
+          emptyMessage: 'No pain logs saved yet.',
+          loadLogs: () async {
+            final data = await UserRepository.instance.getPainAssessments(
+              journeyId: widget.journeyId,
+            );
+            return [
+              for (final item in ((data['entries'] as List?) ?? const []))
+                if (item is Map)
+                  _toHistoryItem(Map<String, dynamic>.from(item)),
+            ];
+          },
+          onDelete: (item) => UserRepository.instance.deletePainAssessment(
+            journeyId: widget.journeyId,
+            entryId: item.id,
+          ),
+          doctorReport: (items) {
+            if (items.isEmpty) return _doctorReport();
+            return DoctorReport(
+              title: 'Pain Assessment Log',
+              clinicalFocus: 'Patient-reported pregnancy pain assessments',
+              pregnancyWeek: _weeks,
+              summary: [
+                DoctorKv('Logs included', '${items.length}'),
+                DoctorKv('Latest', items.first.title),
+              ],
+              sections: [
+                DoctorSection(
+                  title: 'Pain logs',
+                  tableHeaders: const [
+                    'When',
+                    'Week',
+                    'Location',
+                    'Level',
+                    'Urgency',
+                  ],
+                  tableRows: [
+                    for (final item in items)
+                      [
+                        '${DoctorShare.date(item.at)} ${DoctorShare.clock(item.at)}',
+                        '${item.raw?['weeksPregnant'] ?? '—'}',
+                        item.raw?['locationLabel']?.toString() ?? '—',
+                        item.raw?['levelLabel']?.toString() ?? '—',
+                        item.raw?['urgency']?.toString() ?? '—',
+                      ],
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    if (mounted) await _load();
   }
 
   Future<void> _showRecommendations({bool saved = false}) async {
@@ -640,6 +806,11 @@ class _PregnantPainAssessmentScreenState
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
           ),
           actions: [
+            IconButton(
+              tooltip: 'History',
+              onPressed: _loading ? null : _openHistory,
+              icon: const Icon(Icons.history_rounded),
+            ),
             DoctorShare.appBarIcon(
               onPressed: _loading ? null : _shareWithDoctor,
               color: _PainPeach.ink,
@@ -767,13 +938,29 @@ class _PregnantPainAssessmentScreenState
                       ),
                       if (_history.isNotEmpty) ...[
                         const SizedBox(height: 22),
-                        const Text(
-                          'Recent pain logs',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: _PainPeach.ink,
-                          ),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Recent pain logs',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: _PainPeach.ink,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _openHistory,
+                              style: TextButton.styleFrom(
+                                foregroundColor: _PainPeach.magenta,
+                              ),
+                              child: const Text(
+                                'View all',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 10),
                         for (final e in _history.take(5)) ...[
@@ -784,6 +971,8 @@ class _PregnantPainAssessmentScreenState
                                 'Week ${e['weeksPregnant'] ?? '—'} · ${_formatWhen((e['createdAtMs'] as num?)?.toInt() ?? 0)}'
                                 '${(e['urgency']?.toString() == 'urgent') ? ' · Urgent' : ''}',
                             urgent: e['urgency']?.toString() == 'urgent',
+                            onDelete: () => _deleteHistoryEntry(e),
+                            onTap: _openHistory,
                           ),
                           const SizedBox(height: 8),
                         ],
@@ -1502,68 +1691,88 @@ class _HistoryTile extends StatelessWidget {
     required this.title,
     required this.meta,
     required this.urgent,
+    required this.onDelete,
+    this.onTap,
   });
 
   final String title;
   final String meta;
   final bool urgent;
+  final VoidCallback onDelete;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: _PainPeach.white,
+    return Material(
+      color: _PainPeach.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: urgent
-              ? _PainPeach.urgent.withValues(alpha: 0.35)
-              : _PainPeach.border,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
               color: urgent
-                  ? const Color(0xFFFFF0E4)
-                  : _PainPeach.bgTop,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              urgent ? Icons.priority_high_rounded : Icons.history_rounded,
-              color: urgent ? _PainPeach.urgent : _PainPeach.magenta,
-              size: 18,
+                  ? _PainPeach.urgent.withValues(alpha: 0.35)
+                  : _PainPeach.border,
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: _PainPeach.ink,
-                  ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: urgent
+                      ? const Color(0xFFFFF0E4)
+                      : _PainPeach.bgTop,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  meta,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: _PainPeach.muted,
-                    fontWeight: FontWeight.w500,
-                  ),
+                child: Icon(
+                  urgent ? Icons.priority_high_rounded : Icons.history_rounded,
+                  color: urgent ? _PainPeach.urgent : _PainPeach.magenta,
+                  size: 18,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: _PainPeach.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      meta,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: _PainPeach.muted,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Delete log',
+                onPressed: onDelete,
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: _PainPeach.muted,
+                  size: 20,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

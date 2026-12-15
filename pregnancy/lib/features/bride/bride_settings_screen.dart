@@ -1,9 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/preferences/user_preferences.dart';
+import '../../core/services/reminder_notification_service.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/content_region_picker.dart';
 
 class BrideSettingsScreen extends StatefulWidget {
   const BrideSettingsScreen({super.key});
@@ -19,12 +20,22 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
   bool _push = true;
   bool _email = false;
   bool _habitReminders = true;
-  bool _communityAlerts = true;
+  bool _communityAlerts = false;
   bool _privateProfile = true;
-  String _language = 'en';
 
   String get _journeyId =>
       UserPreferences.instance.journeyId ?? 'bride';
+
+  String get _accountEmail {
+    final email = FirebaseAuth.instance.currentUser?.email?.trim() ?? '';
+    return email.isEmpty ? 'Signed in' : email;
+  }
+
+  String get _accountName {
+    final name =
+        FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
+    return name.isEmpty ? 'Your account' : name;
+  }
 
   @override
   void initState() {
@@ -40,12 +51,11 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _push = data['pushNotifications'] == true;
+        _push = data['pushNotifications'] != false;
         _email = data['emailUpdates'] == true;
-        _habitReminders = data['habitReminders'] == true;
+        _habitReminders = data['habitReminders'] != false;
         _communityAlerts = data['communityAlerts'] == true;
-        _privateProfile = data['privateProfile'] == true;
-        _language = data['language']?.toString() ?? 'en';
+        _privateProfile = data['privateProfile'] != false;
         _loading = false;
       });
     } catch (_) {
@@ -60,7 +70,6 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
         'habitReminders': _habitReminders,
         'communityAlerts': _communityAlerts,
         'privateProfile': _privateProfile,
-        'language': _language,
       };
 
   Future<void> _persist() async {
@@ -71,10 +80,15 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
         journeyId: _journeyId,
         settings: _payload,
       );
+      await ReminderNotificationService.instance.syncFromRepository(
+        journeyId: _journeyId,
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save settings: $e')),
+        SnackBar(
+          content: Text(UserRepository.instance.messageFor(e)),
+        ),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -86,52 +100,23 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
     await _persist();
   }
 
-  Future<void> _pickLanguage() async {
-    final next = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Language',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF2C3A55),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _LanguageOption(
-                  label: 'English',
-                  selected: _language == 'en',
-                  onTap: () => Navigator.pop(ctx, 'en'),
-                ),
-                _LanguageOption(
-                  label: 'English + Urdu tips',
-                  selected: _language == 'en_ur',
-                  onTap: () => Navigator.pop(ctx, 'en_ur'),
-                ),
-              ],
+  Future<void> _onPushChanged(bool value) async {
+    if (value) {
+      final granted =
+          await ReminderNotificationService.instance.ensurePermissions();
+      if (!granted && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ReminderNotificationService.instance.lastError ??
+                  'Notification permission is required for push alerts.',
             ),
           ),
         );
-      },
-    );
-    if (next == null || next == _language) return;
-    await _setToggle(() => _language = next);
+      }
+    }
+    await _setToggle(() => _push = value);
   }
-
-  String get _languageLabel =>
-      _language == 'en_ur' ? 'English + Urdu tips' : 'English';
 
   @override
   Widget build(BuildContext context) {
@@ -176,9 +161,38 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
-                const ContentRegionPicker(
-                  title: 'Content style',
-                  subtitle: 'Desi or International guidance across the app.',
+                _SettingsCard(
+                  children: [
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppColors.blush,
+                        child: Text(
+                          _accountName.isNotEmpty
+                              ? _accountName[0].toUpperCase()
+                              : '?',
+                          style: const TextStyle(
+                            color: AppColors.magenta,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      title: Text(
+                        _accountName,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF2C3A55),
+                        ),
+                      ),
+                      subtitle: Text(
+                        _accountEmail,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 20),
                 const Text(
@@ -194,20 +208,23 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
                   children: [
                     _ToggleRow(
                       title: 'Push notifications',
-                      subtitle: 'General app alerts on this device',
+                      subtitle: 'Device alerts for reminders and updates',
                       value: _push,
-                      onChanged: (v) => _setToggle(() => _push = v),
+                      enabled: !_saving,
+                      onChanged: _onPushChanged,
                     ),
                     _ToggleRow(
                       title: 'Email updates',
                       subtitle: 'Tips and product news by email',
                       value: _email,
+                      enabled: !_saving,
                       onChanged: (v) => _setToggle(() => _email = v),
                     ),
                     _ToggleRow(
                       title: 'Habit reminders',
                       subtitle: 'Vitamins, meals, water, and workouts',
                       value: _habitReminders,
+                      enabled: !_saving,
                       onChanged: (v) =>
                           _setToggle(() => _habitReminders = v),
                     ),
@@ -215,6 +232,7 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
                       title: 'Community alerts',
                       subtitle: 'Group messages and activity',
                       value: _communityAlerts,
+                      enabled: !_saving,
                       onChanged: (v) =>
                           _setToggle(() => _communityAlerts = v),
                       showDivider: false,
@@ -223,7 +241,7 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
                 ),
                 const SizedBox(height: 20),
                 const Text(
-                  'Privacy & language',
+                  'Privacy',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -237,32 +255,21 @@ class _BrideSettingsScreenState extends State<BrideSettingsScreen> {
                       title: 'Private profile',
                       subtitle: 'Hide your profile from community discovery',
                       value: _privateProfile,
+                      enabled: !_saving,
                       onChanged: (v) =>
                           _setToggle(() => _privateProfile = v),
-                    ),
-                    ListTile(
-                      onTap: _pickLanguage,
-                      title: const Text(
-                        'Language',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF2C3A55),
-                        ),
-                      ),
-                      subtitle: Text(
-                        _languageLabel,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      trailing: const Icon(
-                        Icons.chevron_right_rounded,
-                        color: AppColors.textMuted,
-                      ),
+                      showDivider: false,
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Changes save to your account automatically and apply right away.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                    height: 1.35,
+                  ),
                 ),
               ],
             ),
@@ -274,10 +281,6 @@ class BrideHelpSupportScreen extends StatelessWidget {
   const BrideHelpSupportScreen({super.key});
 
   static const _faqs = [
-    (
-      'How do I change Desi / International content?',
-      'Open Profile or Settings and switch Content style anytime.'
-    ),
     (
       'Where do I upload lab reports?',
       'Go to the Reports tab and tap Add report.'
@@ -425,37 +428,6 @@ class BrideHelpSupportScreen extends StatelessWidget {
   }
 }
 
-class _LanguageOption extends StatelessWidget {
-  const _LanguageOption({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      onTap: onTap,
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        label,
-        style: TextStyle(
-          fontSize: 14.5,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected ? AppColors.magenta : const Color(0xFF2C3A55),
-        ),
-      ),
-      trailing: selected
-          ? const Icon(Icons.check_rounded, color: AppColors.magenta)
-          : null,
-    );
-  }
-}
-
 class _SettingsCard extends StatelessWidget {
   const _SettingsCard({required this.children});
 
@@ -480,6 +452,7 @@ class _ToggleRow extends StatelessWidget {
     required this.onChanged,
     this.subtitle,
     this.showDivider = true,
+    this.enabled = true,
   });
 
   final String title;
@@ -487,6 +460,7 @@ class _ToggleRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool showDivider;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -512,7 +486,7 @@ class _ToggleRow extends StatelessWidget {
                 ),
           value: value,
           activeThumbColor: AppColors.magenta,
-          onChanged: onChanged,
+          onChanged: enabled ? onChanged : null,
         ),
         if (showDivider)
           const Divider(height: 1, indent: 16, endIndent: 16),

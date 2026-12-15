@@ -5,6 +5,7 @@ import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
+import 'pregnant_tool_log_history_screen.dart';
 
 abstract final class _PosPeach {
   static const bgTop = Color(0xFFFFE8DC);
@@ -433,6 +434,64 @@ class _PregnantBabyPositionAssessmentScreenState
     }
   }
 
+  Future<void> _deleteHistoryEntry(Map<String, dynamic> entry) async {
+    final id = entry['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+
+    final label = entry['positionLabel']?.toString() ?? 'this check';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _PosPeach.white,
+        title: const Text(
+          'Delete check?',
+          style: TextStyle(color: _PosPeach.ink),
+        ),
+        content: Text(
+          'Remove “$label” from your recent baby position logs.',
+          style: const TextStyle(color: _PosPeach.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: _PosPeach.magenta),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    try {
+      await UserRepository.instance.deleteBabyPositionAssessment(
+        journeyId: widget.journeyId,
+        assessmentId: id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _history = [
+          for (final h in _history)
+            if ((h['id']?.toString() ?? '') != id) h,
+        ];
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Check deleted'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
+      );
+    }
+  }
+
   Future<void> _retake() async {
     setState(() {
       _answers.fillRange(0, _answers.length, null);
@@ -565,6 +624,102 @@ class _PregnantBabyPositionAssessmentScreenState
     );
   }
 
+  PregnantToolLogItem _toHistoryItem(Map<String, dynamic> h) {
+    final ms = (h['createdAtMs'] as num?)?.toInt() ??
+        DateTime.now().millisecondsSinceEpoch;
+    final confidence = (h['confidence'] as num?)?.toInt();
+    return PregnantToolLogItem(
+      id: h['id']?.toString() ?? 'pos_$ms',
+      at: DateTime.fromMillisecondsSinceEpoch(ms),
+      title: h['positionLabel']?.toString() ?? 'Saved check',
+      subtitle: 'Week ${h['weeksPregnant'] ?? '—'}'
+          '${confidence != null ? ' · $confidence% confidence' : ''}',
+      badge: confidence != null ? '$confidence%' : null,
+      badgeColor: _PosPeach.teal,
+      details: [
+        (label: 'Impression', value: h['positionLabel']?.toString() ?? '—'),
+        (label: 'Week', value: '${h['weeksPregnant'] ?? '—'}'),
+        if (confidence != null) (label: 'Confidence', value: '$confidence%'),
+        (
+          label: 'Signals',
+          value:
+              'Head-down ${h['headDownSignals'] ?? 0}, breech ${h['breechSignals'] ?? 0}, transverse ${h['transverseSignals'] ?? 0}',
+        ),
+      ],
+      raw: h,
+    );
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PregnantToolLogHistoryScreen(
+          title: 'Position History',
+          accent: _PosPeach.magenta,
+          background: _PosPeach.cream,
+          ink: _PosPeach.ink,
+          muted: _PosPeach.muted,
+          border: _PosPeach.border,
+          surface: _PosPeach.white,
+          emptyMessage: 'No baby position checks saved yet.',
+          loadLogs: () async {
+            final data =
+                await UserRepository.instance.getBabyPositionAssessments(
+              journeyId: widget.journeyId,
+            );
+            return [
+              for (final item in ((data['assessments'] as List?) ?? const []))
+                if (item is Map)
+                  _toHistoryItem(Map<String, dynamic>.from(item)),
+            ];
+          },
+          onDelete: (item) =>
+              UserRepository.instance.deleteBabyPositionAssessment(
+            journeyId: widget.journeyId,
+            assessmentId: item.id,
+          ),
+          doctorReport: (items) {
+            if (items.isEmpty) return _doctorReport();
+            return DoctorReport(
+              title: 'Baby Position Self-Check Log',
+              clinicalFocus:
+                  'Home fetal position self-assessment (not ultrasound)',
+              pregnancyWeek: _weeks,
+              summary: [
+                DoctorKv('Checks included', '${items.length}'),
+                DoctorKv(
+                  'Latest',
+                  items.first.title,
+                ),
+              ],
+              sections: [
+                DoctorSection(
+                  title: 'Checks',
+                  tableHeaders: const [
+                    'When',
+                    'Week',
+                    'Impression',
+                    'Confidence',
+                  ],
+                  tableRows: [
+                    for (final item in items)
+                      [
+                        '${DoctorShare.date(item.at)} ${DoctorShare.clock(item.at)}',
+                        '${item.raw?['weeksPregnant'] ?? '—'}',
+                        item.title,
+                        item.badge ?? '—',
+                      ],
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -586,6 +741,11 @@ class _PregnantBabyPositionAssessmentScreenState
         ),
         actions: [
             if (_hasDates) ...[
+              IconButton(
+                tooltip: 'History',
+                onPressed: _loading ? null : _openHistory,
+                icon: const Icon(Icons.history_rounded),
+              ),
               DoctorShare.appBarIcon(
                 onPressed: _loading ? null : _shareWithDoctor,
                 color: _PosPeach.ink,
@@ -776,13 +936,27 @@ class _PregnantBabyPositionAssessmentScreenState
         ],
         if (_history.isNotEmpty) ...[
           const SizedBox(height: 18),
-          const Text(
-            'Recent checks',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: _PosPeach.ink,
-            ),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Recent checks',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: _PosPeach.ink,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: _openHistory,
+                style: TextButton.styleFrom(foregroundColor: _PosPeach.magenta),
+                child: const Text(
+                  'View all',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           for (final h in _history.take(3)) ...[
@@ -791,6 +965,8 @@ class _PregnantBabyPositionAssessmentScreenState
               meta:
                   'Week ${h['weeksPregnant'] ?? '—'} · ${_formatWhen((h['createdAtMs'] as num?)?.toInt() ?? 0)}'
                   '${h['confidence'] != null ? ' · ${h['confidence']}% confidence' : ''}',
+              onDelete: () => _deleteHistoryEntry(h),
+              onTap: () => _openHistory(),
             ),
             const SizedBox(height: 8),
           ],
@@ -1389,63 +1565,86 @@ class _TipsCard extends StatelessWidget {
 }
 
 class _HistoryTile extends StatelessWidget {
-  const _HistoryTile({required this.label, required this.meta});
+  const _HistoryTile({
+    required this.label,
+    required this.meta,
+    required this.onDelete,
+    this.onTap,
+  });
 
   final String label;
   final String meta;
+  final VoidCallback onDelete;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: _PosPeach.white,
+    return Material(
+      color: _PosPeach.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _PosPeach.border),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: _PosPeach.bgTop,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.history_rounded,
-              color: _PosPeach.magenta,
-              size: 18,
-            ),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _PosPeach.border),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: _PosPeach.ink,
-                  ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: _PosPeach.bgTop,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  meta,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: _PosPeach.muted,
-                    fontWeight: FontWeight.w500,
-                  ),
+                child: const Icon(
+                  Icons.history_rounded,
+                  color: _PosPeach.magenta,
+                  size: 18,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: _PosPeach.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      meta,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: _PosPeach.muted,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Delete log',
+                onPressed: onDelete,
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: _PosPeach.muted,
+                  size: 20,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

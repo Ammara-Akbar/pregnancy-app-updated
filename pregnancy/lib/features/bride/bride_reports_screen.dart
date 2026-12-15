@@ -220,15 +220,10 @@ class _BrideReportsScreenState extends State<BrideReportsScreen> {
         badgeColor: AppColors.magenta,
         detail:
             'Your weight trend is steady for bridal wellness. Focus on strength and energy, not crash diets.',
-        tips: UserPreferences.instance.isDesi
-            ? const [
-                'Prefer home-cooked roti + sabzi over fried snacks.',
-                'Track weekly, not daily, for a calmer mindset.',
-              ]
-            : const [
-                'Prefer balanced plates over restrictive crash diets.',
-                'Track weekly, not daily, for a calmer mindset.',
-              ],
+        tips: const [
+          'Prefer balanced plates over restrictive crash diets.',
+          'Track weekly, not daily, for a calmer mindset.',
+        ],
       ),
       _Metric(
         icon: Icons.local_drink_rounded,
@@ -337,11 +332,9 @@ class _BrideReportsScreenState extends State<BrideReportsScreen> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  UserPreferences.instance.isDesi
-                      ? 'Track tests, habits, and bridal wellness in one place.'
-                      : 'Track screenings, habits, and bridal wellness in one place.',
-                  style: const TextStyle(
+                const Text(
+                  'Track screenings, habits, and bridal wellness in one place.',
+                  style: TextStyle(
                     fontSize: 13,
                     color: AppColors.textMuted,
                   ),

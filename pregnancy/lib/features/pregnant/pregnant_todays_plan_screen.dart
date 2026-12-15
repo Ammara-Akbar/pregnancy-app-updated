@@ -3,13 +3,9 @@ import 'package:flutter/material.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../bride/bride_plan_task.dart';
-import 'pregnant_breathing_screen.dart';
 import 'pregnant_daily_plan_data.dart';
 import 'pregnant_diet_screen.dart';
 import 'pregnant_exercise_guide_screen.dart';
-import 'pregnant_home_care.dart';
-import 'pregnant_home_insights.dart';
-import 'pregnant_trimester_diet.dart';
 import 'pregnant_vitamins_screen.dart';
 import 'pregnant_water_tracker_screen.dart';
 import 'pregnant_weekly_task_insight.dart';
@@ -21,18 +17,28 @@ class _PlanTask {
     required this.title,
     required this.subtitle,
     required this.icon,
-    required this.imageAsset,
     this.kind = PregnantTaskKind.general,
     this.done = false,
+    this.isCustom = false,
   });
 
   final String id;
   final String title;
   final String subtitle;
   final IconData icon;
-  final String imageAsset;
   final PregnantTaskKind kind;
-  bool done;
+  final bool done;
+  final bool isCustom;
+
+  _PlanTask copyWith({bool? done}) => _PlanTask(
+        id: id,
+        title: title,
+        subtitle: subtitle,
+        icon: icon,
+        kind: kind,
+        done: done ?? this.done,
+        isCustom: isCustom,
+      );
 
   bool get isWater =>
       kind == PregnantTaskKind.water || title.toLowerCase().contains('water');
@@ -42,14 +48,67 @@ class _PlanTask {
       title.toLowerCase().contains('vitamin') ||
       title.toLowerCase().contains('prenatal');
 
+  /// Shorter labels for a scannable checklist.
+  String get shortTitle {
+    if (isCustom) return title;
+    final lower = title.toLowerCase();
+    if (isWater) return 'Drink water';
+    if (isVitamins) return 'Prenatal vitamins';
+    if (lower.contains('snack') || lower.contains('nourish')) {
+      return 'Nourishing snack';
+    }
+    if (lower.contains('walk')) return 'Gentle walk';
+    if (lower.contains('pelvic')) return 'Pelvic breathing';
+    if (lower.contains('bedtime') || lower.contains('early bed')) {
+      return 'Early bedtime';
+    }
+    if (lower.contains('iron')) return 'Iron-rich meal';
+    if (lower.contains('strength') || lower.contains('movement')) {
+      return 'Gentle movement';
+    }
+    if (lower.contains('baby') || lower.contains('kick')) {
+      return 'Baby movements';
+    }
+    if (lower.contains('posture')) return 'Stretch & posture';
+    if (lower.contains('birth-ball') || lower.contains('birth ball')) {
+      return 'Birth-ball movement';
+    }
+    if (lower.contains('breathing') || lower.contains('calm')) {
+      return 'Calm breathing';
+    }
+    if (lower.contains('rest') || lower.contains('feet')) return 'Rest & elevate';
+    if (lower.contains('nausea')) return 'Ease nausea';
+    if (lower.contains('checkup') || lower.contains('questions')) {
+      return 'Visit questions';
+    }
+    if (lower.contains('birth preference')) return 'Birth preference';
+    if (lower.contains('hospital-bag') || lower.contains('hospital bag')) {
+      return 'Hospital bag';
+    }
+    if (lower.contains('labor') || lower.contains('hospital')) {
+      return 'Labor go-signs';
+    }
+    if (lower.contains('confirm prenatal')) return 'Confirm vitamins';
+    return title;
+  }
+
+  Map<String, dynamic> toCustomMap() => {
+        'id': id,
+        'title': title,
+        'subtitle': subtitle,
+        'iconCode': icon.codePoint,
+        'kind': kind.name,
+        'isCustom': true,
+      };
+
   factory _PlanTask.fromHome(PregnantHomeTask task) => _PlanTask(
     id: task.id,
     title: task.title,
     subtitle: task.subtitle,
     icon: task.icon,
-    imageAsset: task.imageAsset,
     kind: task.kind,
     done: task.done,
+    isCustom: task.isCustom,
   );
 }
 
@@ -293,19 +352,16 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
     with WidgetsBindingObserver {
   static const _journeyId = 'pregnant';
 
-  final _tasksKey = GlobalKey();
-  final _movementKey = GlobalKey();
   late List<_PlanTask> _tasks;
   List<BridePlanReminder> _reminders = [];
   List<PregnantTaskDayInsight> _weekDays = const [];
-  PregnantDailyCheckIn _checkIn = PregnantDailyCheckIn.empty;
   int _waterGlasses = 0;
   int _waterGoal = 8;
-  int _vitaminsTaken = 0;
-  int _vitaminsTotal = 0;
   bool _loading = true;
   bool _remindersLoading = true;
+  bool _showMore = false;
   String _loadedDateKey = '';
+  final Set<String> _togglingIds = {};
 
   int get _trimesterIndex {
     if (widget.weeksPregnant <= 13) return 0;
@@ -316,15 +372,6 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
   _TrimesterPlan get _plan => _trimesterPlans[_trimesterIndex];
   int get _done => _tasks.where((task) => task.done).length;
   int get _activeReminders => _reminders.where((r) => r.enabled).length;
-
-  List<_PlanTask> get _mustDo => _tasks.where((task) {
-    final text = task.title.toLowerCase();
-    return text.contains('vitamin') ||
-        text.contains('water') ||
-        text.contains('prescribed') ||
-        text.contains('medication') ||
-        text.contains('prenatal');
-  }).toList();
 
   @override
   void initState() {
@@ -362,16 +409,12 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
         journeyId: _journeyId,
         weeks: widget.weeksPregnant,
       );
-      final checkIn = await PregnantHomeCheckInStore.load(sync.dateKey);
       if (!mounted) return;
       setState(() {
         _loadedDateKey = sync.dateKey;
         _tasks = sync.tasks.map(_PlanTask.fromHome).toList();
         _waterGlasses = sync.waterGlasses;
         _waterGoal = sync.waterGoal;
-        _vitaminsTaken = sync.vitaminsTaken;
-        _vitaminsTotal = sync.vitaminsTotal;
-        _checkIn = checkIn;
         _loading = false;
       });
     } catch (_) {
@@ -433,20 +476,104 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
     );
   }
 
-  Future<void> _setTask(_PlanTask task, bool done) async {
-    setState(() => task.done = done);
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(behavior: SnackBarBehavior.floating, content: Text(message)),
+    );
+  }
+
+  Future<void> _persistCustomTasks() {
+    final customs = _tasks
+        .where((t) => t.isCustom)
+        .map((t) => t.toCustomMap())
+        .toList();
+    return UserRepository.instance.savePlanCustomTasks(
+      journeyId: _journeyId,
+      tasks: customs,
+    );
+  }
+
+  void _replaceTask(_PlanTask task) {
+    final i = _tasks.indexWhere((t) => t.id == task.id);
+    if (i == -1) return;
+    final next = List<_PlanTask>.of(_tasks);
+    next[i] = task;
+    _tasks = next;
+  }
+
+  Future<bool> _setTask(_PlanTask task, bool done) async {
+    final previous = task;
+    final updated = task.copyWith(done: done);
+    setState(() => _replaceTask(updated));
     try {
       await UserRepository.instance.setDailyTaskDone(
         journeyId: _journeyId,
-        taskId: task.id,
+        taskId: updated.id,
         done: done,
         totalCount: _tasks.length,
       );
-      await _loadWeekInsight();
-    } catch (_) {}
+      if (mounted) await _loadWeekInsight();
+      return true;
+    } catch (_) {
+      if (!mounted) return false;
+      setState(() => _replaceTask(previous));
+      _snack('Couldn’t save. Check your connection and try again.');
+      return false;
+    }
   }
 
-  Future<void> _toggleTask(_PlanTask task) => _setTask(task, !task.done);
+  Future<void> _syncWaterLinked(bool done) async {
+    final goal = _waterGoal <= 0
+        ? PregnantDailyPlanData.suggestedWaterGoal(widget.weeksPregnant)
+        : _waterGoal;
+    final glasses = done
+        ? goal
+        : (_waterGlasses >= goal ? (goal - 1).clamp(0, 30) : _waterGlasses);
+    setState(() => _waterGlasses = glasses);
+    await UserRepository.instance.saveWaterIntake(
+      journeyId: _journeyId,
+      glasses: glasses,
+    );
+  }
+
+  Future<void> _syncVitaminsLinked(bool done) async {
+    final plan = await UserRepository.instance.getVitaminPlan(
+      journeyId: _journeyId,
+    );
+    final selected = plan.entries
+        .where((e) => e.value)
+        .map((e) => e.key)
+        .toList();
+    for (final id in selected) {
+      await UserRepository.instance.setVitaminTaken(
+        journeyId: _journeyId,
+        supplementId: id,
+        taken: done,
+      );
+    }
+  }
+
+  Future<void> _toggleTask(_PlanTask task) async {
+    if (_togglingIds.contains(task.id)) return;
+    // Always toggle the latest list copy (avoids stale done after rebuilds).
+    final i = _tasks.indexWhere((t) => t.id == task.id);
+    final current = i == -1 ? task : _tasks[i];
+    final next = !current.done;
+    setState(() => _togglingIds.add(current.id));
+    try {
+      if (current.isWater) {
+        await _syncWaterLinked(next);
+      } else if (current.isVitamins) {
+        await _syncVitaminsLinked(next);
+      }
+      await _setTask(current, next);
+    } catch (_) {
+      _snack('Couldn’t update this plan item. Try again.');
+    } finally {
+      if (mounted) setState(() => _togglingIds.remove(current.id));
+    }
+  }
 
   Future<void> _openWaterTracker() async {
     await Navigator.of(context).push(
@@ -499,7 +626,7 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
     await _loadWeekInsight();
   }
 
-  void _handleTask(_PlanTask task) {
+  void _openTask(_PlanTask task) {
     if (task.isWater) {
       _openWaterTracker();
       return;
@@ -511,64 +638,153 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
     _toggleTask(task);
   }
 
-  HomeSmartTipData get _smartTip {
-    return PregnantHomeCare.tipFor(
-      checkIn: _checkIn,
-      weeks: widget.weeksPregnant,
-      waterGlasses: _waterGlasses,
-      waterGoal: _waterGoal,
-      vitaminsTaken: _vitaminsTaken,
-      vitaminsTotal: _vitaminsTotal > 0
-          ? _vitaminsTotal
-          : _mustDo.where((t) => t.isVitamins).length,
-      fallbackTip: _plan.focus,
+  Future<void> _showAddTaskSheet() async {
+    final titleCtrl = TextEditingController();
+    final detailCtrl = TextEditingController();
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.softPink,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          20 + MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.mistPink,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Add to today’s plan',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textDark,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Saved to your account on Firebase.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textMuted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: titleCtrl,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: _fieldDecoration('What do you want to do?'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: detailCtrl,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: _fieldDecoration('Optional note'),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton(
+                onPressed: () {
+                  if (titleCtrl.text.trim().isEmpty) return;
+                  Navigator.pop(sheetContext, true);
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.magenta,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: const Text(
+                  'Save',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
-  }
 
-  void _runTipAction() {
-    final tip = _smartTip;
-    switch (tip.kind) {
-      case HomeDoNowKind.breathing:
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const PregnantBreathingScreen()),
-        );
-        return;
-      case HomeDoNowKind.kicks:
-        _scrollTo(_movementKey);
-        return;
-      case HomeDoNowKind.task:
-      case HomeDoNowKind.plan:
-      case HomeDoNowKind.movement:
-      case HomeDoNowKind.diet:
-        _scrollTo(_tasksKey);
-        return;
-      case HomeDoNowKind.checkIn:
-      case HomeDoNowKind.symptoms:
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text('Update your daily check-in from the home screen.'),
-          ),
-        );
-        return;
-      case HomeDoNowKind.water:
-        _openWaterTracker();
-        return;
-      case HomeDoNowKind.vitamins:
-        _openVitamins();
-        return;
+    if (saved != true || !mounted) return;
+    final home = PregnantHomeTask.custom(
+      id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
+      title: titleCtrl.text.trim(),
+      subtitle: detailCtrl.text.trim(),
+    );
+    final task = _PlanTask.fromHome(home);
+    setState(() => _tasks = [..._tasks, task]);
+    try {
+      await _persistCustomTasks();
+      _snack('Added to today’s plan');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _tasks.removeWhere((t) => t.id == task.id));
+      _snack('Couldn’t save to Firebase. Try again.');
     }
   }
 
-  void _scrollTo(GlobalKey key) {
-    final target = key.currentContext;
-    if (target != null) {
-      Scrollable.ensureVisible(
-        target,
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOutCubic,
-        alignment: 0.08,
+  Future<void> _deleteCustomTask(_PlanTask task) async {
+    if (!task.isCustom) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.softPink,
+        title: const Text('Remove task?'),
+        content: Text('Remove “${task.shortTitle}” from your plan?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.magenta),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    final removed = task;
+    setState(() {
+      _tasks.removeWhere((t) => t.id == task.id);
+      _reminders.removeWhere((r) => r.taskId == task.id);
+    });
+    try {
+      await _persistCustomTasks();
+      await _persistReminders();
+      await UserRepository.instance.setDailyTaskDone(
+        journeyId: _journeyId,
+        taskId: removed.id,
+        done: false,
+        totalCount: _tasks.length,
       );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _tasks = [..._tasks, removed]);
+      _snack('Couldn’t remove from Firebase. Try again.');
     }
   }
 
@@ -643,7 +859,7 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
                   ],
                 ),
                 const Text(
-                  'Gentle nudges for water, vitamins, and rest.',
+                  'Saved to Firebase · gentle nudges for water, vitamins, and rest.',
                   style: TextStyle(
                     color: AppColors.textMuted,
                     fontSize: 13,
@@ -843,16 +1059,25 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
     await _persistReminders();
   }
 
+  /// Stable order so checking an item doesn’t jump the row (avoids broken UI state).
   List<_PlanTask> get _checklistTasks {
-    final mustIds = _mustDo.map((t) => t.id).toSet();
-    final rest = _tasks.where((t) => !mustIds.contains(t.id)).toList();
-    return [..._mustDo, ...rest];
+    int rank(_PlanTask t) {
+      if (t.isVitamins) return 0;
+      if (t.isWater) return 1;
+      if (t.isCustom) return 3;
+      return 2;
+    }
+
+    return List<_PlanTask>.of(_tasks)
+      ..sort((a, b) => rank(a).compareTo(rank(b)));
   }
 
   @override
   Widget build(BuildContext context) {
-    final diet = PregnantTrimesterDiet.forWeek(widget.weeksPregnant);
     final checklist = _checklistTasks;
+    final tip = _plan.tips.isNotEmpty ? _plan.tips.first : null;
+    final progress = _tasks.isEmpty ? 0.0 : _done / _tasks.length;
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -860,6 +1085,18 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
       },
       child: Scaffold(
         backgroundColor: AppColors.softPink,
+        floatingActionButton: _loading
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: _showAddTaskSheet,
+                backgroundColor: AppColors.magenta,
+                foregroundColor: Colors.white,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text(
+                  'Add',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
         appBar: AppBar(
           backgroundColor: AppColors.softPink,
           surfaceTintColor: Colors.transparent,
@@ -871,10 +1108,7 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
           ),
           title: const Text(
             "Today's Plan",
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 17,
-            ),
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
           ),
           centerTitle: true,
           actions: [
@@ -905,92 +1139,178 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
             : SafeArea(
                 top: false,
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
                   children: [
-                    _FriendlyHero(
-                      week: widget.weeksPregnant,
-                      trimesterLabel: _plan.label,
-                      focus: _plan.focus,
-                      done: _done,
-                      total: _tasks.length,
+                    // Compact progress — one glance
+                    Text(
+                      'Week ${widget.weeksPregnant} · ${_plan.label}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.magenta,
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    _PersonalTipCard(tip: _smartTip, onAction: _runTipAction),
-                    const SizedBox(height: 20),
-                    _SectionTitle(
-                      key: _tasksKey,
-                      title: 'Your checklist',
-                      subtitle: 'Tap a card to open it or mark it done.',
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: progress.clamp(0.0, 1.0),
+                              minHeight: 8,
+                              backgroundColor: AppColors.blush,
+                              color: AppColors.magenta,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          '$_done of ${_tasks.length}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 6),
+                    Text(
+                      _done == 0
+                          ? 'Tap a circle to check things off.'
+                          : _done >= _tasks.length && _tasks.isNotEmpty
+                              ? 'All done for today — nice work.'
+                              : 'Keep going at your own pace.',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // Checklist — the main job
                     if (checklist.isEmpty)
                       const _EmptyCareCard()
                     else
-                      for (final task in checklist) ...[
-                        _TaskCard(
-                          task: task,
-                          highlight: _mustDo.any((m) => m.id == task.id),
-                          waterGlasses:
-                              task.title.toLowerCase().contains('water')
-                                  ? _waterGlasses
-                                  : null,
-                          waterGoal: _waterGoal,
-                          onTap: () => _handleTask(task),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: AppColors.ringPink),
                         ),
-                        const SizedBox(height: 10),
-                      ],
-                    const SizedBox(height: 18),
-                    _SectionTitle(
-                      key: _movementKey,
-                      title: 'Gentle extras',
-                      subtitle: 'Optional ideas when you have energy.',
-                    ),
-                    const SizedBox(height: 10),
-                    _QuickExtraCard(
-                      icon: Icons.self_improvement_rounded,
-                      tint: const Color(0xFFE8F5E0),
-                      iconColor: const Color(0xFF5BA88A),
-                      title: _plan.exercises.first.name,
-                      subtitle:
-                          '${_plan.exercises.first.duration} · ${_plan.exercises.first.benefit}',
-                      cta: 'Try movement',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PregnantExerciseGuideScreen(
-                            initialTrimester: _trimesterIndex,
+                        child: Column(
+                          children: [
+                            for (var i = 0; i < checklist.length; i++) ...[
+                              if (i > 0)
+                                const Divider(
+                                  height: 1,
+                                  indent: 56,
+                                  endIndent: 12,
+                                  color: AppColors.ringPink,
+                                ),
+                              _SimpleTaskRow(
+                                key: ValueKey(checklist[i].id),
+                                task: checklist[i],
+                                busy: _togglingIds.contains(checklist[i].id),
+                                detail: checklist[i].isWater
+                                    ? '$_waterGlasses / $_waterGoal glasses'
+                                    : checklist[i].isCustom
+                                        ? 'Yours · hold to remove'
+                                        : null,
+                                onToggle: () => _toggleTask(checklist[i]),
+                                onOpen: checklist[i].isWater ||
+                                        checklist[i].isVitamins
+                                    ? () => _openTask(checklist[i])
+                                    : null,
+                                onLongPress: checklist[i].isCustom
+                                    ? () => _deleteCustomTask(checklist[i])
+                                    : null,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+
+                    const SizedBox(height: 14),
+
+                    // Optional extras — collapsed by default
+                    Material(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        onTap: () => setState(() => _showMore = !_showMore),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Movement & meals',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textDark,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                _showMore
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                color: AppColors.textMuted,
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    _QuickExtraCard(
-                      icon: Icons.restaurant_rounded,
-                      tint: AppColors.blush,
-                      iconColor: AppColors.magenta,
-                      title: 'Meal ideas',
-                      subtitle: diet.meals.isEmpty
-                          ? 'Balanced plates for this trimester'
-                          : diet.meals.first.$3,
-                      cta: 'See meals',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PregnantDietScreen(
-                            weeksPregnant: widget.weeksPregnant,
+                    if (_showMore) ...[
+                      const SizedBox(height: 8),
+                      _SimpleLinkRow(
+                        icon: Icons.self_improvement_rounded,
+                        label: _plan.exercises.first.name,
+                        trailing: _plan.exercises.first.duration,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PregnantExerciseGuideScreen(
+                              initialTrimester: _trimesterIndex,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 18),
-                    if (_plan.tips.isNotEmpty) ...[
-                      const _SectionTitle(
-                        title: 'A gentle tip',
-                        subtitle: 'One small idea for this stage.',
+                      const SizedBox(height: 8),
+                      _SimpleLinkRow(
+                        icon: Icons.restaurant_rounded,
+                        label: 'Meal ideas',
+                        trailing: 'Diet',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PregnantDietScreen(
+                              weeksPregnant: widget.weeksPregnant,
+                            ),
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 10),
-                      _TipCard(tip: _plan.tips.first),
-                      const SizedBox(height: 12),
                     ],
-                    const _UrgentCareNote(),
+
+                    if (tip != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        tip.body,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -999,550 +1319,166 @@ class _PregnantTodaysPlanScreenState extends State<PregnantTodaysPlanScreen>
   }
 }
 
-class _FriendlyHero extends StatelessWidget {
-  const _FriendlyHero({
-    required this.week,
-    required this.trimesterLabel,
-    required this.focus,
-    required this.done,
-    required this.total,
+class _SimpleTaskRow extends StatelessWidget {
+  const _SimpleTaskRow({
+    super.key,
+    required this.task,
+    required this.onToggle,
+    this.busy = false,
+    this.detail,
+    this.onOpen,
+    this.onLongPress,
   });
 
-  final int week;
-  final String trimesterLabel;
-  final String focus;
-  final int done;
-  final int total;
+  final _PlanTask task;
+  final VoidCallback onToggle;
+  final bool busy;
+  final String? detail;
+  final VoidCallback? onOpen;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    final progress = total == 0 ? 0.0 : done / total;
-    final message = done == 0
-        ? 'A gentle start is perfect.'
-        : done >= total && total > 0
-            ? 'Beautiful work today.'
-            : 'You’re doing great — keep going.';
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.ringPink),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final muted = task.done;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
+      child: Row(
         children: [
-          Text(
-            'Week $week · $trimesterLabel',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.magenta,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: AppColors.textDark,
-              height: 1.2,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            focus,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.4,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textMuted,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: progress.clamp(0.0, 1.0),
-                    minHeight: 10,
-                    backgroundColor: AppColors.blush,
-                    color: AppColors.magenta,
-                  ),
+          // Checkbox only — never shares the row tap (avoids double-toggle).
+          IconButton(
+            onPressed: busy ? null : onToggle,
+            tooltip: task.done ? 'Mark not done' : 'Mark done',
+            icon: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: task.done ? AppColors.magenta : Colors.transparent,
+                border: Border.all(
+                  color: task.done ? AppColors.magenta : AppColors.mistPink,
+                  width: 2,
                 ),
               ),
-              const SizedBox(width: 12),
-              Text(
-                '$done/$total',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
+              child: task.done
+                  ? const Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: Colors.white,
+                    )
+                  : null,
+            ),
+          ),
+          Expanded(
+            child: InkWell(
+              onTap: busy
+                  ? null
+                  : (onOpen ?? onToggle),
+              onLongPress: busy ? null : onLongPress,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      task.shortTitle,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: muted
+                            ? AppColors.textMuted
+                            : AppColors.textDark,
+                        decoration:
+                            muted ? TextDecoration.lineThrough : null,
+                        decorationColor: AppColors.textMuted,
+                      ),
+                    ),
+                    if (detail != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        detail!,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
+          if (onOpen != null)
+            IconButton(
+              onPressed: busy ? null : onOpen,
+              icon: const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textMuted,
+                size: 22,
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class _PersonalTipCard extends StatelessWidget {
-  const _PersonalTipCard({required this.tip, required this.onAction});
-  final HomeSmartTipData tip;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onAction,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.ringPink),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.blush,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Text(tip.emoji, style: const TextStyle(fontSize: 22)),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      tip.title,
-                      style: const TextStyle(
-                        color: AppColors.textDark,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14.5,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      tip.body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 12.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      tip.actionLabel,
-                      style: const TextStyle(
-                        color: AppColors.magenta,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textMuted,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({
-    super.key,
-    required this.title,
-    required this.subtitle,
-  });
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: AppColors.textDark,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          subtitle,
-          style: const TextStyle(
-            color: AppColors.textMuted,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _TaskCard extends StatelessWidget {
-  const _TaskCard({
-    required this.task,
-    required this.onTap,
-    this.waterGlasses,
-    this.waterGoal = 8,
-    this.highlight = false,
-  });
-  final _PlanTask task;
-  final VoidCallback onTap;
-  final int? waterGlasses;
-  final int waterGoal;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    final isWater = waterGlasses != null;
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: task.done
-                  ? AppColors.mistPink
-                  : highlight
-                      ? AppColors.magenta.withValues(alpha: 0.45)
-                      : AppColors.ringPink,
-              width: highlight && !task.done ? 1.4 : 1.1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: isWater
-                      ? const Color(0xFFE0F2FE)
-                      : AppColors.blush,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Image.asset(
-                  task.imageAsset,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Icon(
-                    task.icon,
-                    color: isWater ? AppColors.iconBlue : AppColors.magenta,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            task.title,
-                            style: TextStyle(
-                              color: AppColors.textDark,
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w800,
-                              decoration: task.done
-                                  ? TextDecoration.lineThrough
-                                  : null,
-                            ),
-                          ),
-                        ),
-                        if (highlight && !task.done)
-                          Container(
-                            margin: const EdgeInsets.only(left: 6),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.blush,
-                              borderRadius: BorderRadius.circular(99),
-                            ),
-                            child: const Text(
-                              'Start here',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.magenta,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      isWater
-                          ? '$waterGlasses of $waterGoal glasses · tap to log'
-                          : task.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 12.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (isWater)
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.textMuted,
-                )
-              else
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: task.done ? AppColors.magenta : AppColors.blush,
-                  ),
-                  child: Icon(
-                    task.done ? Icons.check_rounded : Icons.add_rounded,
-                    size: 18,
-                    color: task.done ? Colors.white : AppColors.magenta,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickExtraCard extends StatelessWidget {
-  const _QuickExtraCard({
+class _SimpleLinkRow extends StatelessWidget {
+  const _SimpleLinkRow({
     required this.icon,
-    required this.tint,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.cta,
+    required this.label,
+    required this.trailing,
     required this.onTap,
   });
 
   final IconData icon;
-  final Color tint;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final String cta;
+  final String label;
+  final String trailing;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.white,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.ringPink),
-          ),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: tint,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: iconColor),
-              ),
+              Icon(icon, color: AppColors.magenta, size: 22),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      cta,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.magenta,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textDark,
+                  ),
                 ),
               ),
+              Text(
+                trailing,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(width: 4),
               const Icon(
                 Icons.chevron_right_rounded,
                 color: AppColors.textMuted,
+                size: 20,
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _TipCard extends StatelessWidget {
-  const _TipCard({required this.tip});
-  final _DailyTip tip;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.ringPink),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: AppColors.blush,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Image.asset(
-              tip.imageAsset,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) =>
-                  Icon(tip.icon, color: AppColors.magenta, size: 22),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tip.title,
-                  style: const TextStyle(
-                    color: AppColors.textDark,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  tip.body,
-                  style: const TextStyle(
-                    color: AppColors.textMuted,
-                    fontSize: 12.5,
-                    height: 1.4,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _UrgentCareNote extends StatelessWidget {
-  const _UrgentCareNote();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.blush,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.ringPink),
-      ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.favorite_outline_rounded,
-            color: AppColors.magenta,
-            size: 22,
-          ),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Listen to your body. Reach out to your care team right away for heavy bleeding, severe pain, fluid leakage, a bad headache, or fewer baby movements.',
-              style: TextStyle(
-                color: AppColors.textDark,
-                fontSize: 12.5,
-                height: 1.45,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1560,22 +1496,14 @@ class _EmptyCareCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.ringPink),
       ),
-      child: const Row(
-        children: [
-          Icon(Icons.spa_rounded, color: AppColors.magenta),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Nothing on your list right now — enjoy a quiet moment.',
-              style: TextStyle(
-                color: AppColors.textMuted,
-                fontSize: 13,
-                height: 1.4,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
+      child: const Text(
+        'Nothing on your list right now — enjoy a quiet moment.',
+        style: TextStyle(
+          color: AppColors.textMuted,
+          fontSize: 13,
+          height: 1.4,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }

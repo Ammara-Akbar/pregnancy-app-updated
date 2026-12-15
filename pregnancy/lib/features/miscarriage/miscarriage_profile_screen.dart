@@ -1,15 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:pregnancy/features/miscarriage/miscarriage_checkup_screen.dart';
 
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/auth_session.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../bride/bride_notes_screen.dart';
-import '../bride/bride_profile_tools_screen.dart';
 import '../bride/bride_settings_screen.dart';
 import '../pregnant/pregnant_reminders_screen.dart';
-import 'miscarriage_checkup_screen.dart';
 import 'miscarriage_profile_edit_screen.dart';
 
 /// Miscarriage profile — Firebase-backed insights and account menu.
@@ -37,8 +36,6 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
   static const _menu = [
     (Icons.notifications_active_outlined, 'My Reminders'),
     (Icons.sticky_note_2_outlined, 'My Notes'),
-    (Icons.bookmark_border_rounded, 'Saved Articles'),
-    (Icons.event_available_outlined, 'My Appointments'),
     (Icons.settings_outlined, 'Settings'),
   ];
 
@@ -61,8 +58,9 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
   void initState() {
     super.initState();
     UserPreferences.instance.setJourneyId(_journeyId);
-    _miscarriageDate =
-        DateTime.now().subtract(Duration(days: widget.daysSinceLoss));
+    _miscarriageDate = DateTime.now().subtract(
+      Duration(days: widget.daysSinceLoss),
+    );
     _loadFromFirebase();
   }
 
@@ -75,8 +73,9 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
     }
     if (oldWidget.daysSinceLoss != widget.daysSinceLoss) {
       _daysSinceLoss = widget.daysSinceLoss;
-      _miscarriageDate ??=
-          DateTime.now().subtract(Duration(days: widget.daysSinceLoss));
+      _miscarriageDate ??= DateTime.now().subtract(
+        Duration(days: widget.daysSinceLoss),
+      );
     }
   }
 
@@ -103,7 +102,8 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
       _statusLine = status.trim();
     }
 
-    final goal = (personalize['goal'] ?? personalize['recoveryGoal']) as String?;
+    final goal =
+        (personalize['goal'] ?? personalize['recoveryGoal']) as String?;
     if (goal != null && goal.trim().isNotEmpty) _goal = goal.trim();
 
     final height = personalize['heightCm'];
@@ -141,8 +141,9 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
     final days = personalize['daysSinceLoss'];
     if (days is num && days >= 0 && loss == null) {
       _daysSinceLoss = days.round();
-      _miscarriageDate =
-          DateTime.now().subtract(Duration(days: _daysSinceLoss));
+      _miscarriageDate = DateTime.now().subtract(
+        Duration(days: _daysSinceLoss),
+      );
     }
   }
 
@@ -151,7 +152,7 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
       final profile = await UserRepository.instance.getProfile();
       final journey =
           await UserRepository.instance.hydrateLocalFromJourney(_journeyId) ??
-              await UserRepository.instance.getJourney(_journeyId);
+          await UserRepository.instance.getJourney(_journeyId);
 
       if (!mounted) return;
 
@@ -176,16 +177,15 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
               _miscarriageDate = loss;
               _daysSinceLoss = _daysSince(loss);
             }
-            final lmp = _readDate(
-              dates['lastPeriodDate'] ?? dates['lmpDate'],
-            );
+            final lmp = _readDate(dates['lastPeriodDate'] ?? dates['lmpDate']);
             if (lmp != null) _lmpDate = lmp;
           }
           final days = journey['daysSinceLoss'];
           if (days is num && days >= 0 && _miscarriageDate == null) {
             _daysSinceLoss = days.round();
-            _miscarriageDate =
-                DateTime.now().subtract(Duration(days: _daysSinceLoss));
+            _miscarriageDate = DateTime.now().subtract(
+              Duration(days: _daysSinceLoss),
+            );
           }
         }
         _loading = false;
@@ -223,48 +223,39 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
   }
 
   List<(IconData, String, String)> get _info => [
-        (
-          Icons.cake_outlined,
-          'Age',
-          _age > 0 ? '$_age years' : 'Not set',
-        ),
-        (Icons.height_rounded, 'Height', _heightLabel),
-        (
-          Icons.monitor_weight_outlined,
-          'Weight',
-          _weightKg > 0 ? '${_weightKg.round()} kg' : 'Not set',
-        ),
-        (
-          Icons.bloodtype_outlined,
-          'Blood Group',
-          _bloodGroup.isEmpty ? 'Not set' : _bloodGroup,
-        ),
-        (
-          Icons.event_outlined,
-          'Last Menstrual Period',
-          _lmpDate == null ? 'Not set' : _formatDate(_lmpDate!),
-        ),
-        (
-          Icons.favorite_border,
-          'Miscarriage Date',
-          _miscarriageDate == null
-              ? 'Not set'
-              : _formatDate(_miscarriageDate!),
-        ),
-        (
-          Icons.loop_rounded,
-          'Cycle Length',
-          _cycleLength > 0 ? '$_cycleLength days' : 'Not set',
-        ),
-        (
-          Icons.flag_outlined,
-          'Goal',
-          _goal.trim().isEmpty ? 'Not set' : _goal,
-        ),
-      ];
+    (Icons.cake_outlined, 'Age', _age > 0 ? '$_age years' : 'Not set'),
+    (Icons.height_rounded, 'Height', _heightLabel),
+    (
+      Icons.monitor_weight_outlined,
+      'Weight',
+      _weightKg > 0 ? '${_weightKg.round()} kg' : 'Not set',
+    ),
+    (
+      Icons.bloodtype_outlined,
+      'Blood Group',
+      _bloodGroup.isEmpty ? 'Not set' : _bloodGroup,
+    ),
+    (
+      Icons.event_outlined,
+      'Last Menstrual Period',
+      _lmpDate == null ? 'Not set' : _formatDate(_lmpDate!),
+    ),
+    (
+      Icons.favorite_border,
+      'Miscarriage Date',
+      _miscarriageDate == null ? 'Not set' : _formatDate(_miscarriageDate!),
+    ),
+    (
+      Icons.loop_rounded,
+      'Cycle Length',
+      _cycleLength > 0 ? '$_cycleLength days' : 'Not set',
+    ),
+    (Icons.flag_outlined, 'Goal', _goal.trim().isEmpty ? 'Not set' : _goal),
+  ];
 
   Future<void> _editProfile() async {
-    final loss = _miscarriageDate ??
+    final loss =
+        _miscarriageDate ??
         DateTime.now().subtract(Duration(days: _daysSinceLoss));
     final lmp = _lmpDate ?? loss.subtract(const Duration(days: 30));
     final result = await Navigator.of(context).push<MiscarriageProfileData>(
@@ -330,10 +321,7 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
         _daysSinceLoss = days;
         _saving = false;
       });
-      widget.onProfileUpdated?.call(
-        userName: result.name,
-        daysSinceLoss: days,
-      );
+      widget.onProfileUpdated?.call(userName: result.name, daysSinceLoss: days);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Profile saved'),
@@ -359,15 +347,6 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
         _open(const PregnantRemindersScreen(journeyId: _journeyId));
       case 'My Notes':
         _open(const BrideNotesScreen(journeyId: _journeyId));
-      case 'Saved Articles':
-        _open(
-          const BrideProfileToolsScreen(
-            type: BrideProfileToolType.bookmarks,
-            journeyId: _journeyId,
-          ),
-        );
-      case 'My Appointments':
-        _open(MiscarriageCheckupScreen(daysSinceLoss: _daysSinceLoss));
       case 'Settings':
         UserPreferences.instance.setJourneyId(_journeyId);
         _open(const BrideSettingsScreen());
@@ -429,9 +408,7 @@ class _MiscarriageProfileScreenState extends State<MiscarriageProfileScreen> {
                             ),
                           ),
                         IconButton(
-                          onPressed: _saving
-                              ? null
-                              : () => _onMenu('Settings'),
+                          onPressed: _saving ? null : () => _onMenu('Settings'),
                           icon: const Icon(
                             Icons.settings_outlined,
                             color: Color(0xFF2C3A55),

@@ -775,8 +775,8 @@ class _PregnantContractionTimerScreenState
                   children: [
                     Text(
                       _running
-                          ? 'Contraction in progress'
-                          : 'Tap when a contraction begins',
+                          ? 'Contraction on — tap STOP when it eases'
+                          : 'Tap START when a contraction begins',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 14,
@@ -784,7 +784,7 @@ class _PregnantContractionTimerScreenState
                         color: _C.muted,
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
                     Center(
                       child: Semantics(
                         button: true,
@@ -795,8 +795,8 @@ class _PregnantContractionTimerScreenState
                           onTap: _saving ? null : _toggle,
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 220),
-                            width: 200,
-                            height: 200,
+                            width: 210,
+                            height: 210,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               gradient: LinearGradient(
@@ -818,25 +818,28 @@ class _PregnantContractionTimerScreenState
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(
-                                  _running
-                                      ? Icons.stop_rounded
-                                      : Icons.favorite_rounded,
-                                  color: _C.white,
-                                  size: 36,
+                                Text(
+                                  _running ? 'STOP' : 'START',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.2,
+                                    color: _C.white.withValues(alpha: 0.92),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  _running ? _mmss(_elapsed) : '00:00',
+                                  style: const TextStyle(
+                                    fontSize: 40,
+                                    fontWeight: FontWeight.w900,
+                                    color: _C.white,
+                                    height: 1,
+                                  ),
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  _running ? _mmss(_elapsed) : 'START',
-                                  style: const TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w900,
-                                    color: _C.white,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _running ? 'Tap when it eases' : 'Tap to begin',
+                                  _running ? 'Tap when it eases' : 'One tap',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -849,9 +852,12 @@ class _PregnantContractionTimerScreenState
                         ),
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
                     Container(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 14,
+                      ),
                       decoration: BoxDecoration(
                         color: _C.white,
                         borderRadius: BorderRadius.circular(18),
@@ -871,17 +877,17 @@ class _PregnantContractionTimerScreenState
                             small: last?.interval != null,
                           ),
                           _SnapStat(
-                            label: 'Logged',
+                            label: 'Count',
                             value: '${_waves.length}',
                           ),
                         ],
                       ),
                     ),
-                    if (_waves.isNotEmpty) ...[
-                      const SizedBox(height: 10),
+                    if (_waves.isNotEmpty && !_running) ...[
+                      const SizedBox(height: 8),
                       Text(
-                        'Avg · ${_avgLength == null ? '—' : _mmss(_avgLength!)}'
-                        '  ·  ${_friendlyGap(_avgApart)}',
+                        'Avg ${_avgLength == null ? '—' : _mmss(_avgLength!)}'
+                        ' · ${_friendlyGap(_avgApart)}',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 13,
@@ -890,128 +896,110 @@ class _PregnantContractionTimerScreenState
                         ),
                       ),
                     ],
-                    const SizedBox(height: 14),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: _C.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: tipColor.withValues(alpha: 0.4),
-                          width: _tipUrgent ? 1.5 : 1,
+                    // Guidance only when it matters (running or urgent)
+                    if (_running || _tipUrgent) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: _C.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: tipColor.withValues(alpha: 0.45),
+                            width: _tipUrgent ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _tipHeadline,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: tipColor,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _tipBody,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                height: 1.4,
+                                fontWeight: FontWeight.w500,
+                                color: _C.muted,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _tipHeadline,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: tipColor,
+                    ],
+                    if (_waves.isNotEmpty && !_running) ...[
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: FilledButton(
+                          onPressed: _saving ? null : _endSession,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _C.magenta,
+                            foregroundColor: _C.white,
+                            disabledBackgroundColor:
+                                _C.magenta.withValues(alpha: 0.35),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _tipBody,
+                          child: Text(
+                            _saving ? 'Saving…' : 'Save session',
                             style: const TextStyle(
-                              fontSize: 13,
-                              height: 1.4,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      TextButton(
+                        onPressed: _saving ? null : _undoLast,
+                        style: TextButton.styleFrom(
+                          foregroundColor: _C.muted,
+                        ),
+                        child: const Text(
+                          'Undo last contraction',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                    if (_waves.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'This session',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: _C.ink,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${_waves.length} logged',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                               color: _C.muted,
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    if (_waves.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed:
-                                  _running || _saving ? null : _undoLast,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: _C.ink,
-                                side: const BorderSide(color: _C.line),
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              child: const Text(
-                                'Undo',
-                                style: TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: _running || _saving
-                                  ? null
-                                  : _discardActiveSession,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: _C.urgent,
-                                side: BorderSide(
-                                  color: _C.urgent.withValues(alpha: 0.45),
-                                ),
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              child: const Text(
-                                'Discard',
-                                style: TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: FilledButton(
-                              onPressed:
-                                  _running || _saving ? null : _endSession,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: _C.magenta,
-                                foregroundColor: _C.white,
-                                disabledBackgroundColor:
-                                    _C.magenta.withValues(alpha: 0.35),
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              child: Text(
-                                _saving ? 'Saving…' : 'Save',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    if (_waves.isNotEmpty) ...[
-                      const SizedBox(height: 18),
-                      const Text(
-                        'This session',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: _C.ink,
-                        ),
-                      ),
                       const SizedBox(height: 8),
-                      for (var i = 0; i < _waves.length; i++)
+                      for (var i = 0;
+                          i < _waves.length && i < 3;
+                          i++)
                         _WaveTile(
                           number: _waves.length - i,
                           wave: _waves[i],
@@ -1019,37 +1007,53 @@ class _PregnantContractionTimerScreenState
                               ? null
                               : () => _deleteActiveWave(_waves[i].id),
                         ),
+                      if (_waves.length > 3)
+                        Text(
+                          '+ ${_waves.length - 3} more — save to keep them in History',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: _C.muted,
+                          ),
+                        ),
                     ],
-                    const SizedBox(height: 22),
-                    const Text(
-                      "Today's sessions",
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: _C.ink,
-                      ),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            "Today",
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: _C.ink,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _loading ? null : _openHistory,
+                          style: TextButton.styleFrom(
+                            foregroundColor: _C.magenta,
+                          ),
+                          child: const Text(
+                            'History',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Saved sessions from today. Open History for other days and PDF share.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: _C.muted.withValues(alpha: 0.95),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                     if (_todaysSessions.isEmpty)
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: _C.white,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: _C.line),
                         ),
                         child: const Text(
-                          'No sessions saved today yet. Time contractions, then tap Save.',
+                          'No saved sessions yet. Time a few waves, then tap Save session.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
@@ -1059,7 +1063,7 @@ class _PregnantContractionTimerScreenState
                         ),
                       )
                     else
-                      for (final s in _todaysSessions) ...[
+                      for (final s in _todaysSessions.take(2)) ...[
                         _HistorySessionCard(
                           session: s,
                           onDeleteSession:
@@ -1070,9 +1074,20 @@ class _PregnantContractionTimerScreenState
                         ),
                         const SizedBox(height: 8),
                       ],
-                    const SizedBox(height: 16),
+                    if (_todaysSessions.length > 2)
+                      TextButton(
+                        onPressed: _openHistory,
+                        style: TextButton.styleFrom(
+                          foregroundColor: _C.magenta,
+                        ),
+                        child: Text(
+                          'View ${_todaysSessions.length - 2} more in History',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
                     const Text(
-                      'This tool helps you track timing and decide when to reach out — it is not a medical diagnosis.',
+                      'Timing help only — not a medical diagnosis. Call your care team anytime you’re unsure.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 11,

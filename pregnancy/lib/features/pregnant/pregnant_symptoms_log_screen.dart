@@ -4,7 +4,12 @@ import 'package:flutter/services.dart';
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
 import 'pregnant_needs_dates_gate.dart';
+import 'pregnant_pain_assessment_screen.dart';
+import 'pregnant_symptom_guide.dart';
+import 'pregnant_symptom_links.dart';
+import 'pregnant_symptoms_health_screen.dart';
 import 'pregnant_symptoms_screen.dart';
+import 'pregnant_water_reminder_screen.dart';
 
 abstract final class _LogPeach {
   static const bgTop = Color(0xFFFFE8DC);
@@ -221,13 +226,20 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
   late DateTime _day;
   bool _loading = true;
   bool _saving = false;
+  bool _completed = false;
   String _query = '';
   final _searchCtrl = TextEditingController();
   final Set<String> _selected = {};
+  List<Map<String, dynamic>> _recent = [];
 
   int get _weeks =>
       (widget.weeksPregnant ?? UserPreferences.instance.currentPregnancyWeek)
           .clamp(1, 42);
+
+  List<PregnantSymptom> get _careTips =>
+      PregnantSymptomLinks.tipsForSelected(_selected, _weeks);
+
+  bool get _canDone => !_loading && !_saving && _selected.isNotEmpty;
 
   bool get _isToday {
     final now = DateTime.now();
@@ -297,17 +309,36 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final map = await UserRepository.instance.getSymptomLog(
+      final entry = await UserRepository.instance.getSymptomLogEntry(
         journeyId: widget.journeyId,
         dateKey: _dateKey,
       );
+      final recent = await UserRepository.instance.getRecentSymptomLogs(
+        journeyId: widget.journeyId,
+        days: 7,
+      );
       if (!mounted) return;
+      final map = Map<String, bool>.from(
+        (entry['selected'] as Map?)?.map(
+              (k, v) => MapEntry(k.toString(), v == true),
+            ) ??
+            const {},
+      );
+      final completed = entry['completed'] == true && map.values.any((v) => v);
       setState(() {
         _selected
           ..clear()
           ..addAll(map.entries.where((e) => e.value).map((e) => e.key));
+        _recent = recent;
+        _completed = completed;
         _loading = false;
       });
+      if (completed) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _openHealthSummary(replace: true);
+        });
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -324,27 +355,39 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
   }
 
   void _toggle(String id) {
+    if (_completed) return;
     HapticFeedback.selectionClick();
     setState(() {
       if (_selected.contains(id)) {
         _selected.remove(id);
       } else {
+        // "Feeling fine" clears other symptom chips in that category.
+        if (id == 'sym_none') {
+          _selected.removeWhere((e) => e.startsWith('sym_'));
+        } else if (id.startsWith('sym_')) {
+          _selected.remove('sym_none');
+        }
         _selected.add(id);
       }
     });
   }
 
-  Future<void> _apply() async {
-    if (_saving) return;
+  Future<void> _done() async {
+    if (!_canDone) return;
     setState(() => _saving = true);
     try {
       await UserRepository.instance.saveSymptomLog(
         journeyId: widget.journeyId,
         dateKey: _dateKey,
         selected: {for (final id in _selected) id: true},
+        completed: true,
       );
       if (!mounted) return;
-      Navigator.of(context).pop(_selected.isNotEmpty);
+      setState(() {
+        _completed = true;
+        _saving = false;
+      });
+      await _openHealthSummary(replace: true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -352,6 +395,59 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
         SnackBar(content: Text(UserRepository.instance.messageFor(e))),
       );
     }
+  }
+
+  Future<void> _openHealthSummary({bool replace = false}) async {
+    final route = MaterialPageRoute<bool>(
+      builder: (_) => PregnantSymptomsHealthScreen(
+        selectedIds: Set<String>.from(_selected),
+        weeksPregnant: _weeks,
+        journeyId: widget.journeyId,
+        dateLabel: _dayTitle,
+        popResult: true,
+      ),
+    );
+    if (replace) {
+      await Navigator.of(context).pushReplacement(route);
+      return;
+    }
+    await Navigator.of(context).push(route);
+  }
+
+  String _recentDayLabel(int dateMs) {
+    final d = DateTime.fromMillisecondsSinceEpoch(dateMs);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(d.year, d.month, d.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return 'Today';
+    if (diff == 1) return 'Yday';
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${d.day} ${months[d.month - 1]}';
+  }
+
+  Future<void> _openGuide({PregnantSymptom? focus}) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PregnantSymptomsScreen(
+          weeksPregnant: _weeks,
+          highlightTitle: focus?.title,
+        ),
+      ),
+    );
   }
 
   List<_LogCategory> get _filteredCategories {
@@ -497,15 +593,7 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                           ),
                           IconButton(
                             tooltip: 'Symptoms guide',
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => PregnantSymptomsScreen(
-                                    weeksPregnant: _weeks,
-                                  ),
-                                ),
-                              );
-                            },
+                            onPressed: () => _openGuide(),
                             icon: const Icon(
                               Icons.menu_book_rounded,
                               color: _LogPeach.magenta,
@@ -587,81 +675,249 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                           EdgeInsets.fromLTRB(16, 12, 16, 110 + bottomPad),
                       children: [
                         Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              _LogPeach.bgMid,
-                              _LogPeach.bgDeep,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                _LogPeach.bgMid,
+                                _LogPeach.bgDeep,
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: _LogPeach.white.withValues(alpha: 0.9),
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                                child: const Icon(
+                                  Icons.edit_note_rounded,
+                                  color: _LogPeach.magenta,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'How do you feel?',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w900,
+                                        color: _LogPeach.ink,
+                                      ),
+                                    ),
+                                    Text(
+                                      _selected.isEmpty
+                                          ? 'Select at least one option, then tap Done.'
+                                          : '${_selected.length} selected · tap Done to see your health summary',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: _LogPeach.inkSoft,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (_selected.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _LogPeach.magenta,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    '${_selected.length}',
+                                    style: const TextStyle(
+                                      color: _LogPeach.white,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
-                          borderRadius: BorderRadius.circular(18),
                         ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: _LogPeach.white.withValues(alpha: 0.9),
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                              child: const Icon(
-                                Icons.edit_note_rounded,
-                                color: _LogPeach.magenta,
-                              ),
+                        if (_recent.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          const Text(
+                            'This week',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: _LogPeach.ink,
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'How do you feel?',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w900,
-                                      color: _LogPeach.ink,
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 64,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _recent.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (context, i) {
+                                final row = _recent[i];
+                                final dateMs =
+                                    (row['dateMs'] as num?)?.toInt() ?? 0;
+                                final count =
+                                    (row['count'] as num?)?.toInt() ?? 0;
+                                final key =
+                                    row['dateKey']?.toString() ?? '';
+                                final selectedDay = key == _dateKey;
+                                return GestureDetector(
+                                  onTap: () async {
+                                    if (dateMs <= 0) return;
+                                    final d =
+                                        DateTime.fromMillisecondsSinceEpoch(
+                                      dateMs,
+                                    );
+                                    setState(() {
+                                      _day = DateTime(
+                                        d.year,
+                                        d.month,
+                                        d.day,
+                                      );
+                                    });
+                                    await _load();
+                                  },
+                                  child: Container(
+                                    width: 72,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: selectedDay
+                                          ? _LogPeach.magenta
+                                          : _LogPeach.cream,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: selectedDay
+                                            ? _LogPeach.magenta
+                                            : _LogPeach.bgMid,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          _recentDayLabel(dateMs),
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: selectedDay
+                                                ? _LogPeach.white
+                                                : _LogPeach.ink,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '$count',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w900,
+                                            color: selectedDay
+                                                ? _LogPeach.white
+                                                : _LogPeach.magenta,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  Text(
-                                    _selected.isEmpty
-                                        ? 'Tap chips below, then Apply to save.'
-                                        : '${_selected.length} selected · ready to save',
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: _LogPeach.inkSoft,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                );
+                              },
                             ),
-                            if (_selected.isNotEmpty)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
+                          ),
+                        ],
+                        if (_careTips.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Care tips for you',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: _LogPeach.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final tip in _careTips.take(3))
+                            _CareTipCard(
+                              symptom: tip,
+                              onOpenGuide: () => _openGuide(focus: tip),
+                            ),
+                        ],
+                        if (_selected.isNotEmpty &&
+                            (PregnantSymptomLinks.suggestsHydration(
+                                  _selected,
+                                ) ||
+                                PregnantSymptomLinks.suggestsPainTool(
+                                  _selected,
+                                ) ||
+                                PregnantSymptomLinks.suggestsRest(
+                                  _selected,
+                                ))) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (PregnantSymptomLinks.suggestsHydration(
+                                _selected,
+                              ))
+                                _QuickActionChip(
+                                  icon: Icons.water_drop_outlined,
+                                  label: 'Log water',
+                                  onTap: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            PregnantWaterReminderScreen(
+                                          journeyId: widget.journeyId,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                                decoration: BoxDecoration(
-                                  color: _LogPeach.magenta,
-                                  borderRadius: BorderRadius.circular(99),
+                              if (PregnantSymptomLinks.suggestsPainTool(
+                                _selected,
+                              ))
+                                _QuickActionChip(
+                                  icon: Icons.healing_outlined,
+                                  label: 'Pain log',
+                                  onTap: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            PregnantPainAssessmentScreen(
+                                          journeyId: widget.journeyId,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                                child: Text(
-                                  '${_selected.length}',
-                                  style: const TextStyle(
-                                    color: _LogPeach.white,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                              if (PregnantSymptomLinks.suggestsRest(_selected))
+                                _QuickActionChip(
+                                  icon: Icons.menu_book_rounded,
+                                  label: 'Week guide',
+                                  onTap: () => _openGuide(),
                                 ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      if (categories.isEmpty)
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        if (categories.isEmpty)
                         Container(
                           padding: const EdgeInsets.all(28),
                           decoration: BoxDecoration(
@@ -746,12 +1002,14 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                   child: SizedBox(
                     height: 54,
                     child: FilledButton(
-                      onPressed: _loading || _saving ? null : _apply,
+                      onPressed: _canDone ? _done : null,
                       style: FilledButton.styleFrom(
                         backgroundColor: _LogPeach.magenta,
                         foregroundColor: _LogPeach.white,
                         disabledBackgroundColor:
-                            _LogPeach.magenta.withValues(alpha: 0.45),
+                            _LogPeach.magenta.withValues(alpha: 0.35),
+                        disabledForegroundColor:
+                            _LogPeach.white.withValues(alpha: 0.85),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(18),
@@ -761,8 +1019,8 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                         _saving
                             ? 'Saving…'
                             : (_selected.isEmpty
-                                ? 'Save log'
-                                : 'Apply · ${_selected.length}'),
+                                ? 'Select options to continue'
+                                : 'Done · see my health'),
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -773,6 +1031,128 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _CareTipCard extends StatelessWidget {
+  const _CareTipCard({
+    required this.symptom,
+    required this.onOpenGuide,
+  });
+
+  final PregnantSymptom symptom;
+  final VoidCallback onOpenGuide;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: _LogPeach.cream,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _LogPeach.bgMid),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  symptom.title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: _LogPeach.ink,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: onOpenGuide,
+                style: TextButton.styleFrom(
+                  foregroundColor: _LogPeach.magenta,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Full guide',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            symptom.whatHelps,
+            style: const TextStyle(
+              fontSize: 12.5,
+              height: 1.35,
+              color: _LogPeach.inkSoft,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Call your clinician if: ${symptom.seekCareIf}',
+            style: const TextStyle(
+              fontSize: 11.5,
+              height: 1.3,
+              color: _LogPeach.coral,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickActionChip extends StatelessWidget {
+  const _QuickActionChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: _LogPeach.white,
+      borderRadius: BorderRadius.circular(99),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(99),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: _LogPeach.bgMid),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: _LogPeach.magenta),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: _LogPeach.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

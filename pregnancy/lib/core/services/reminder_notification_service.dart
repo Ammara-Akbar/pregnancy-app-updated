@@ -110,6 +110,18 @@ class ReminderNotificationService {
   }
 
   Future<void> _requestPermissions() async {
+    await _askOsPermissions();
+  }
+
+  /// Asks the OS for notification permission. Returns false if denied.
+  Future<bool> ensurePermissions() async {
+    if (kIsWeb) return false;
+    if (!_ready) await init();
+    return _askOsPermissions();
+  }
+
+  Future<bool> _askOsPermissions() async {
+    if (kIsWeb) return false;
     if (Platform.isAndroid) {
       final android = _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
@@ -122,8 +134,11 @@ class ReminderNotificationService {
       if (notifications == false) {
         _lastError =
             'Notification permission denied. Enable it in system settings.';
+        return false;
       }
-    } else if (Platform.isIOS) {
+      return true;
+    }
+    if (Platform.isIOS) {
       final ios = _plugin.resolvePlatformSpecificImplementation<
           IOSFlutterLocalNotificationsPlugin>();
       final granted = await ios?.requestPermissions(
@@ -136,8 +151,11 @@ class ReminderNotificationService {
       if (!granted) {
         _lastError =
             'Notification permission denied. Enable it in iPhone Settings.';
+        return false;
       }
+      return true;
     }
+    return false;
   }
 
   NotificationDetails get _details => NotificationDetails(
@@ -219,6 +237,32 @@ class ReminderNotificationService {
     return unique.isEmpty ? const [1, 2, 3, 4, 5, 6, 7] : unique;
   }
 
+  bool _sourceAllowedBySettings({
+    required String source,
+    required String journeyId,
+    Map<String, dynamic>? settings,
+  }) {
+    if (settings == null || journeyId != 'new_mother') return true;
+    final s = source.toLowerCase();
+    final feeding = s.contains('feed') ||
+        s.contains('diaper') ||
+        s.contains('sleep') ||
+        s.contains('baby');
+    final recovery = s.contains('water') ||
+        s.contains('vitamin') ||
+        s.contains('exercise') ||
+        s.contains('workout') ||
+        s.contains('recovery');
+    final appointment =
+        s.contains('checkup') || s.contains('appointment') || s.contains('visit');
+    final habitLike = feeding || recovery;
+    if (habitLike && settings['habitReminders'] == false) return false;
+    if (feeding && settings['feedingReminders'] == false) return false;
+    if (recovery && settings['recoveryReminders'] == false) return false;
+    if (appointment && settings['appointmentAlerts'] == false) return false;
+    return true;
+  }
+
   /// Cancels all scheduled reminders, then schedules enabled ones by weekday.
   /// Returns how many weekday notification slots were scheduled.
   Future<int> syncFromRepository({
@@ -231,21 +275,30 @@ class ReminderNotificationService {
 
     await _plugin.cancelAll();
 
+    Map<String, dynamic>? settings;
     // Respect settings when present, but never block forever on a bad read.
     try {
-      final settings = await UserRepository.instance.getAppSettings(
+      settings = await UserRepository.instance.getAppSettings(
         journeyId: journeyId,
       );
-      if (settings['pushNotifications'] == false ||
-          settings['habitReminders'] == false) {
-        debugPrint(
-          '[Reminders] phone alerts disabled '
-          '(push=${settings['pushNotifications']} habits=${settings['habitReminders']})',
-        );
+      if (settings['pushNotifications'] == false) {
+        debugPrint('[Reminders] push notifications disabled in App Settings');
         if (alsoShowSmokeTest) {
           await showTestNotification(
             title: 'Phone alerts are off',
-            body: 'Turn on notifications in the inbox to get device alerts.',
+            body: 'Turn on push notifications in App Settings.',
+          );
+        }
+        return 0;
+      }
+      // Pregnancy / bride: master habit switch cancels all habit schedules.
+      if (journeyId != 'new_mother' &&
+          settings['habitReminders'] == false) {
+        debugPrint('[Reminders] habit reminders disabled in App Settings');
+        if (alsoShowSmokeTest) {
+          await showTestNotification(
+            title: 'Habit reminders are off',
+            body: 'Turn on habit reminders in App Settings.',
           );
         }
         return 0;
@@ -269,6 +322,13 @@ class ReminderNotificationService {
       final id = r['id']?.toString() ?? '';
       final source = r['source']?.toString() ?? 'reminder';
       if (id.isEmpty) continue;
+      if (!_sourceAllowedBySettings(
+        source: source,
+        journeyId: journeyId,
+        settings: settings,
+      )) {
+        continue;
+      }
 
       final hour = (r['hour'] as num?)?.toInt() ?? 9;
       final minute = (r['minute'] as num?)?.toInt() ?? 0;

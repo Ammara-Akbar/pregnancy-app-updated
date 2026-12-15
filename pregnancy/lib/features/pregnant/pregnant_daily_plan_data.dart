@@ -29,6 +29,7 @@ class PregnantHomeTask {
     required this.imageAsset,
     this.kind = PregnantTaskKind.general,
     this.done = false,
+    this.isCustom = false,
   });
 
   final String id;
@@ -38,6 +39,7 @@ class PregnantHomeTask {
   final String imageAsset;
   final PregnantTaskKind kind;
   final bool done;
+  final bool isCustom;
 
   PregnantHomeTask copyWith({bool? done}) => PregnantHomeTask(
         id: id,
@@ -47,6 +49,7 @@ class PregnantHomeTask {
         imageAsset: imageAsset,
         kind: kind,
         done: done ?? this.done,
+        isCustom: isCustom,
       );
 
   bool get isWater =>
@@ -56,6 +59,54 @@ class PregnantHomeTask {
       kind == PregnantTaskKind.vitamins ||
       title.toLowerCase().contains('vitamin') ||
       title.toLowerCase().contains('prenatal');
+
+  Map<String, dynamic> toCustomMap() => {
+        'id': id,
+        'title': title,
+        'subtitle': subtitle,
+        'iconCode': icon.codePoint,
+        'kind': kind.name,
+        'isCustom': true,
+      };
+
+  factory PregnantHomeTask.fromCustomMap(
+    Map<String, dynamic> map, {
+    bool done = false,
+  }) {
+    final iconCode = (map['iconCode'] as num?)?.toInt();
+    final kindName = map['kind']?.toString();
+    final kind = PregnantTaskKind.values.firstWhere(
+      (k) => k.name == kindName,
+      orElse: () => PregnantTaskKind.general,
+    );
+    return PregnantHomeTask(
+      id: (map['id'] ?? '').toString(),
+      title: (map['title'] ?? 'Custom task').toString(),
+      subtitle: (map['subtitle'] ?? 'Your personal plan item').toString(),
+      icon: iconCode == null
+          ? Icons.checklist_rounded
+          : IconData(iconCode, fontFamily: 'MaterialIcons'),
+      imageAsset: 'assets/images/plan_task_rest.png',
+      kind: kind,
+      done: done,
+      isCustom: true,
+    );
+  }
+
+  static PregnantHomeTask custom({
+    required String id,
+    required String title,
+    String subtitle = '',
+  }) {
+    return PregnantHomeTask(
+      id: id,
+      title: title,
+      subtitle: subtitle.isEmpty ? 'Your personal plan item' : subtitle,
+      icon: Icons.checklist_rounded,
+      imageAsset: 'assets/images/plan_task_rest.png',
+      isCustom: true,
+    );
+  }
 }
 
 /// Result of loading + syncing today's linked progress into daily tasks.
@@ -369,7 +420,8 @@ abstract final class PregnantDailyPlanData {
   }
 
   static String tipForDate(DateTime date, {required bool isDesi}) {
-    final tips = isDesi ? desiDailyTips : dailyTips;
+    // General tips only — Desi vs International selection was removed.
+    final tips = dailyTips;
     final index = date.difference(DateTime(date.year)).inDays % tips.length;
     return tips[index];
   }
@@ -420,9 +472,22 @@ abstract final class PregnantDailyPlanData {
 
     final baseTasks = tasksForWeek(weeks, completed: completed);
 
+    // User-added checklist items from Firebase (daily plan settings).
+    final customMaps = await repo.getPlanCustomTasks(journeyId: journeyId);
+    final customTasks = <PregnantHomeTask>[
+      for (final map in customMaps)
+        if ((map['id'] ?? '').toString().isNotEmpty)
+          PregnantHomeTask.fromCustomMap(
+            map,
+            done: completed[(map['id'] ?? '').toString()] == true,
+          ),
+    ];
+
+    final allTasks = [...baseTasks, ...customTasks];
+
     // Fallback vitamin progress from the vitamins daily task itself.
     if (vitTotal == 0) {
-      final vitaminTasks = baseTasks.where((t) => t.isVitamins).toList();
+      final vitaminTasks = allTasks.where((t) => t.isVitamins).toList();
       if (vitaminTasks.isNotEmpty) {
         vitTotal = vitaminTasks.length;
         vitTaken = vitaminTasks.where((t) => t.done).length;
@@ -433,7 +498,7 @@ abstract final class PregnantDailyPlanData {
     final vitaminsDone = vitTotal > 0 && vitTaken >= vitTotal;
 
     var changed = false;
-    for (final task in baseTasks) {
+    for (final task in allTasks) {
       if (task.isWater && completed[task.id] != waterDone) {
         completed[task.id] = waterDone;
         changed = true;
@@ -450,7 +515,7 @@ abstract final class PregnantDailyPlanData {
           journeyId: journeyId,
           completed: completed,
           dateKey: dateKey,
-          totalCount: baseTasks.length,
+          totalCount: allTasks.length,
         );
       } catch (_) {
         // Local map still updated via setDailyTaskDone paths on next toggle.
@@ -461,14 +526,22 @@ abstract final class PregnantDailyPlanData {
               taskId: entry.key,
               done: entry.value,
               dateKey: dateKey,
-              totalCount: baseTasks.length,
+              totalCount: allTasks.length,
             );
           } catch (_) {}
         }
       }
     }
 
-    final tasks = tasksForWeek(weeks, completed: completed);
+    final tasks = [
+      ...tasksForWeek(weeks, completed: completed),
+      for (final map in customMaps)
+        if ((map['id'] ?? '').toString().isNotEmpty)
+          PregnantHomeTask.fromCustomMap(
+            map,
+            done: completed[(map['id'] ?? '').toString()] == true,
+          ),
+    ];
     return PregnantDailySyncResult(
       dateKey: dateKey,
       tasks: tasks,

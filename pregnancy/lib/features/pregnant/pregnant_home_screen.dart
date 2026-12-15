@@ -23,6 +23,7 @@ import 'pregnant_kick_awareness_screen.dart';
 import 'pregnant_kick_counter_screen.dart';
 import 'pregnant_notifications_screen.dart';
 import 'pregnant_reminders_screen.dart';
+import 'pregnant_symptoms_health_screen.dart';
 import 'pregnant_symptoms_log_screen.dart';
 import 'pregnant_todays_plan_screen.dart';
 import 'pregnant_update_pregnancy_date_sheet.dart';
@@ -281,13 +282,42 @@ class _PregnantHomeScreenState extends State<PregnantHomeScreen>
   }
 
   Future<void> _openSymptoms() async {
+    try {
+      final entry = await UserRepository.instance.getSymptomLogEntry(
+        journeyId: _journeyId,
+      );
+      final selected = <String>{
+        for (final e in ((entry['selected'] as Map?) ?? const {}).entries)
+          if (e.value == true) e.key.toString(),
+      };
+      if (entry['completed'] == true && selected.isNotEmpty) {
+        if (!_checkIn.symptomsLogged) {
+          await _saveCheckIn(_checkIn.copyWith(symptomsLogged: true));
+        }
+        if (!mounted) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => PregnantSymptomsHealthScreen(
+              selectedIds: selected,
+              weeksPregnant: _weeks,
+              journeyId: _journeyId,
+            ),
+          ),
+        );
+        return;
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
     final logged = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => PregnantSymptomsLogScreen(weeksPregnant: _weeks),
       ),
     );
-    if (!mounted || logged == null) return;
-    await _saveCheckIn(_checkIn.copyWith(symptomsLogged: logged));
+    if (!mounted) return;
+    if (logged == true) {
+      await _saveCheckIn(_checkIn.copyWith(symptomsLogged: true));
+    }
   }
 
   Future<void> _setTaskDone(PregnantHomeTask task, bool done) async {

@@ -537,7 +537,7 @@ class UserRepository {
   }
 
   /// Updates a single task completion flag for the day (local + Firebase).
-  /// Uses dotted-path merge so other task flags are never wiped.
+  /// Writes the full `tasks` map so nested flags stay consistent in Firestore.
   Future<void> setDailyTaskDone({
     required String journeyId,
     required String taskId,
@@ -546,26 +546,16 @@ class UserRepository {
     int? totalCount,
   }) async {
     final key = dateKey ?? dailyTaskDateKey();
-    final local = await _readLocalDailyTasks(journeyId, key);
-    local[taskId] = done;
-    await _writeLocalDailyTasks(journeyId, key, local);
-
-    final uid = _uid;
-    if (uid == null) return;
-
-    final doneCount = local.values.where((v) => v).length;
-    final total =
-        totalCount ?? (local.length > doneCount ? local.length : doneCount);
-
-    await _dailyTasksRef(uid, journeyId, key).set({
-      'date': key,
-      'journeyId': journeyId,
-      'tasks.$taskId': done,
-      'completedCount': doneCount,
-      'totalCount': ?totalCount,
-      if (totalCount == null && total > 0) 'totalCount': total,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    final tasks = Map<String, bool>.from(
+      await getDailyTaskCompletion(journeyId: journeyId, dateKey: key),
+    );
+    tasks[taskId] = done;
+    await saveDailyTaskCompletion(
+      journeyId: journeyId,
+      completed: tasks,
+      dateKey: key,
+      totalCount: totalCount ?? tasks.length,
+    );
   }
 
   /// Last [days] of daily task completion for weekly insight charts.
@@ -2902,7 +2892,8 @@ class UserRepository {
       'feedingReminders': raw['feedingReminders'] != false,
       'recoveryReminders': raw['recoveryReminders'] != false,
       'appointmentAlerts': raw['appointmentAlerts'] != false,
-      'communityAlerts': raw['communityAlerts'] != false,
+      // Opt-in: community alerts stay off until the user enables them.
+      'communityAlerts': raw['communityAlerts'] == true,
       'privateProfile': raw['privateProfile'] != false,
       'language': raw['language']?.toString() ?? 'en',
     };
@@ -2944,18 +2935,30 @@ class UserRepository {
     required String journeyId,
     required Map<String, dynamic> settings,
   }) async {
-    final uid = _uid;
-    if (uid == null) throw StateError('No signed-in user');
-
     final cleaned = _normalizeAppSettings(settings);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_localAppSettingsKey(journeyId), jsonEncode(cleaned));
+
+    // Mirror privacy / alert flags on the user doc for community writers.
+    final uid = _uid;
+    if (uid == null) return;
 
     await _appSettingsRef(uid, journeyId).set({
       'journeyId': journeyId,
       ...cleaned,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+
+    try {
+      await _userRef(uid).set({
+        'privateProfile': cleaned['privateProfile'] == true,
+        'communityAlerts': cleaned['communityAlerts'] == true,
+        'pushNotifications': cleaned['pushNotifications'] == true,
+        'emailUpdates': cleaned['emailUpdates'] == true,
+        'language': cleaned['language']?.toString() ?? 'en',
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   Future<Map<String, int>> getProfileToolCounts({
@@ -3245,6 +3248,17 @@ class UserRepository {
     final uid = _uid;
     if (uid == null || recipientId.isEmpty || recipientId == uid) return;
     if (notificationId.isEmpty || journeyId.isEmpty) return;
+
+    // Honor recipient App Settings when available (default: allow).
+    try {
+      final profile = await _userRef(recipientId).get();
+      final data = profile.data();
+      if (data != null) {
+        if (data['communityAlerts'] == false) return;
+        if (data['pushNotifications'] == false) return;
+      }
+    } catch (_) {}
+
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     try {
       await _notificationsCol(recipientId, journeyId).doc(notificationId).set({
@@ -4517,13 +4531,13 @@ class UserRepository {
     required bool taken,
     String? dateKey,
   }) async {
-    final uid = _uid;
-    if (uid == null) throw StateError('No signed-in user');
-
     final key = dateKey ?? dailyTaskDateKey();
     final map = await getVitaminsTaken(journeyId: journeyId, dateKey: key);
     map[supplementId] = taken;
     await _writeLocalBoolMap(_localVitaminsDailyKey(journeyId, key), map);
+
+    final uid = _uid;
+    if (uid == null) return;
 
     await _vitaminsDailyRef(uid, journeyId, key).set({
       'journeyId': journeyId,
@@ -4763,32 +4777,71 @@ class UserRepository {
   String _localSymptomLogKey(String journeyId, String dateKey) =>
       'symptom_log_${_cacheUid}_${journeyId}_$dateKey';
 
+  String _localSymptomCompletedKey(String journeyId, String dateKey) =>
+      'symptom_log_done_${_cacheUid}_${journeyId}_$dateKey';
+
   /// Selected symptom / mood / activity tags for a day.
   Future<Map<String, bool>> getSymptomLog({
     required String journeyId,
     String? dateKey,
   }) async {
+    final entry = await getSymptomLogEntry(
+      journeyId: journeyId,
+      dateKey: dateKey,
+    );
+    return Map<String, bool>.from(
+      (entry['selected'] as Map?)?.map(
+            (k, v) => MapEntry(k.toString(), v == true),
+          ) ??
+          const {},
+    );
+  }
+
+  /// Full daily symptom entry: selected chips + whether check-in was finished.
+  Future<Map<String, dynamic>> getSymptomLogEntry({
+    required String journeyId,
+    String? dateKey,
+  }) async {
     final key = dateKey ?? dailyTaskDateKey();
-    final local = await _readLocalBoolMap(_localSymptomLogKey(journeyId, key));
+    final prefs = await SharedPreferences.getInstance();
+    var selected = await _readLocalBoolMap(_localSymptomLogKey(journeyId, key));
+    var completed = prefs.getBool(_localSymptomCompletedKey(journeyId, key)) == true;
+
     final uid = _uid;
-    if (uid == null) return local;
+    if (uid == null) {
+      return {
+        'selected': selected,
+        'completed': completed,
+        'dateKey': key,
+      };
+    }
 
     try {
       final snap = await _symptomLogRef(uid, journeyId, key).get();
-      if (!snap.exists || snap.data() == null) return local;
-      final remote = _parseTaskMap(snap.data()!['selected']);
-      if (remote.isEmpty && local.isNotEmpty) return local;
-      await _writeLocalBoolMap(_localSymptomLogKey(journeyId, key), remote);
-      return remote;
-    } catch (_) {
-      return local;
-    }
+      if (snap.exists && snap.data() != null) {
+        final data = snap.data()!;
+        final remote = _parseTaskMap(data['selected']);
+        if (remote.isNotEmpty || selected.isEmpty) {
+          selected = remote;
+          await _writeLocalBoolMap(_localSymptomLogKey(journeyId, key), remote);
+        }
+        completed = data['completed'] == true || completed;
+        await prefs.setBool(_localSymptomCompletedKey(journeyId, key), completed);
+      }
+    } catch (_) {}
+
+    return {
+      'selected': selected,
+      'completed': completed,
+      'dateKey': key,
+    };
   }
 
   Future<void> saveSymptomLog({
     required String journeyId,
     required Map<String, bool> selected,
     String? dateKey,
+    bool? completed,
   }) async {
     final key = dateKey ?? dailyTaskDateKey();
     final cleaned = <String, bool>{
@@ -4797,15 +4850,60 @@ class UserRepository {
     };
     await _writeLocalBoolMap(_localSymptomLogKey(journeyId, key), cleaned);
 
+    final prefs = await SharedPreferences.getInstance();
+    if (completed != null) {
+      await prefs.setBool(_localSymptomCompletedKey(journeyId, key), completed);
+    }
+    final isCompleted =
+        completed ??
+        (prefs.getBool(_localSymptomCompletedKey(journeyId, key)) == true);
+
     final uid = _uid;
-    if (uid == null) throw StateError('No signed-in user');
+    if (uid == null) return;
 
     await _symptomLogRef(uid, journeyId, key).set({
       'journeyId': journeyId,
       'dateKey': key,
       'selected': cleaned,
+      'count': cleaned.length,
+      'completed': isCompleted,
       'updatedAt': FieldValue.serverTimestamp(),
+      if (completed == true) 'completedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  /// Recent finished symptom check-ins (newest first).
+  Future<List<Map<String, dynamic>>> getRecentSymptomLogs({
+    required String journeyId,
+    int days = 7,
+  }) async {
+    final out = <Map<String, dynamic>>[];
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    for (var i = 0; i < days; i++) {
+      final day = today.subtract(Duration(days: i));
+      final key = dailyTaskDateKey(day);
+      final entry = await getSymptomLogEntry(journeyId: journeyId, dateKey: key);
+      final selected = Map<String, bool>.from(
+        (entry['selected'] as Map?)?.map(
+              (k, v) => MapEntry(k.toString(), v == true),
+            ) ??
+            const {},
+      );
+      final active = <String, bool>{
+        for (final e in selected.entries)
+          if (e.value) e.key: true,
+      };
+      if (active.isEmpty || entry['completed'] != true) continue;
+      out.add({
+        'dateKey': key,
+        'dateMs': day.millisecondsSinceEpoch,
+        'selected': active,
+        'count': active.length,
+        'completed': true,
+      });
+    }
+    return out;
   }
 
   DocumentReference<Map<String, dynamic>> _sleepLogRef(
@@ -5156,9 +5254,6 @@ class UserRepository {
     required int glasses,
     String? dateKey,
   }) async {
-    final uid = _uid;
-    if (uid == null) throw StateError('No signed-in user');
-
     final key = dateKey ?? dailyTaskDateKey();
     final cleaned = <String, dynamic>{
       'date': key,
@@ -5170,6 +5265,9 @@ class UserRepository {
       _localWaterDailyKey(journeyId, key),
       jsonEncode(cleaned),
     );
+
+    final uid = _uid;
+    if (uid == null) return;
 
     await _waterDailyRef(uid, journeyId, key).set({
       'journeyId': journeyId,
@@ -6093,6 +6191,39 @@ class UserRepository {
     }, SetOptions(merge: true));
   }
 
+  Future<void> deleteBabyPositionAssessment({
+    required String journeyId,
+    required String assessmentId,
+  }) async {
+    final id = assessmentId.trim();
+    if (id.isEmpty) return;
+
+    final current = await getBabyPositionAssessments(journeyId: journeyId);
+    final existing = ((current['assessments'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final next = [
+      for (final item in existing)
+        if ((item['id']?.toString() ?? '') != id) item,
+    ];
+    if (next.length == existing.length) return;
+
+    final data = _normalizeBabyPositionDoc({
+      'assessments': next,
+      if (current['draft'] != null) 'draft': current['draft'],
+    });
+    await _writeLocalBabyPosition(journeyId, data);
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _babyPositionRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'assessments': data['assessments'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
   // ── Pain assessments ──────────────────────────────────────────────────────
 
   DocumentReference<Map<String, dynamic>> _painAssessmentsRef(
@@ -6244,6 +6375,36 @@ class UserRepository {
     }, SetOptions(merge: true));
   }
 
+  Future<void> deletePainAssessment({
+    required String journeyId,
+    required String entryId,
+  }) async {
+    final id = entryId.trim();
+    if (id.isEmpty) return;
+
+    final current = await getPainAssessments(journeyId: journeyId);
+    final existing = ((current['entries'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final next = [
+      for (final item in existing)
+        if ((item['id']?.toString() ?? '') != id) item,
+    ];
+    if (next.length == existing.length) return;
+
+    final data = _normalizePainDoc({'entries': next});
+    await _writeLocalPainAssessments(journeyId, data);
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _painAssessmentsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
   // ── Bleeding / lochia logs ────────────────────────────────────────────────
 
   DocumentReference<Map<String, dynamic>> _bleedingLogsRef(
@@ -6360,6 +6521,36 @@ class UserRepository {
         (e) => Map<String, dynamic>.from(e),
       ),
     ];
+    final data = _normalizeBleedingDoc({'entries': next});
+    await _writeLocalBleedingLogs(journeyId, data);
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _bleedingLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> deleteBleedingLog({
+    required String journeyId,
+    required String entryId,
+  }) async {
+    final id = entryId.trim();
+    if (id.isEmpty) return;
+
+    final current = await getBleedingLogs(journeyId: journeyId);
+    final existing = ((current['entries'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final next = [
+      for (final item in existing)
+        if ((item['id']?.toString() ?? '') != id) item,
+    ];
+    if (next.length == existing.length) return;
+
     final data = _normalizeBleedingDoc({'entries': next});
     await _writeLocalBleedingLogs(journeyId, data);
 

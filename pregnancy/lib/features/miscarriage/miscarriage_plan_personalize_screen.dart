@@ -4,7 +4,6 @@ import '../../core/preferences/user_preferences.dart';
 import '../../core/services/signed_up_user_name.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/content_region_picker.dart';
 import '../subscription/review_confirm_screen.dart';
 import '../subscription/subscription_plan.dart';
 
@@ -216,8 +215,6 @@ class _MiscarriagePlanPersonalizeScreenState
                       ),
                     ),
                     const SizedBox(height: 28),
-                    const ContentRegionPicker(compact: true),
-                    const SizedBox(height: 18),
                     _LabeledField(
                       label: 'Your Name',
                       child: TextField(

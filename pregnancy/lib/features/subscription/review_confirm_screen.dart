@@ -319,22 +319,6 @@ class _ReviewConfirmScreenState extends State<ReviewConfirmScreen> {
                                 );
                               },
                             ),
-                            const Divider(height: 1, color: AppColors.mistPink),
-                            _SummaryRow(
-                              iconBg: const Color(0xFFE4F5EE),
-                              iconColor: AppColors.iconHealth,
-                              icon: Icons.public_rounded,
-                              label: 'Content style',
-                              value: UserPreferences.instance.region.shortLabel,
-                              onEdit: () {
-                                Navigator.of(context).popUntil(
-                                  (route) =>
-                                      route.isFirst ||
-                                      route.settings.name ==
-                                          'journey_selection',
-                                );
-                              },
-                            ),
                             if (widget.weeksPregnant != null) ...[
                               const Divider(
                                 height: 1,

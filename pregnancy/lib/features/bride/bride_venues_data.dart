@@ -226,9 +226,7 @@ abstract final class BrideVenuesData {
   ];
 
   static List<BrideVenue> forRegion({required bool isDesi}) {
-    return [
-      for (final venue in venues)
-        if (isDesi ? venue.desiOnly : !venue.desiOnly) venue,
-    ];
+    // General list — region filter removed; show all venues.
+    return List<BrideVenue>.from(venues);
   }
 }
