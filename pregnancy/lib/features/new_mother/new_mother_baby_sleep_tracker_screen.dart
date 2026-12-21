@@ -1,19 +1,118 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../core/models/app_user_profile.dart';
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/utils/doctor_share.dart';
 
-/// Baby Sleep Tracker — summary, donut chart, sleep log (Firebase-backed).
+const _kBg = Color(0xFFFFF6F8);
+const _kBorder = Color(0xFFF0D5DE);
+const _kSelected = Color(0xFFF3E8F8);
+const _kText = Color(0xFF2C2430);
+const _kMuted = Color(0xFF8A7A84);
+const _kPurple = Color(0xFF8B6BB5);
+const _kMoon = 'assets/images/sleep_moon_crop.jpg';
+const _kCard = Color(0xFFFEF2F4);
+const _kSun = 'assets/images/sleep_icon_sun.png';
+const _kMoonIcon = 'assets/images/sleep_icon_moon.png';
+const _kCalendar = 'assets/images/sleep_icon_calendar.png';
+const _kClock = 'assets/images/sleep_icon_clock.png';
+const _kNotes = 'assets/images/sleep_icon_notes.png';
+const _kEdit = 'assets/images/sleep_icon_edit.png';
+const _kDelete = 'assets/images/sleep_icon_delete.png';
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _formatTime(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final m = d.minute.toString().padLeft(2, '0');
+  final period = d.hour >= 12 ? 'PM' : 'AM';
+  return '$h:$m $period';
+}
+
+String _dayLabel(DateTime d) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  if (day == today) return 'Today';
+  if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
+  return '${_months[d.month - 1]} ${d.day}';
+}
+
+String _fmtDuration(int minutes) {
+  final safe = minutes < 0 ? 0 : minutes;
+  final h = safe ~/ 60;
+  final m = safe % 60;
+  if (h <= 0) return '${m}m';
+  if (m == 0) return '${h}h';
+  return '${h}h ${m}m';
+}
+
+String _timerFace(int totalSec) {
+  final h = (totalSec ~/ 3600).toString().padLeft(2, '0');
+  final m = ((totalSec % 3600) ~/ 60).toString().padLeft(2, '0');
+  final s = (totalSec % 60).toString().padLeft(2, '0');
+  return '$h:$m:$s';
+}
+
+String _iconFor(String type) => type == 'night' ? _kMoonIcon : _kSun;
+
+String _historyTitle(String type) => type == 'night' ? 'Night sleep' : 'Nap';
+
+String _detailsTitle(String type) =>
+    type == 'night' ? 'Night sleep' : 'Daytime nap';
+
+String _defaultType([DateTime? at]) {
+  final hour = (at ?? DateTime.now()).hour;
+  return (hour >= 19 || hour < 7) ? 'night' : 'day';
+}
+
+DateTime _combine(DateTime day, TimeOfDay time) {
+  return DateTime(day.year, day.month, day.day, time.hour, time.minute);
+}
+
+int _durationMin(DateTime start, DateTime end) {
+  final mins = end.difference(start).inMinutes;
+  if (mins <= 0) return 1;
+  return mins.clamp(1, 720);
+}
+
+Map<String, dynamic> _sleepEntry({
+  required String id,
+  required DateTime start,
+  required DateTime end,
+  required String type,
+  required String note,
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'createdAtMs': end.millisecondsSinceEpoch,
+    'dateKey': UserRepository.dailyTaskDateKey(start),
+    'type': type,
+    'durationMin': _durationMin(start, end),
+    'startMs': start.millisecondsSinceEpoch,
+    'endMs': end.millisecondsSinceEpoch,
+    'note': note.trim(),
+  };
+}
+
+/// Baby Sleep Tracker — day summary, live session, log, details, Firebase.
 class NewMotherBabySleepTrackerScreen extends StatefulWidget {
-  const NewMotherBabySleepTrackerScreen({
-    super.key,
-    this.babyName = 'Baby',
-  });
+  const NewMotherBabySleepTrackerScreen({super.key, this.babyName = 'Baby'});
 
   final String babyName;
 
@@ -27,167 +126,66 @@ class _NewMotherBabySleepTrackerScreenState
   static const _journeyId = 'new_mother';
   static const _babyDailyTool = 'baby_daily';
 
-  static const _night = Color(0xFF5B6BC8);
-  static const _day = Color(0xFFA8B4F0);
-  static const _awake = Color(0xFFF5C84C);
-  static const _heroBlue = Color(0xFF3A4A9A);
-  static const _heroBlueDeep = Color(0xFF2A3878);
-  static const _btnPurple = Color(0xFF6B5BBE);
-
   bool _loading = true;
   bool _saving = false;
-  bool _showAllHistory = false;
-  DateTime _viewDay = DateTime.now();
   List<Map<String, dynamic>> _entries = [];
-  late String _babyName = widget.babyName;
+  Map<String, dynamic>? _active;
+  late DateTime _day;
 
-  String get _viewKey => UserRepository.dailyTaskDateKey(_viewDay);
+  String get _dayKey => UserRepository.dailyTaskDateKey(_day);
 
-  String get _todayKey => UserRepository.dailyTaskDateKey();
+  bool get _isToday {
+    final now = DateTime.now();
+    return _day.year == now.year &&
+        _day.month == now.month &&
+        _day.day == now.day;
+  }
 
-  List<Map<String, dynamic>> get _dayEntries => [
-        for (final e in _entries)
-          if (e['dateKey']?.toString() == _viewKey) e,
-      ];
-
-  int get _nightMin => _sumType('night');
-
-  int get _dayMin => _sumType('day');
-
-  int get _totalMin => _nightMin + _dayMin;
+  List<Map<String, dynamic>> get _dayEntries {
+    final list = [
+      for (final e in _entries)
+        if (e['dateKey']?.toString() == _dayKey) e,
+    ];
+    list.sort((a, b) {
+      final aMs = (a['startMs'] as num?)?.toInt() ?? 0;
+      final bMs = (b['startMs'] as num?)?.toInt() ?? 0;
+      return bMs.compareTo(aMs);
+    });
+    return list;
+  }
 
   int _sumType(String type) {
     var total = 0;
     for (final e in _dayEntries) {
-      if (e['type']?.toString() != type) continue;
+      if ((e['type']?.toString() ?? 'day') != type) continue;
       total += (e['durationMin'] as num?)?.toInt() ?? 0;
     }
     return total;
   }
 
-  /// Last night: night sessions on the viewed day (or yesterday if viewing today
-  /// and today has no night yet).
-  int get _lastNightMin {
-    final tonight = _entries
-        .where(
-          (e) =>
-              e['dateKey']?.toString() == _viewKey &&
-              e['type']?.toString() == 'night',
-        )
-        .fold<int>(
-          0,
-          (s, e) => s + ((e['durationMin'] as num?)?.toInt() ?? 0),
-        );
-    if (tonight > 0) return tonight;
-    if (_viewKey != _todayKey) return 0;
-    final yKey = UserRepository.dailyTaskDateKey(
-      DateTime.now().subtract(const Duration(days: 1)),
-    );
-    return _entries
-        .where(
-          (e) =>
-              e['dateKey']?.toString() == yKey &&
-              e['type']?.toString() == 'night',
-        )
-        .fold<int>(
-          0,
-          (s, e) => s + ((e['durationMin'] as num?)?.toInt() ?? 0),
-        );
-  }
-
-  /// Soft awake slice for the donut (keeps chart readable for moms).
-  double get _awakeHours {
-    if (_totalMin <= 0) return 1.0;
-    final sleepH = _totalMin / 60.0;
-    return (14.0 - sleepH).clamp(0.5, 6.0);
-  }
-
-  String get _heroSubtitle {
-    final name = _babyName.trim().isEmpty ? 'Baby' : _babyName.trim();
-    if (_dayEntries.isEmpty) {
-      return 'Tap + Add Sleep to start tracking $name';
-    }
-    if (_totalMin >= 12 * 60) return '$name slept well 👶';
-    if (_totalMin >= 8 * 60) return 'Solid rest for $name so far today 👶';
-    return 'Naps add up for $name — keep logging when you can';
-  }
-
-  String get _summaryDateLabel {
-    final d = _viewDay;
-    final today = DateTime.now();
-    final isToday = d.year == today.year &&
-        d.month == today.month &&
-        d.day == today.day;
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final stamp = '${months[d.month - 1]} ${d.day}';
-    return isToday ? 'Today, $stamp' : stamp;
-  }
-
-  List<Map<String, dynamic>> get _visibleLogEntries {
-    if (_showAllHistory) {
-      return _entries.take(40).toList();
-    }
-    final day = _dayEntries;
-    if (day.isNotEmpty) return day;
-    return _entries.take(4).toList();
-  }
-
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _day = DateTime(now.year, now.month, now.day);
     UserPreferences.instance.setJourneyId(_journeyId);
     _load();
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
     try {
-      final repo = UserRepository.instance;
-      final results = await Future.wait([
-        repo.getBabySleepLogs(journeyId: _journeyId),
-        repo.getProfile(),
-        repo.hydrateLocalFromJourney(_journeyId),
-      ]);
-      final data = results[0] as Map<String, dynamic>;
-      final profile = results[1] as AppUserProfile?;
-      final journey = results[2] as Map<String, dynamic>?;
-
-      var name = widget.babyName.trim().isNotEmpty ? widget.babyName.trim() : 'Baby';
-      final profileBaby = profile?.babyName?.trim();
-      if (profileBaby != null && profileBaby.isNotEmpty) name = profileBaby;
-      if (journey != null) {
-        final personalize = journey['personalize'];
-        if (personalize is Map) {
-          final bn = Map<String, dynamic>.from(personalize)['babyName']
-              ?.toString()
-              .trim();
-          if (bn != null && bn.isNotEmpty) name = bn;
-        }
-        final jBaby = journey['babyName']?.toString().trim();
-        if (jBaby != null && jBaby.isNotEmpty) name = jBaby;
-      }
-
+      final data = await UserRepository.instance.getBabySleepLogs(
+        journeyId: _journeyId,
+      );
       final list = ((data['entries'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
+      final active = data['active'];
       if (!mounted) return;
       setState(() {
-        _babyName = name;
         _entries = list;
+        _active = active is Map ? Map<String, dynamic>.from(active) : null;
         _loading = false;
       });
     } catch (_) {
@@ -196,44 +194,9 @@ class _NewMotherBabySleepTrackerScreenState
     }
   }
 
-  String _fmtDuration(int minutes) {
-    final h = minutes ~/ 60;
-    final m = minutes % 60;
-    if (h <= 0) return '${m}m';
-    if (m == 0) return '${h}h 00m';
-    return '${h}h ${m.toString().padLeft(2, '0')}m';
-  }
-
-  String _fmtRange(Map<String, dynamic> e) {
-    final start = DateTime.fromMillisecondsSinceEpoch(
-      (e['startMs'] as num?)?.toInt() ?? 0,
-    );
-    final end = DateTime.fromMillisecondsSinceEpoch(
-      (e['endMs'] as num?)?.toInt() ?? 0,
-    );
-    return '${DoctorShare.clock(start)} - ${DoctorShare.clock(end)}';
-  }
-
-  String _labelFor(Map<String, dynamic> e) {
-    final type = e['type']?.toString() ?? 'day';
-    if (type == 'night') return 'Night Sleep';
-    // Number day naps on the same date.
-    final key = e['dateKey']?.toString() ?? '';
-    final days = _entries
-        .where(
-          (x) =>
-              x['dateKey']?.toString() == key &&
-              x['type']?.toString() == 'day',
-        )
-        .toList();
-    final idx = days.indexWhere((x) => x['id'] == e['id']);
-    if (idx < 0) return 'Day Sleep';
-    return 'Day Sleep ${idx + 1}';
-  }
-
   Future<void> _syncBabyDailyHours() async {
     try {
-      final todayKey = _todayKey;
+      final todayKey = UserRepository.dailyTaskDateKey();
       final todayMin = _entries
           .where((e) => e['dateKey']?.toString() == todayKey)
           .fold<int>(
@@ -252,7 +215,8 @@ class _NewMotherBabySleepTrackerScreenState
           break;
         }
       }
-      final today = existing ??
+      final today =
+          existing ??
           <String, dynamic>{
             'id': todayKey,
             'title': 'Baby care $todayKey',
@@ -278,151 +242,85 @@ class _NewMotherBabySleepTrackerScreenState
     } catch (_) {}
   }
 
+  void _shiftDay(int delta) {
+    final next = _day.add(Duration(days: delta));
+    final today = DateTime.now();
+    final todayDay = DateTime(today.year, today.month, today.day);
+    if (next.isAfter(todayDay)) return;
+    setState(() => _day = DateTime(next.year, next.month, next.day));
+  }
+
   Future<void> _pickDay() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: _viewDay,
-      firstDate: DateTime.now().subtract(const Duration(days: 60)),
+      initialDate: _day,
+      firstDate: DateTime.now().subtract(const Duration(days: 90)),
       lastDate: DateTime.now(),
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-                  primary: _btnPurple,
-                ),
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.magenta,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: AppColors.textDark,
+            ),
           ),
           child: child!,
         );
       },
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      _viewDay = picked;
-      _showAllHistory = false;
-    });
+    setState(() => _day = DateTime(picked.year, picked.month, picked.day));
   }
 
-  Future<void> _addSleep() async {
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        var isNight = true;
-        var minutes = 30;
-        return StatefulBuilder(
-          builder: (context, setSheet) {
-            final bottom = MediaQuery.viewInsetsOf(context).bottom;
-            return Padding(
-              padding: EdgeInsets.only(bottom: bottom),
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(28),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Add Sleep',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Night'),
-                          selected: isNight,
-                          selectedColor: _btnPurple,
-                          onSelected: (_) => setSheet(() => isNight = true),
-                          labelStyle: TextStyle(
-                            color: isNight
-                                ? AppColors.white
-                                : AppColors.textDark,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: const Text('Day nap'),
-                          selected: !isNight,
-                          selectedColor: _btnPurple,
-                          onSelected: (_) => setSheet(() => isNight = false),
-                          labelStyle: TextStyle(
-                            color: !isNight
-                                ? AppColors.white
-                                : AppColors.textDark,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Duration: $minutes min',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    Slider(
-                      value: minutes.toDouble(),
-                      min: 15,
-                      max: 180,
-                      divisions: 11,
-                      activeColor: _btnPurple,
-                      onChanged: (v) => setSheet(() => minutes = v.round()),
-                    ),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: () {
-                          final end = DateTime.now();
-                          final start =
-                              end.subtract(Duration(minutes: minutes));
-                          Navigator.pop(context, <String, dynamic>{
-                            'type': isNight ? 'night' : 'day',
-                            'durationMin': minutes,
-                            'startMs': start.millisecondsSinceEpoch,
-                            'endMs': end.millisecondsSinceEpoch,
-                            'createdAtMs': end.millisecondsSinceEpoch,
-                            'dateKey': UserRepository.dailyTaskDateKey(end),
-                          });
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _btnPurple,
-                          foregroundColor: AppColors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                        ),
-                        child: const Text(
-                          'Save Sleep',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+  Future<void> _startSleep() async {
+    if (_active != null) {
+      await _openInProgress();
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final active = <String, dynamic>{
+        'startMs': DateTime.now().millisecondsSinceEpoch,
+        'type': _defaultType(),
+        'note': '',
+      };
+      await UserRepository.instance.setBabySleepActive(
+        journeyId: _journeyId,
+        active: active,
+      );
+      if (!mounted) return;
+      setState(() {
+        _active = active;
+        _saving = false;
+      });
+      await _openInProgress();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _openInProgress() async {
+    final active = _active;
+    if (active == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => SleepInProgressScreen(active: active)),
+    );
+    if (!mounted) return;
+    await _load();
+    await _syncBabyDailyHours();
+  }
+
+  Future<void> _logPastSleep() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => LogSleepScreen(initialDay: _day)),
     );
     if (result == null || !mounted) return;
-
     setState(() => _saving = true);
     try {
       await UserRepository.instance.addBabySleepLog(
@@ -432,14 +330,10 @@ class _NewMotherBabySleepTrackerScreenState
       await _load();
       await _syncBabyDailyHours();
       if (!mounted) return;
-      setState(() {
-        _viewDay = DateTime.now();
-        _showAllHistory = false;
-      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Sleep logged'),
-          duration: Duration(seconds: 1),
+          content: Text('Sleep saved'),
+          behavior: SnackBarBehavior.floating,
         ),
       );
     } catch (e) {
@@ -452,15 +346,720 @@ class _NewMotherBabySleepTrackerScreenState
     }
   }
 
-  Future<void> _confirmDelete(Map<String, dynamic> entry) async {
-    final id = entry['id']?.toString() ?? '';
+  Future<void> _openDetails(Map<String, dynamic> entry) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => SleepDetailsScreen(entry: entry)),
+    );
+    if (!mounted) return;
+    await _load();
+    await _syncBabyDailyHours();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final history = _dayEntries;
+    final dayMin = _sumType('day');
+    final nightMin = _sumType('night');
+    final totalMin = dayMin + nightMin;
+
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: _loading
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.magenta),
+              )
+            : Column(
+                children: [
+                  _TopBar(title: 'Sleep Tracker', saving: _saving),
+                  Expanded(
+                    child: RefreshIndicator(
+                      color: AppColors.magenta,
+                      onRefresh: _load,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                        children: [
+                          _DateNav(
+                            label: _dayLabel(_day),
+                            onPrev: () => _shiftDay(-1),
+                            onNext: _isToday ? null : () => _shiftDay(1),
+                            onPick: _pickDay,
+                          ),
+                          const SizedBox(height: 16),
+                          _SummaryCard(
+                            totalMin: totalMin,
+                            sessions: history.length,
+                            dayMin: dayMin,
+                            nightMin: nightMin,
+                          ),
+                          const SizedBox(height: 22),
+                          const Text(
+                            'Sleep history',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: _kText,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          if (history.isEmpty)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: _kBorder),
+                              ),
+                              child: Text(
+                                _isToday
+                                    ? 'No sleep logged yet today.'
+                                    : 'No sleep logged for this day.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _kMuted,
+                                ),
+                              ),
+                            )
+                          else
+                            for (final entry in history) ...[
+                              _HistoryCard(
+                                entry: entry,
+                                onTap: () => _openDetails(entry),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+                      child: Column(
+                        children: [
+                          SizedBox(
+                            width: double.infinity,
+                            height: 54,
+                            child: FilledButton(
+                              onPressed: _saving ? null : _startSleep,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.magenta,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(28),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  ColorFiltered(
+                                    colorFilter: const ColorFilter.mode(
+                                      Colors.white,
+                                      BlendMode.srcIn,
+                                    ),
+                                    child: Image.asset(
+                                      _kMoonIcon,
+                                      width: 18,
+                                      height: 18,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    _active == null
+                                        ? 'Start sleep'
+                                        : 'Sleep in progress',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _saving ? null : _logPastSleep,
+                            child: const Text(
+                              'Log past sleep',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.magenta,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class SleepInProgressScreen extends StatefulWidget {
+  const SleepInProgressScreen({super.key, required this.active});
+
+  final Map<String, dynamic> active;
+
+  @override
+  State<SleepInProgressScreen> createState() => _SleepInProgressScreenState();
+}
+
+class _SleepInProgressScreenState extends State<SleepInProgressScreen> {
+  static const _journeyId = 'new_mother';
+
+  late DateTime _start;
+  late String _type;
+  late final TextEditingController _notesCtrl;
+  Timer? _timer;
+  int _elapsedSec = 0;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final startMs =
+        (widget.active['startMs'] as num?)?.toInt() ??
+        DateTime.now().millisecondsSinceEpoch;
+    _start = DateTime.fromMillisecondsSinceEpoch(startMs);
+    _type = widget.active['type']?.toString() == 'night' ? 'night' : 'day';
+    _notesCtrl = TextEditingController(
+      text: (widget.active['note'] ?? '').toString(),
+    );
+    _tick();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    setState(() {
+      _elapsedSec = DateTime.now().difference(_start).inSeconds.clamp(0, 86400);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _persistActive() async {
+    await UserRepository.instance.setBabySleepActive(
+      journeyId: _journeyId,
+      active: {
+        'startMs': _start.millisecondsSinceEpoch,
+        'type': _type,
+        'note': _notesCtrl.text.trim(),
+      },
+    );
+  }
+
+  Future<void> _setType(String type) async {
+    setState(() => _type = type);
+    try {
+      await _persistActive();
+    } catch (_) {}
+  }
+
+  Future<void> _endSleep() async {
+    setState(() => _saving = true);
+    try {
+      final end = DateTime.now();
+      final entry = _sleepEntry(
+        id: 'baby_sleep_${end.millisecondsSinceEpoch}',
+        start: _start,
+        end: end.isAfter(_start) ? end : _start.add(const Duration(minutes: 1)),
+        type: _type,
+        note: _notesCtrl.text,
+      );
+      await UserRepository.instance.addBabySleepLog(
+        journeyId: _journeyId,
+        entry: entry,
+      );
+      await UserRepository.instance.clearBabySleepActive(journeyId: _journeyId);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          _persistActive();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: _kCard,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _TopBar(title: 'Sleep in progress', saving: _saving),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  children: [
+                    Center(
+                      child: Image.asset(
+                        _kMoon,
+                        width: 240,
+                        height: 200,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Baby is sleeping',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _timerFace(_elapsedSec),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 44,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1,
+                        color: _kText,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Started at ${_formatTime(_start)}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _TypeChip(
+                            icon: _kSun,
+                            label: 'Nap',
+                            selected: _type == 'day',
+                            onTap: () => _setType('day'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _TypeChip(
+                            icon: _kMoonIcon,
+                            label: 'Night sleep',
+                            selected: _type == 'night',
+                            onTap: () => _setType('night'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    _NotesField(controller: _notesCtrl),
+                  ],
+                ),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _endSleep,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.magenta,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(28),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.stop_rounded, size: 18),
+                          SizedBox(width: 8),
+                          Text(
+                            'End sleep',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class LogSleepScreen extends StatefulWidget {
+  const LogSleepScreen({super.key, this.initialDay, this.existing});
+
+  final DateTime? initialDay;
+  final Map<String, dynamic>? existing;
+
+  @override
+  State<LogSleepScreen> createState() => _LogSleepScreenState();
+}
+
+class _LogSleepScreenState extends State<LogSleepScreen> {
+  late DateTime _day;
+  late TimeOfDay _start;
+  late TimeOfDay _end;
+  late String _type;
+  final _notesCtrl = TextEditingController();
+
+  bool get _editing => widget.existing != null;
+
+  DateTime get _startAt => _combine(_day, _start);
+
+  DateTime get _endAt {
+    var end = _combine(_day, _end);
+    if (!end.isAfter(_startAt)) {
+      end = end.add(const Duration(days: 1));
+    }
+    return end;
+  }
+
+  int get _mins => _durationMin(_startAt, _endAt);
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    if (existing != null) {
+      final start = DateTime.fromMillisecondsSinceEpoch(
+        (existing['startMs'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
+      );
+      final end = DateTime.fromMillisecondsSinceEpoch(
+        (existing['endMs'] as num?)?.toInt() ??
+            start.add(const Duration(minutes: 30)).millisecondsSinceEpoch,
+      );
+      _day = DateTime(start.year, start.month, start.day);
+      _start = TimeOfDay.fromDateTime(start);
+      _end = TimeOfDay.fromDateTime(end);
+      _type = existing['type']?.toString() == 'night' ? 'night' : 'day';
+      _notesCtrl.text = (existing['note'] ?? '').toString();
+    } else {
+      final now = DateTime.now();
+      final day = widget.initialDay ?? now;
+      _day = DateTime(day.year, day.month, day.day);
+      final end = DateTime(
+        _day.year,
+        _day.month,
+        _day.day,
+        now.hour,
+        now.minute,
+      );
+      final start = end.subtract(const Duration(minutes: 45));
+      _start = TimeOfDay.fromDateTime(start);
+      _end = TimeOfDay.fromDateTime(end);
+      _type = _defaultType(start);
+    }
+  }
+
+  @override
+  void dispose() {
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDay() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime.now().subtract(const Duration(days: 90)),
+      lastDate: DateTime.now(),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.magenta,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: AppColors.textDark,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _day = DateTime(picked.year, picked.month, picked.day));
+  }
+
+  Future<void> _pickTime({required bool start}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: start ? _start : _end,
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.magenta,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: AppColors.textDark,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (start) {
+        _start = picked;
+      } else {
+        _end = picked;
+      }
+    });
+  }
+
+  void _save() {
+    final existingId = widget.existing?['id']?.toString();
+    Navigator.of(context).pop(
+      _sleepEntry(
+        id: (existingId != null && existingId.isNotEmpty)
+            ? existingId
+            : 'baby_sleep_${_endAt.millisecondsSinceEpoch}',
+        start: _startAt,
+        end: _endAt,
+        type: _type,
+        note: _notesCtrl.text,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _TopBar(title: _editing ? 'Edit sleep' : 'Log sleep'),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _TypeChip(
+                          icon: _kSun,
+                          label: 'Nap',
+                          selected: _type == 'day',
+                          onTap: () => setState(() => _type = 'day'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _TypeChip(
+                          icon: _kMoonIcon,
+                          label: 'Night sleep',
+                          selected: _type == 'night',
+                          onTap: () => setState(() => _type = 'night'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  _LogRow(
+                    icon: _kCalendar,
+                    label: 'Date',
+                    value: _dayLabel(_day),
+                    onTap: _pickDay,
+                  ),
+                  const SizedBox(height: 10),
+                  _LogRow(
+                    icon: _kClock,
+                    label: 'Start time',
+                    value: _formatTime(_startAt),
+                    onTap: () => _pickTime(start: true),
+                  ),
+                  const SizedBox(height: 10),
+                  _LogRow(
+                    icon: _kClock,
+                    label: 'End time',
+                    value: _formatTime(_endAt),
+                    onTap: () => _pickTime(start: false),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _kSelected,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        Image.asset(_iconFor(_type), width: 20, height: 20),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'Duration',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: _kText,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          _fmtDuration(_mins),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: _kText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _NotesField(controller: _notesCtrl),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 54,
+                  child: FilledButton(
+                    onPressed: _save,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.magenta,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(28),
+                      ),
+                    ),
+                    child: const Text(
+                      'Save sleep',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SleepDetailsScreen extends StatefulWidget {
+  const SleepDetailsScreen({super.key, required this.entry});
+
+  final Map<String, dynamic> entry;
+
+  @override
+  State<SleepDetailsScreen> createState() => _SleepDetailsScreenState();
+}
+
+class _SleepDetailsScreenState extends State<SleepDetailsScreen> {
+  static const _journeyId = 'new_mother';
+
+  late Map<String, dynamic> _entry = Map<String, dynamic>.from(widget.entry);
+  bool _busy = false;
+
+  String get _type => _entry['type']?.toString() == 'night' ? 'night' : 'day';
+
+  DateTime get _start => DateTime.fromMillisecondsSinceEpoch(
+    (_entry['startMs'] as num?)?.toInt() ?? 0,
+  );
+
+  DateTime get _end => DateTime.fromMillisecondsSinceEpoch(
+    (_entry['endMs'] as num?)?.toInt() ?? 0,
+  );
+
+  Future<void> _edit() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => LogSleepScreen(existing: _entry)),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await UserRepository.instance.updateBabySleepLog(
+        journeyId: _journeyId,
+        entry: result,
+      );
+      if (!mounted) return;
+      setState(() {
+        _entry = result;
+        _busy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sleep updated'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _delete() async {
+    final id = _entry['id']?.toString() ?? '';
     if (id.isEmpty) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete this sleep?'),
-        content: Text(
-          '${_labelFor(entry)} · ${_fmtDuration((entry['durationMin'] as num?)?.toInt() ?? 0)}',
+        content: const Text(
+          'This removes it from your history.',
+          style: TextStyle(height: 1.35),
         ),
         actions: [
           TextButton(
@@ -476,577 +1075,477 @@ class _NewMotherBabySleepTrackerScreenState
       ),
     );
     if (ok != true || !mounted) return;
-
-    setState(() => _saving = true);
+    setState(() => _busy = true);
     try {
       await UserRepository.instance.deleteBabySleepLog(
         journeyId: _journeyId,
         entryId: id,
       );
-      await _load();
-      await _syncBabyDailyHours();
+      if (!mounted) return;
+      Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
+      setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(UserRepository.instance.messageFor(e))),
       );
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final babyName =
-        _babyName.trim().isEmpty ? 'Baby' : _babyName.trim().split(' ').first;
-    final nightH = _nightMin / 60.0;
-    final dayH = _dayMin / 60.0;
-    final awakeH = _awakeHours;
-    final chartTotal = nightH + dayH + awakeH;
-    final nightP = chartTotal > 0 ? nightH / chartTotal : 0.0;
-    final dayP = chartTotal > 0 ? dayH / chartTotal : 0.0;
-    final awakeP = chartTotal > 0 ? awakeH / chartTotal : 1.0;
-    final logRows = _visibleLogEntries;
+    final note = (_entry['note'] ?? '').toString().trim();
+    final mins = (_entry['durationMin'] as num?)?.toInt() ?? 0;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6FA),
+      backgroundColor: _kCard,
       body: SafeArea(
-        child: _loading
-            ? const Center(
-                child: CircularProgressIndicator(color: AppColors.magenta),
-              )
-            : Column(
+        child: Column(
+          children: [
+            _TopBar(title: 'Sleep details', saving: _busy),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          icon: const Icon(Icons.arrow_back_rounded),
-                          color: AppColors.textDark,
-                        ),
-                        const Expanded(
-                          child: Text(
-                            'Baby Sleep Tracker',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 17.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                        ),
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            IconButton(
-                              onPressed: _pickDay,
-                              icon: const Icon(Icons.calendar_month_outlined),
-                              color: AppColors.textDark,
-                            ),
-                            Positioned(
-                              right: 10,
-                              top: 10,
-                              child: Container(
-                                width: 8,
-                                height: 8,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.magenta,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                  Center(
+                    child: Image.asset(
+                      _kMoon,
+                      width: 220,
+                      height: 180,
+                      fit: BoxFit.contain,
                     ),
                   ),
-                  Expanded(
-                    child: RefreshIndicator(
-                      color: AppColors.magenta,
-                      onRefresh: _load,
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  const SizedBox(height: 8),
+                  Text(
+                    _detailsTitle(_type),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _kSelected,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(18, 18, 10, 18),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(22),
-                              gradient: const LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [_heroBlue, _heroBlueDeep],
-                              ),
-                            ),
-                            child: Stack(
-                              children: [
-                                Positioned.fill(
-                                  child: CustomPaint(painter: _StarsPainter()),
-                                ),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Good Morning, $babyName!',
-                                            style: const TextStyle(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.w800,
-                                              color: AppColors.white,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            _heroSubtitle,
-                                            style: const TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w500,
-                                              color: Color(0xFFD8DCF5),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 16),
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    const Text(
-                                                      'Total Sleep',
-                                                      style: TextStyle(
-                                                        fontSize: 11.5,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                        color:
-                                                            Color(0xFFC8CEF0),
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 4),
-                                                    Text(
-                                                      _totalMin > 0
-                                                          ? _fmtDuration(
-                                                              _totalMin,
-                                                            )
-                                                          : '—',
-                                                      style: const TextStyle(
-                                                        fontSize: 16,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color: AppColors.white,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              const SizedBox(
-                                                height: 36,
-                                                child: VerticalDivider(
-                                                  width: 20,
-                                                  thickness: 1,
-                                                  color: Color(0x66FFFFFF),
-                                                ),
-                                              ),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    const Text(
-                                                      'Last Night',
-                                                      style: TextStyle(
-                                                        fontSize: 11.5,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                        color:
-                                                            Color(0xFFC8CEF0),
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 4),
-                                                    Text(
-                                                      _lastNightMin > 0
-                                                          ? _fmtDuration(
-                                                              _lastNightMin,
-                                                            )
-                                                          : '—',
-                                                      style: const TextStyle(
-                                                        fontSize: 16,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color: AppColors.white,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Image.asset(
-                                      'assets/images/new_mother_baby_sleep.png',
-                                      width: 100,
-                                      height: 110,
-                                      fit: BoxFit.contain,
-                                      errorBuilder: (_, error, stack) =>
-                                          const Icon(
-                                        Icons.child_care_rounded,
-                                        size: 72,
-                                        color: AppColors.white,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                            decoration: BoxDecoration(
-                              color: AppColors.white,
-                              borderRadius: BorderRadius.circular(22),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.04),
-                                  blurRadius: 12,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Sleep Summary',
-                                  style: TextStyle(
-                                    fontSize: 16.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textDark,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _summaryDateLabel,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 130,
-                                      height: 130,
-                                      child: CustomPaint(
-                                        painter: _SleepDonutPainter(
-                                          night: nightP,
-                                          day: dayP,
-                                          awake: awakeP,
-                                          nightColor: _night,
-                                          dayColor: _day,
-                                          awakeColor: _awake,
-                                        ),
-                                        child: Center(
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Text(
-                                                'Total Sleep',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w500,
-                                                  color: AppColors.textMuted,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                _totalMin > 0
-                                                    ? _fmtDuration(_totalMin)
-                                                    : '0h 00m',
-                                                style: const TextStyle(
-                                                  fontSize: 15,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: AppColors.textDark,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 18),
-                                    Expanded(
-                                      child: Column(
-                                        children: [
-                                          _LegendRow(
-                                            color: _night,
-                                            label: 'Night Sleep',
-                                            value: _nightMin > 0
-                                                ? _fmtDuration(_nightMin)
-                                                : '0h 00m',
-                                          ),
-                                          const SizedBox(height: 12),
-                                          _LegendRow(
-                                            color: _day,
-                                            label: 'Day Sleep',
-                                            value: _dayMin > 0
-                                                ? _fmtDuration(_dayMin)
-                                                : '0h 00m',
-                                          ),
-                                          const SizedBox(height: 12),
-                                          _LegendRow(
-                                            color: _awake,
-                                            label: 'Awake',
-                                            value: _fmtDuration(
-                                              (awakeH * 60).round(),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 20),
-                                Row(
-                                  children: [
-                                    const Expanded(
-                                      child: Text(
-                                        'Sleep Log',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.textDark,
-                                        ),
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () {
-                                        setState(
-                                          () => _showAllHistory =
-                                              !_showAllHistory,
-                                        );
-                                      },
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: _btnPurple,
-                                        padding: EdgeInsets.zero,
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                      child: Text(
-                                        _showAllHistory
-                                            ? 'Today >'
-                                            : 'See All >',
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                if (logRows.isEmpty)
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 16),
-                                    child: Text(
-                                      'No sleep logged yet. Use + Add Sleep below.',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textMuted,
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  for (var i = 0; i < logRows.length; i++) ...[
-                                    if (i > 0)
-                                      Divider(
-                                        height: 1,
-                                        color: AppColors.mistPink
-                                            .withValues(alpha: 0.55),
-                                      ),
-                                    InkWell(
-                                      onLongPress: () =>
-                                          _confirmDelete(logRows[i]),
-                                      child: _SleepLogRow(
-                                        icon: logRows[i]['type']?.toString() ==
-                                                'night'
-                                            ? Icons.nightlight_round
-                                            : Icons.wb_sunny_rounded,
-                                        iconColor:
-                                            logRows[i]['type']?.toString() ==
-                                                    'night'
-                                                ? _night
-                                                : const Color(0xFFF0A04B),
-                                        label: _labelFor(logRows[i]),
-                                        range: _fmtRange(logRows[i]),
-                                        duration: _fmtDuration(
-                                          (logRows[i]['durationMin'] as num?)
-                                                  ?.toInt() ??
-                                              0,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                              ],
+                          Image.asset(_iconFor(_type), width: 18, height: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            _fmtDuration(mins),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: _kText,
                             ),
                           ),
                         ],
                       ),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                    child: SizedBox(
+                  const SizedBox(height: 18),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: _kBorder),
+                    ),
+                    child: Column(
+                      children: [
+                        _DetailRow(
+                          icon: _kCalendar,
+                          label: 'Date',
+                          value: _dayLabel(_start),
+                        ),
+                        _DetailRow(
+                          icon: _kClock,
+                          label: 'Started',
+                          value: _formatTime(_start),
+                        ),
+                        _DetailRow(
+                          icon: _kClock,
+                          label: 'Ended',
+                          value: _formatTime(_end),
+                        ),
+                        _DetailRow(
+                          icon: _kNotes,
+                          label: 'Notes (optional)',
+                          value: note.isEmpty ? '—' : note,
+                          last: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                child: Column(
+                  children: [
+                    SizedBox(
                       width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton(
-                        onPressed: _saving ? null : _addSleep,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _btnPurple,
-                          foregroundColor: AppColors.white,
+                      height: 54,
+                      child: FilledButton(
+                        onPressed: _busy ? null : _edit,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.magenta,
+                          foregroundColor: Colors.white,
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(28),
                           ),
                         ),
-                        child: _saving
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppColors.white,
-                                ),
-                              )
-                            : const Text(
-                                '+ Add Sleep',
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            ColorFiltered(
+                              colorFilter: const ColorFilter.mode(
+                                Colors.white,
+                                BlendMode.srcIn,
                               ),
+                              child: Image.asset(_kEdit, width: 18, height: 18),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Edit sleep',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: _busy ? null : _delete,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Image.asset(_kDelete, width: 18, height: 18),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Delete sleep',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.magenta,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _LegendRow extends StatelessWidget {
-  const _LegendRow({
-    required this.color,
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.title, this.saving = false});
+
+  final String title;
+  final bool saving;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+      child: SizedBox(
+        height: 48,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: _kText,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  size: 18,
+                  color: _kText,
+                ),
+              ),
+            ),
+            if (saving)
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.magenta,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DateNav extends StatelessWidget {
+  const _DateNav({
     required this.label,
-    required this.value,
+    required this.onPrev,
+    required this.onNext,
+    required this.onPick,
   });
 
-  final Color color;
   final String label;
-  final String value;
+  final VoidCallback onPrev;
+  final VoidCallback? onNext;
+  final VoidCallback onPick;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 8),
+        _NavCircle(icon: Icons.chevron_left_rounded, onTap: onPrev),
         Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textDark,
+          child: Center(
+            child: InkWell(
+              onTap: onPick,
+              borderRadius: BorderRadius.circular(28),
+              child: Container(
+                height: 44,
+                constraints: const BoxConstraints(minWidth: 132),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: const Color(0xFFF3E4EA)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: _kText,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: _kText,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textDark,
-          ),
-        ),
+        _NavCircle(icon: Icons.chevron_right_rounded, onTap: onNext),
       ],
     );
   }
 }
 
-class _SleepLogRow extends StatelessWidget {
-  const _SleepLogRow({
-    required this.icon,
-    required this.iconColor,
-    required this.label,
-    required this.range,
-    required this.duration,
-  });
+class _NavCircle extends StatelessWidget {
+  const _NavCircle({required this.icon, required this.onTap});
 
   final IconData icon;
-  final Color iconColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: _kBorder),
+          ),
+          child: Icon(
+            icon,
+            color: onTap == null ? const Color(0xFFD0C4CA) : _kText,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.totalMin,
+    required this.sessions,
+    required this.dayMin,
+    required this.nightMin,
+  });
+
+  final int totalMin;
+  final int sessions;
+  final int dayMin;
+  final int nightMin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 12, 12, 14),
+      decoration: BoxDecoration(
+        color: _kCard,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFF0DDE6)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Image.asset(
+                  _kMoon,
+                  width: 124,
+                  height: 104,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Total sleep',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      totalMin <= 0 ? '0m' : _fmtDuration(totalMin),
+                      style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        height: 1.05,
+                        color: _kText,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$sessions ${sessions == 1 ? 'session' : 'sessions'}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(height: 1, color: const Color(0xFFE8DCEC)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _MiniStat(
+                  icon: _kSun,
+                  label: 'Day sleep',
+                  value: dayMin <= 0 ? '0m' : _fmtDuration(dayMin),
+                ),
+              ),
+              Container(width: 1, height: 36, color: const Color(0xFFE8DCEC)),
+              Expanded(
+                child: _MiniStat(
+                  icon: _kMoonIcon,
+                  label: 'Night sleep',
+                  value: nightMin <= 0 ? '0m' : _fmtDuration(nightMin),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final String icon;
   final String label;
-  final String range;
-  final String duration;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
-          Icon(icon, color: iconColor, size: 22),
-          const SizedBox(width: 10),
+          Image.asset(icon, width: 22, height: 22),
+          const SizedBox(width: 8),
           Expanded(
-            flex: 4,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textDark,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 5,
-            child: Text(
-              range,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textMuted,
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 58,
-            child: Text(
-              duration,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textDark,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _kMuted,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: _kText,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1055,89 +1554,285 @@ class _SleepLogRow extends StatelessWidget {
   }
 }
 
-class _StarsPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0x55B8C0F0);
-    final rnd = math.Random(7);
-    for (var i = 0; i < 28; i++) {
-      final x = rnd.nextDouble() * size.width;
-      final y = rnd.nextDouble() * size.height;
-      final r = 0.8 + rnd.nextDouble() * 1.6;
-      canvas.drawCircle(Offset(x, y), r, paint);
-    }
-    // tiny crescents
-    final crescent = Paint()
-      ..color = const Color(0x44D0D6F5)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-    for (var i = 0; i < 6; i++) {
-      final x = rnd.nextDouble() * size.width;
-      final y = rnd.nextDouble() * size.height;
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(x, y), radius: 4),
-        -0.8,
-        2.2,
-        false,
-        crescent,
-      );
-    }
-  }
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({required this.entry, required this.onTap});
+
+  final Map<String, dynamic> entry;
+  final VoidCallback onTap;
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  Widget build(BuildContext context) {
+    final type = entry['type']?.toString() == 'night' ? 'night' : 'day';
+    final start = DateTime.fromMillisecondsSinceEpoch(
+      (entry['startMs'] as num?)?.toInt() ?? 0,
+    );
+    final end = DateTime.fromMillisecondsSinceEpoch(
+      (entry['endMs'] as num?)?.toInt() ?? 0,
+    );
+    final mins = (entry['durationMin'] as num?)?.toInt() ?? 0;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+            child: Row(
+              children: [
+                Image.asset(_iconFor(type), width: 28, height: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _historyTitle(type),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: _kText,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_formatTime(start)} – ${_formatTime(end)}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: _kMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  _fmtDuration(mins),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: _kText,
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFFB0A4AC),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _SleepDonutPainter extends CustomPainter {
-  const _SleepDonutPainter({
-    required this.night,
-    required this.day,
-    required this.awake,
-    required this.nightColor,
-    required this.dayColor,
-    required this.awakeColor,
+class _TypeChip extends StatelessWidget {
+  const _TypeChip({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
   });
 
-  final double night;
-  final double day;
-  final double awake;
-  final Color nightColor;
-  final Color dayColor;
-  final Color awakeColor;
+  final String icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = 16.0;
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (size.shortestSide - stroke) / 2;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    var start = -math.pi / 2;
-
-    void drawSeg(double portion, Color color) {
-      final sweep = 2 * math.pi * portion;
-      canvas.drawArc(
-        rect,
-        start,
-        sweep,
-        false,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke
-          ..strokeCap = StrokeCap.butt,
-      );
-      start += sweep;
-    }
-
-    drawSeg(night, nightColor);
-    drawSeg(day, dayColor);
-    drawSeg(awake, awakeColor);
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          height: 46,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: selected ? _kSelected : Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: selected ? _kPurple : _kBorder),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Image.asset(icon, width: 18, height: 18),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: selected ? _kPurple : _kText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
+}
+
+class _LogRow extends StatelessWidget {
+  const _LogRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
 
   @override
-  bool shouldRepaint(covariant _SleepDonutPainter oldDelegate) {
-    return oldDelegate.night != night ||
-        oldDelegate.day != day ||
-        oldDelegate.awake != awake;
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              Image.asset(icon, width: 20, height: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: _kText,
+                  ),
+                ),
+              ),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: _kText,
+                ),
+              ),
+              const Icon(Icons.keyboard_arrow_down_rounded, color: _kMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NotesField extends StatelessWidget {
+  const _NotesField({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      minLines: 3,
+      maxLines: 5,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(
+        hintText: 'Notes (optional)',
+        prefixIcon: Padding(
+          padding: const EdgeInsets.only(left: 12, right: 8, top: 12),
+          child: Image.asset(_kNotes, width: 18, height: 18),
+        ),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 40,
+          minHeight: 40,
+        ),
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding: const EdgeInsets.fromLTRB(8, 14, 14, 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: _kBorder),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: _kBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.magenta),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.last = false,
+  });
+
+  final String icon;
+  final String label;
+  final String value;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(bottom: BorderSide(color: Color(0xFFF6E4EA))),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Image.asset(icon, width: 20, height: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: _kMuted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: _kText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

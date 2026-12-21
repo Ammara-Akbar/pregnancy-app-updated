@@ -6965,7 +6965,7 @@ class UserRepository {
         (raw['createdAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final durationMin = ((raw['durationMin'] as num?)?.toInt() ?? 30).clamp(
-      5,
+      1,
       720,
     );
     final startMs =
@@ -7008,7 +7008,39 @@ class UserRepository {
         (a['endMs'] as num?)?.toInt() ?? 0,
       ),
     );
-    return <String, dynamic>{'entries': entries.take(120).toList()};
+    final active = _normalizeBabySleepActive(raw['active']);
+    return <String, dynamic>{
+      'entries': entries.take(120).toList(),
+      'active': ?active,
+    };
+  }
+
+  Map<String, dynamic>? _normalizeBabySleepActive(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final startMs = (map['startMs'] as num?)?.toInt() ?? 0;
+    if (startMs <= 0) return null;
+    final type = map['type']?.toString() == 'night' ? 'night' : 'day';
+    return <String, dynamic>{
+      'startMs': startMs,
+      'type': type,
+      'note': (map['note'] ?? '').toString().trim(),
+    };
+  }
+
+  Future<void> _writeBabySleepDoc(
+    String journeyId,
+    Map<String, dynamic> data,
+  ) async {
+    await _writeLocalBabySleepLogs(journeyId, data);
+    final uid = _uid;
+    if (uid == null) return;
+    await _babySleepLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'active': data['active'] ?? FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<Map<String, dynamic>> _readLocalBabySleepLogs(String journeyId) async {
@@ -7063,16 +7095,52 @@ class UserRepository {
         (e) => Map<String, dynamic>.from(e),
       ),
     ];
-    final data = _normalizeBabySleepDoc({'entries': next});
-    await _writeLocalBabySleepLogs(journeyId, data);
+    final data = _normalizeBabySleepDoc({
+      'entries': next,
+      'active': ?current['active'],
+    });
+    await _writeBabySleepDoc(journeyId, data);
+  }
 
-    final uid = _uid;
-    if (uid == null) return;
-    await _babySleepLogsRef(uid, journeyId).set({
-      'journeyId': journeyId,
-      'entries': data['entries'],
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+  Future<void> updateBabySleepLog({
+    required String journeyId,
+    required Map<String, dynamic> entry,
+  }) async {
+    final id = entry['id']?.toString() ?? '';
+    final current = await getBabySleepLogs(journeyId: journeyId);
+    final next = <Map<String, dynamic>>[
+      for (final e in ((current['entries'] as List?) ?? const []))
+        if (e is Map)
+          e['id']?.toString() == id
+              ? _normalizeBabySleepEntry(entry)
+              : Map<String, dynamic>.from(e),
+    ];
+    if (id.isNotEmpty && !next.any((e) => e['id']?.toString() == id)) {
+      next.insert(0, _normalizeBabySleepEntry(entry));
+    }
+    final data = _normalizeBabySleepDoc({
+      'entries': next,
+      'active': ?current['active'],
+    });
+    await _writeBabySleepDoc(journeyId, data);
+  }
+
+  Future<void> setBabySleepActive({
+    required String journeyId,
+    required Map<String, dynamic> active,
+  }) async {
+    final current = await getBabySleepLogs(journeyId: journeyId);
+    final data = _normalizeBabySleepDoc({
+      'entries': current['entries'],
+      'active': active,
+    });
+    await _writeBabySleepDoc(journeyId, data);
+  }
+
+  Future<void> clearBabySleepActive({required String journeyId}) async {
+    final current = await getBabySleepLogs(journeyId: journeyId);
+    final data = _normalizeBabySleepDoc({'entries': current['entries']});
+    await _writeBabySleepDoc(journeyId, data);
   }
 
   Future<void> deleteBabySleepLog({
@@ -7085,16 +7153,11 @@ class UserRepository {
         if (e is Map && e['id']?.toString() != entryId)
           Map<String, dynamic>.from(e),
     ];
-    final data = _normalizeBabySleepDoc({'entries': next});
-    await _writeLocalBabySleepLogs(journeyId, data);
-
-    final uid = _uid;
-    if (uid == null) return;
-    await _babySleepLogsRef(uid, journeyId).set({
-      'journeyId': journeyId,
-      'entries': data['entries'],
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    final data = _normalizeBabySleepDoc({
+      'entries': next,
+      'active': ?current['active'],
+    });
+    await _writeBabySleepDoc(journeyId, data);
   }
 
   // ── Baby growth measurement logs ──────────────────────────────────────────
