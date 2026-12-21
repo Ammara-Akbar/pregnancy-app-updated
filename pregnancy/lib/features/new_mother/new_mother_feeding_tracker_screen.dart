@@ -1,13 +1,109 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
-import 'new_mother_baby_profile_screen.dart';
 import 'new_mother_feeding_guide_screen.dart';
-import 'new_mother_feeding_insights_screen.dart';
 
-/// Feeding Tracker — Breastmilk / Formula / Solids / Other with today’s log.
+const _kBg = Color(0xFFFFF5F7);
+const _kBorder = Color(0xFFF0D5DE);
+const _kSelected = Color(0xFFF8E4EC);
+const _kText = Color(0xFF2C2430);
+const _kMuted = Color(0xFF8A7A84);
+const _kHero = 'assets/images/feeding_hero_bottle_card.jpg';
+const _kBottle = 'assets/images/feeding_icon_bottle.png';
+const _kBreast = 'assets/images/feeding_icon_breast.png';
+const _kSolids = 'assets/images/feeding_icon_solids.png';
+const _kHeart = 'assets/images/feeding_icon_heart.png';
+const _kBook = 'assets/images/feeding_icon_book.png';
+const _kDrop = 'assets/images/feeding_icon_drop.png';
+const _kClock = 'assets/images/feeding_icon_clock.png';
+const _kCalendar = 'assets/images/feeding_icon_calendar.png';
+const _kEdit = 'assets/images/feeding_icon_edit.png';
+const _kDelete = 'assets/images/feeding_icon_delete.png';
+const _kNotes = 'assets/images/feeding_icon_notes.png';
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _formatTime(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final m = d.minute.toString().padLeft(2, '0');
+  final period = d.hour >= 12 ? 'PM' : 'AM';
+  return '$h:$m $period';
+}
+
+String _dayLabel(DateTime d, {bool withToday = true}) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  final stamp = '${_months[d.month - 1]} ${d.day}';
+  if (withToday && day == today) return 'Today, $stamp';
+  if (day == today.subtract(const Duration(days: 1))) {
+    return 'Yesterday, $stamp';
+  }
+  return stamp;
+}
+
+String _detailsWhen(DateTime d) {
+  return '${_dayLabel(d, withToday: false)}, ${_formatTime(d)}';
+}
+
+bool _isBottleType(String type) =>
+    type == 'formula' || type == 'expressed' || type == 'other';
+
+String _iconFor(String type) => switch (type) {
+  'solid' => _kSolids,
+  'breast' => _kBreast,
+  _ => _kBottle,
+};
+
+String _historySubtitle(Map<String, dynamic> e) {
+  final type = e['type']?.toString() ?? 'breast';
+  final mins = (e['durationMin'] as num?)?.toInt() ?? 0;
+  final ml = (e['amountMl'] as num?)?.toInt() ?? 0;
+  final food = (e['foodLabel'] ?? '').toString().trim();
+  if (type == 'breast') {
+    return mins > 0 ? 'Breastfeeding · $mins min' : 'Breastfeeding';
+  }
+  if (type == 'solid') {
+    if (food.isNotEmpty) return 'Solids · $food';
+    return 'Solids';
+  }
+  if (ml > 0) return 'Bottle · $ml mL';
+  return 'Bottle';
+}
+
+String _lastFeedSubtitle(Map<String, dynamic> e) => _historySubtitle(e);
+
+int _durationSecOf(Map<String, dynamic> e) {
+  final sec = (e['durationSec'] as num?)?.toInt() ?? 0;
+  if (sec > 0) return sec;
+  return ((e['durationMin'] as num?)?.toInt() ?? 0) * 60;
+}
+
+String _clockFace(int totalSec) {
+  final m = (totalSec ~/ 60).toString().padLeft(2, '0');
+  final s = (totalSec % 60).toString().padLeft(2, '0');
+  return '$m:$s';
+}
+
+/// Feeding Tracker — day summary, history, log, details, Firebase save/edit/delete.
 class NewMotherFeedingTrackerScreen extends StatefulWidget {
   const NewMotherFeedingTrackerScreen({
     super.key,
@@ -29,47 +125,67 @@ class _NewMotherFeedingTrackerScreenState
 
   bool _loading = true;
   bool _saving = false;
-  String _filter = 'breast'; // breast | formula | solid | other | all
   List<Map<String, dynamic>> _entries = [];
+  late DateTime _day;
   late String _babyName = widget.babyName;
-  int _daysPostpartum = 14;
 
-  String get _todayKey => UserRepository.dailyTaskDateKey();
+  String get _dayKey => UserRepository.dailyTaskDateKey(_day);
 
-  List<Map<String, dynamic>> get _todayEntries {
-    final list = [
-      for (final e in _entries)
-        if (e['dateKey']?.toString() == _todayKey) e,
-    ];
-    if (_filter == 'all') return list;
-    return [
-      for (final e in list)
-        if (e['type']?.toString() == _filter) e,
-    ];
+  bool get _isToday {
+    final now = DateTime.now();
+    return _day.year == now.year &&
+        _day.month == now.month &&
+        _day.day == now.day;
   }
 
-  String get _ageLabel {
-    final days = _daysPostpartum.clamp(0, 9999);
-    if (days <= 0) return 'Newborn today';
-    if (days < 7) return '$days ${days == 1 ? 'Day' : 'Days'} Old';
-    final weeks = days ~/ 7;
-    final extra = days % 7;
-    if (extra == 0) {
-      return '$weeks ${weeks == 1 ? 'Week' : 'Weeks'} Old';
+  List<Map<String, dynamic>> get _dayEntries {
+    final list = [
+      for (final e in _entries)
+        if (e['dateKey']?.toString() == _dayKey) e,
+    ];
+    list.sort((a, b) {
+      final aMs = (a['createdAtMs'] as num?)?.toInt() ?? 0;
+      final bMs = (b['createdAtMs'] as num?)?.toInt() ?? 0;
+      return bMs.compareTo(aMs);
+    });
+    return list;
+  }
+
+  Map<String, dynamic>? get _lastFeed =>
+      _dayEntries.isEmpty ? null : _dayEntries.first;
+
+  int get _feedCount => _dayEntries.length;
+
+  int get _nursingMin {
+    var total = 0;
+    for (final e in _dayEntries) {
+      if ((e['type']?.toString() ?? '') == 'breast') {
+        total += (e['durationMin'] as num?)?.toInt() ?? 0;
+      }
     }
-    return '$weeks ${weeks == 1 ? 'Week' : 'Weeks'}, $extra ${extra == 1 ? 'Day' : 'Days'} Old';
+    return total;
+  }
+
+  int get _bottleMl {
+    var total = 0;
+    for (final e in _dayEntries) {
+      if (_isBottleType(e['type']?.toString() ?? '')) {
+        total += (e['amountMl'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return total;
   }
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _day = DateTime(now.year, now.month, now.day);
     UserPreferences.instance.setJourneyId(_journeyId);
-    _daysPostpartum = widget.daysPostpartum ?? 14;
     _load();
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
     try {
       final results = await Future.wait([
         UserRepository.instance.getFeedingLogs(journeyId: _journeyId),
@@ -77,34 +193,23 @@ class _NewMotherFeedingTrackerScreenState
       ]);
       final data = results[0] as Map<String, dynamic>;
       final journey = results[1];
-
       var name = _babyName;
-      var days = _daysPostpartum;
       if (journey != null) {
         final personalize = journey['personalize'];
         if (personalize is Map) {
-          final map = Map<String, dynamic>.from(personalize);
-          final bn = map['babyName']?.toString().trim();
+          final bn = personalize['babyName']?.toString().trim();
           if (bn != null && bn.isNotEmpty) name = bn;
         }
         final jBaby = journey['babyName']?.toString().trim();
         if (jBaby != null && jBaby.isNotEmpty) name = jBaby;
-        final d = journey['daysPostpartum'];
-        if (d is num && d >= 0) days = d.round();
       }
-      if (widget.daysPostpartum != null) {
-        days = widget.daysPostpartum!;
-      }
-
       final list = ((data['entries'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
-
       if (!mounted) return;
       setState(() {
         _babyName = name.isEmpty ? 'Baby' : name;
-        _daysPostpartum = days;
         _entries = list;
         _loading = false;
       });
@@ -114,60 +219,36 @@ class _NewMotherFeedingTrackerScreenState
     }
   }
 
-  String _typeLabel(String type) => switch (type) {
-    'formula' => 'Formula',
-    'solid' => 'Solids',
-    'other' => 'Other',
-    _ => 'Breastmilk',
-  };
-
-  IconData _typeIcon(String type) => switch (type) {
-    'formula' => Icons.local_drink_outlined,
-    'solid' => Icons.restaurant_rounded,
-    'other' => Icons.shopping_bag_outlined,
-    _ => Icons.water_drop_rounded,
-  };
-
-  String _formatTime(DateTime d) {
-    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-    final m = d.minute.toString().padLeft(2, '0');
-    final period = d.hour >= 12 ? 'PM' : 'AM';
-    return '$h:$m $period';
+  void _shiftDay(int delta) {
+    final next = _day.add(Duration(days: delta));
+    final today = DateTime.now();
+    final todayDay = DateTime(today.year, today.month, today.day);
+    if (next.isAfter(todayDay)) return;
+    setState(() => _day = DateTime(next.year, next.month, next.day));
   }
 
-  String _detailLine(Map<String, dynamic> e) {
-    final type = e['type']?.toString() ?? 'breast';
-    final label = _typeLabel(type);
-    final left = (e['leftMin'] as num?)?.toInt() ?? 0;
-    final right = (e['rightMin'] as num?)?.toInt() ?? 0;
-    final mins = (e['durationMin'] as num?)?.toInt() ?? 0;
-    final ml = (e['amountMl'] as num?)?.toInt() ?? 0;
-    final food = (e['foodLabel'] ?? '').toString().trim();
-    final note = (e['note'] ?? '').toString().trim();
-
-    if (type == 'breast') {
-      if (left > 0 || right > 0) {
-        final parts = <String>[
-          if (left > 0) 'L $left min',
-          if (right > 0) 'R $right min',
-        ];
-        return '$label (${parts.join(', ')})';
-      }
-      if (mins > 0) return '$label ($mins min)';
-      return label;
-    }
-    if (type == 'formula') {
-      return ml > 0 ? '$label ($ml ml)' : label;
-    }
-    if (type == 'solid') {
-      if (food.isNotEmpty && ml > 0) return '$label ($food · $ml ml)';
-      if (food.isNotEmpty) return '$label ($food)';
-      if (ml > 0) return '$label ($ml ml)';
-      return label;
-    }
-    if (note.isNotEmpty) return '$label ($note)';
-    if (mins > 0) return '$label ($mins min)';
-    return label;
+  Future<void> _pickDay() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime.now().subtract(const Duration(days: 90)),
+      lastDate: DateTime.now(),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.magenta,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: AppColors.textDark,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _day = DateTime(picked.year, picked.month, picked.day));
   }
 
   Future<void> _saveEntry(Map<String, dynamic> entry) async {
@@ -195,21 +276,20 @@ class _NewMotherFeedingTrackerScreenState
     }
   }
 
-  Future<void> _openAdd({String? initialType}) async {
-    final type = initialType ?? (_filter == 'all' ? 'breast' : _filter);
+  Future<void> _openLog() async {
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(builder: (_) => _AddFeedingScreen(initialType: type)),
+      MaterialPageRoute(builder: (_) => LogFeedingScreen(initialDay: _day)),
     );
     if (result == null || !mounted) return;
     await _saveEntry(result);
   }
 
-  Future<void> _openInsights() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => NewMotherFeedingInsightsScreen(babyName: _babyName),
-      ),
+  Future<void> _openDetails(Map<String, dynamic> entry) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => FeedingDetailsScreen(entry: entry)),
     );
+    if (!mounted) return;
+    await _load();
   }
 
   Future<void> _openGuide() async {
@@ -220,633 +300,231 @@ class _NewMotherFeedingTrackerScreenState
     );
   }
 
-  Future<void> _openLog() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _FeedingLogScreen(
-          entries: _entries,
-          typeLabel: _typeLabel,
-          typeIcon: _typeIcon,
-          detailLine: _detailLine,
-          formatTime: _formatTime,
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openProfile() async {
-    final result = await Navigator.of(context).push<NewMotherBabyProfileData>(
-      MaterialPageRoute(
-        builder: (_) => NewMotherBabyProfileScreen(
-          initial: NewMotherBabyProfileData(
-            name: _babyName,
-            weightKg: 3.5,
-            heightCm: 50,
-            feeding: 'Breastfeeding',
-            birthDate: DateTime.now().subtract(Duration(days: _daysPostpartum)),
-          ),
-          daysPostpartum: _daysPostpartum,
-        ),
-      ),
-    );
-    if (result == null || !mounted) return;
-    setState(() => _babyName = result.name);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final history = _dayEntries;
+    final last = _lastFeed;
+
     return Scaffold(
-      backgroundColor: AppColors.softPink,
+      backgroundColor: _kBg,
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
-              child: SizedBox(
-                height: 48,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    const Text(
-                      'Feeding Tracker',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: IconButton(
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          size: 18,
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                    ),
-                    if (_saving)
-                      const Align(
-                        alignment: Alignment.centerRight,
-                        child: Padding(
-                          padding: EdgeInsets.only(right: 12),
-                          child: SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.magenta,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: _loading
-                  ? const Center(
-                      child: CircularProgressIndicator(
-                        color: AppColors.magenta,
-                      ),
-                    )
-                  : RefreshIndicator(
+        child: _loading
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.magenta),
+              )
+            : Column(
+                children: [
+                  _TopBar(title: 'Feeding Tracker', saving: _saving),
+                  Expanded(
+                    child: RefreshIndicator(
                       color: AppColors.magenta,
                       onRefresh: _load,
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics(),
                         ),
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                         children: [
-                          _BabyCard(
-                            name: _babyName,
-                            ageLabel: _ageLabel,
-                            onTap: _openProfile,
+                          _DateNav(
+                            label: _dayLabel(_day),
+                            onPrev: () => _shiftDay(-1),
+                            onNext: _isToday ? null : () => _shiftDay(1),
+                            onPick: _pickDay,
                           ),
+                          const SizedBox(height: 16),
+                          _LastFeedCard(entry: last),
                           const SizedBox(height: 12),
                           Row(
                             children: [
                               Expanded(
-                                child: _LinkChip(
-                                  label: 'Insights',
-                                  icon: Icons.insights_rounded,
-                                  onTap: _openInsights,
+                                child: _StatCard(
+                                  icon: _kBottle,
+                                  value: '$_feedCount',
+                                  label: 'feeds',
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: _LinkChip(
-                                  label: 'Guide',
-                                  icon: Icons.menu_book_rounded,
-                                  onTap: _openGuide,
+                                child: _StatCard(
+                                  icon: _kHeart,
+                                  value: '$_nursingMin min',
+                                  label: 'nursing',
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _StatCard(
+                                  icon: _kBottle,
+                                  value: '$_bottleMl mL',
+                                  label: 'bottle',
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 16),
-                          _TypeGrid(
-                            selected: _filter,
-                            onSelected: (t) {
-                              setState(() => _filter = t);
-                            },
-                            onQuickAdd: (t) => _openAdd(initialType: t),
-                          ),
-                          const SizedBox(height: 18),
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  "Today's Feeding",
-                                  style: TextStyle(
-                                    fontSize: 16.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textDark,
-                                  ),
-                                ),
-                              ),
-                              InkWell(
-                                onTap: _openLog,
-                                borderRadius: BorderRadius.circular(8),
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 4,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        'View Log',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.magenta,
-                                        ),
-                                      ),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 18,
-                                        color: AppColors.magenta,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: AppColors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: AppColors.ringPink),
+                          const SizedBox(height: 22),
+                          const Text(
+                            'Feeding history',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: _kText,
                             ),
-                            child: _todayEntries.isEmpty
-                                ? const Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 28,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        'No feeds logged yet today.\nTap + Add Feeding to start.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          height: 1.4,
-                                          fontWeight: FontWeight.w500,
-                                          color: AppColors.textMuted,
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                : Column(
-                                    children: [
-                                      for (
-                                        var i = 0;
-                                        i < _todayEntries.length;
-                                        i++
-                                      ) ...[
-                                        if (i > 0)
-                                          Divider(
-                                            height: 1,
-                                            color: AppColors.ringPink
-                                                .withValues(alpha: 0.7),
-                                          ),
-                                        _FeedRow(
-                                          entry: _todayEntries[i],
-                                          icon: _typeIcon(
-                                            _todayEntries[i]['type']
-                                                    ?.toString() ??
-                                                'breast',
-                                          ),
-                                          timeLabel: _formatTime(
-                                            DateTime.fromMillisecondsSinceEpoch(
-                                              (_todayEntries[i]['createdAtMs']
-                                                          as num?)
-                                                      ?.toInt() ??
-                                                  0,
-                                            ),
-                                          ),
-                                          detail: _detailLine(_todayEntries[i]),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
                           ),
+                          const SizedBox(height: 12),
+                          if (history.isEmpty)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: _kBorder),
+                              ),
+                              child: Text(
+                                _isToday
+                                    ? 'No feedings logged yet today.'
+                                    : 'No feedings logged for this day.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _kMuted,
+                                ),
+                              ),
+                            )
+                          else
+                            for (final entry in history) ...[
+                              _HistoryCard(
+                                entry: entry,
+                                onTap: () => _openDetails(entry),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                          const SizedBox(height: 6),
+                          _GuideRow(onTap: _openGuide),
                         ],
                       ),
                     ),
-            ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: FilledButton(
-                    onPressed: _saving ? null : () => _openAdd(),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.magenta,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(26),
+                  ),
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: FilledButton(
+                          onPressed: _saving ? null : _openLog,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.magenta,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(28),
+                            ),
+                          ),
+                          child: const Text(
+                            '+  Log feeding',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    child: const Text(
-                      '+ Add Feeding',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
                   ),
-                ),
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
 }
 
-class _LinkChip extends StatelessWidget {
-  const _LinkChip({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
+class LogFeedingScreen extends StatefulWidget {
+  const LogFeedingScreen({super.key, this.initialDay, this.existing});
 
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
+  final DateTime? initialDay;
+  final Map<String, dynamic>? existing;
 
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.ringPink),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 18, color: AppColors.magenta),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textDark,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  State<LogFeedingScreen> createState() => _LogFeedingScreenState();
 }
 
-class _BabyCard extends StatelessWidget {
-  const _BabyCard({
-    required this.name,
-    required this.ageLabel,
-    required this.onTap,
-  });
-
-  final String name;
-  final String ageLabel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Ink(
-          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFFFFE4EE), Color(0xFFF8D6E8)],
-            ),
-            border: Border.all(color: AppColors.ringPink, width: 1.2),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2.5),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Image.asset(
-                  'assets/images/new_mother_baby_face.png',
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    color: AppColors.white,
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.child_care_rounded,
-                      color: AppColors.magenta,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      ageLabel,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: AppColors.magenta),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TypeGrid extends StatelessWidget {
-  const _TypeGrid({
-    required this.selected,
-    required this.onSelected,
-    required this.onQuickAdd,
-  });
-
-  final String selected;
-  final ValueChanged<String> onSelected;
-  final ValueChanged<String> onQuickAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    final items = <({String id, String label, IconData icon})>[
-      (id: 'breast', label: 'Breastmilk', icon: Icons.water_drop_rounded),
-      (id: 'formula', label: 'Formula', icon: Icons.local_drink_outlined),
-      (id: 'solid', label: 'Solids', icon: Icons.restaurant_rounded),
-      (id: 'other', label: 'Other', icon: Icons.shopping_bag_outlined),
-    ];
-
-    return Row(
-      children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(width: 10),
-          Expanded(
-            child: _TypeTile(
-              label: items[i].label,
-              icon: items[i].icon,
-              selected: selected == items[i].id,
-              onTap: () => onSelected(items[i].id),
-              onLongPress: () => onQuickAdd(items[i].id),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _TypeTile extends StatelessWidget {
-  const _TypeTile({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-    required this.onLongPress,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.magenta : AppColors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(16),
-        child: Ink(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? AppColors.magenta : AppColors.ringPink,
-              width: 1.2,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-            child: Column(
-              children: [
-                Icon(
-                  icon,
-                  size: 26,
-                  color: selected ? Colors.white : const Color(0xFF8B4F9A),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : AppColors.textDark,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FeedRow extends StatelessWidget {
-  const _FeedRow({
-    required this.entry,
-    required this.icon,
-    required this.timeLabel,
-    required this.detail,
-  });
-
-  final Map<String, dynamic> entry;
-  final IconData icon;
-  final String timeLabel;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFDEAF1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: AppColors.magenta, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  timeLabel,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textDark,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  detail,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─── Add Feeding ────────────────────────────────────────────────────────────
-
-class _AddFeedingScreen extends StatefulWidget {
-  const _AddFeedingScreen({required this.initialType});
-
-  final String initialType;
-
-  @override
-  State<_AddFeedingScreen> createState() => _AddFeedingScreenState();
-}
-
-class _AddFeedingScreenState extends State<_AddFeedingScreen> {
-  late String _type;
-  late DateTime _startAt;
-  int _leftMin = 15;
-  int _rightMin = 12;
+class _LogFeedingScreenState extends State<LogFeedingScreen> {
+  late DateTime _at;
+  String _type = 'breast';
+  String _side = 'left';
+  String _milkType = 'formula';
   int _amountMl = 90;
-  int _otherMin = 10;
+  int _elapsedSec = 0;
+  bool _running = false;
+  Timer? _timer;
   final _notesCtrl = TextEditingController();
   final _foodCtrl = TextEditingController();
+
+  bool get _editing => widget.existing != null;
 
   @override
   void initState() {
     super.initState();
-    _type = switch (widget.initialType) {
-      'formula' || 'solid' || 'other' || 'breast' => widget.initialType,
-      _ => 'breast',
-    };
-    _startAt = DateTime.now();
+    final existing = widget.existing;
+    if (existing != null) {
+      final ms =
+          (existing['createdAtMs'] as num?)?.toInt() ??
+          DateTime.now().millisecondsSinceEpoch;
+      _at = DateTime.fromMillisecondsSinceEpoch(ms);
+      final type = existing['type']?.toString() ?? 'breast';
+      if (type == 'solid') {
+        _type = 'solid';
+      } else if (_isBottleType(type)) {
+        _type = 'bottle';
+        _milkType = type == 'expressed' ? 'expressed' : 'formula';
+      } else {
+        _type = 'breast';
+      }
+      final side = existing['side']?.toString() ?? 'left';
+      _side = (side == 'right' || side == 'both') ? side : 'left';
+      _amountMl = ((existing['amountMl'] as num?)?.toInt() ?? 90).clamp(0, 500);
+      if (_amountMl <= 0) _amountMl = 90;
+      _elapsedSec = _durationSecOf(existing);
+      _notesCtrl.text = (existing['note'] ?? '').toString();
+      _foodCtrl.text = (existing['foodLabel'] ?? '').toString();
+    } else {
+      final now = DateTime.now();
+      final day = widget.initialDay;
+      _at = day == null
+          ? now
+          : DateTime(day.year, day.month, day.day, now.hour, now.minute);
+    }
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _notesCtrl.dispose();
     _foodCtrl.dispose();
     super.dispose();
   }
 
-  String _startLabel() {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final day = DateTime(_startAt.year, _startAt.month, _startAt.day);
-    final h = _startAt.hour % 12 == 0 ? 12 : _startAt.hour % 12;
-    final m = _startAt.minute.toString().padLeft(2, '0');
-    final period = _startAt.hour >= 12 ? 'PM' : 'AM';
-    final dayLabel = day == today
-        ? 'Today'
-        : day == today.subtract(const Duration(days: 1))
-        ? 'Yesterday'
-        : '${_startAt.day}/${_startAt.month}';
-    return '$dayLabel, $h:$m $period';
+  void _toggleTimer() {
+    if (_running) {
+      _timer?.cancel();
+      setState(() => _running = false);
+      return;
+    }
+    setState(() => _running = true);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _elapsedSec = (_elapsedSec + 1).clamp(0, 10800));
+    });
   }
 
-  Future<void> _pickStart() async {
-    final date = await showDatePicker(
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
       context: context,
-      initialDate: _startAt,
-      firstDate: DateTime.now().subtract(const Duration(days: 14)),
+      initialDate: _at,
+      firstDate: DateTime.now().subtract(const Duration(days: 90)),
       lastDate: DateTime.now(),
       builder: (context, child) {
         return Theme(
@@ -862,10 +540,22 @@ class _AddFeedingScreenState extends State<_AddFeedingScreen> {
         );
       },
     );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
+    if (picked == null || !mounted) return;
+    setState(() {
+      _at = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        _at.hour,
+        _at.minute,
+      );
+    });
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(_startAt),
+      initialTime: TimeOfDay.fromDateTime(_at),
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -880,45 +570,75 @@ class _AddFeedingScreenState extends State<_AddFeedingScreen> {
         );
       },
     );
-    if (time == null || !mounted) return;
+    if (picked == null || !mounted) return;
     setState(() {
-      _startAt = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
-      );
+      _at = DateTime(_at.year, _at.month, _at.day, picked.hour, picked.minute);
     });
   }
 
+  Future<void> _enterDuration() async {
+    final minutes = await showDialog<int>(
+      context: context,
+      builder: (_) => _DurationDialog(
+        initialMinutes: _elapsedSec > 0 ? (_elapsedSec / 60).round() : 0,
+      ),
+    );
+    if (minutes == null || !mounted) return;
+    _timer?.cancel();
+    setState(() {
+      _running = false;
+      _elapsedSec = minutes * 60;
+    });
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+
   void _save() {
-    final left = _type == 'breast' ? _leftMin : 0;
-    final right = _type == 'breast' ? _rightMin : 0;
-    final side = left > 0 && right > 0
-        ? 'both'
-        : left > 0
-        ? 'left'
-        : right > 0
-        ? 'right'
-        : 'none';
-    final duration = switch (_type) {
-      'breast' => left + right,
-      'other' => _otherMin,
-      _ => 0,
+    if (_type == 'breast' && _elapsedSec <= 0) {
+      _toast('Start the timer or enter a duration');
+      return;
+    }
+    if (_type == 'bottle' && _amountMl <= 0) {
+      _toast('Enter a bottle amount');
+      return;
+    }
+    if (_type == 'solid' && _foodCtrl.text.trim().isEmpty) {
+      _toast('Add what baby ate');
+      return;
+    }
+
+    final existingId = widget.existing?['id']?.toString();
+    final durationMin = _type == 'breast'
+        ? ((_elapsedSec / 60).round()).clamp(1, 180)
+        : 0;
+    final storedType = switch (_type) {
+      'bottle' => _milkType == 'expressed' ? 'expressed' : 'formula',
+      'solid' => 'solid',
+      _ => 'breast',
     };
-    final amount = (_type == 'formula' || _type == 'solid') ? _amountMl : 0;
 
     Navigator.of(context).pop(<String, dynamic>{
-      'createdAtMs': _startAt.millisecondsSinceEpoch,
-      'dateKey': UserRepository.dailyTaskDateKey(_startAt),
-      'type': _type,
-      'side': side,
-      'leftMin': left,
-      'rightMin': right,
-      'durationMin': duration,
-      'amountMl': amount,
-      'foodLabel': _type == 'solid' ? _foodCtrl.text.trim() : '',
+      'id': (existingId != null && existingId.isNotEmpty)
+          ? existingId
+          : 'feed_${_at.millisecondsSinceEpoch}',
+      'createdAtMs': _at.millisecondsSinceEpoch,
+      'dateKey': UserRepository.dailyTaskDateKey(_at),
+      'type': storedType,
+      'side': _type == 'breast' ? _side : 'none',
+      'durationMin': durationMin,
+      'durationSec': _type == 'breast' ? _elapsedSec : 0,
+      'leftMin': _type == 'breast' && _side == 'left' ? durationMin : 0,
+      'rightMin': _type == 'breast' && _side == 'right' ? durationMin : 0,
+      'amountMl': _type == 'bottle' ? _amountMl : 0,
+      'foodLabel': _type == 'solid'
+          ? _foodCtrl.text.trim()
+          : (_type == 'bottle'
+                ? (_milkType == 'expressed' ? 'Expressed milk' : 'Formula')
+                : ''),
       'note': _notesCtrl.text.trim(),
     });
   }
@@ -926,258 +646,281 @@ class _AddFeedingScreenState extends State<_AddFeedingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.softPink,
+      backgroundColor: _kBg,
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
-              child: SizedBox(
-                height: 48,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    const Text(
-                      'Add Feeding',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
+            _TopBar(title: _editing ? 'Edit feeding' : 'Log feeding'),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                children: [
+                  const _FieldLabel('Feed type'),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _TypeCard(
+                          icon: _kBreast,
+                          label: 'Breastfeeding',
+                          selected: _type == 'breast',
+                          onTap: () => setState(() => _type = 'breast'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _TypeCard(
+                          icon: _kBottle,
+                          label: 'Bottle',
+                          selected: _type == 'bottle',
+                          onTap: () => setState(() => _type = 'bottle'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _TypeCard(
+                          icon: _kSolids,
+                          label: 'Solids',
+                          selected: _type == 'solid',
+                          onTap: () => setState(() => _type = 'solid'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  const _FieldLabel('Date & time'),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _PickerField(
+                          icon: _kCalendar,
+                          label: _dayLabel(_at),
+                          onTap: _pickDate,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _PickerField(
+                          icon: _kClock,
+                          label: _formatTime(_at),
+                          onTap: _pickTime,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  if (_type == 'breast') ...[
+                    const _FieldLabel('Side'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (final side in const [
+                          ('left', 'Left'),
+                          ('right', 'Right'),
+                          ('both', 'Both'),
+                        ]) ...[
+                          if (side.$1 != 'left') const SizedBox(width: 8),
+                          Expanded(
+                            child: _SideChip(
+                              label: side.$2,
+                              selected: _side == side.$1,
+                              onTap: () => setState(() => _side = side.$1),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const _FieldLabel('Timer'),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(16, 22, 16, 16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: _kBorder),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            _clockFace(_elapsedSec),
+                            style: const TextStyle(
+                              fontSize: 42,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1,
+                              color: _kText,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: FilledButton.icon(
+                              onPressed: _toggleTimer,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.magenta,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                              ),
+                              icon: Icon(
+                                _running
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                              ),
+                              label: Text(
+                                _running ? 'Pause timer' : 'Start timer',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: IconButton(
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          size: 18,
-                          color: AppColors.textDark,
+                    const SizedBox(height: 10),
+                    const Center(
+                      child: Text(
+                        'or',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: _kMuted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _ManualDurationRow(
+                      value: _elapsedSec > 0
+                          ? '${(_elapsedSec / 60).round()} min'
+                          : 'Enter duration',
+                      onTap: _enterDuration,
+                    ),
+                  ] else if (_type == 'bottle') ...[
+                    const _FieldLabel('Milk type'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _MilkChip(
+                            label: 'Formula',
+                            selected: _milkType == 'formula',
+                            onTap: () => setState(() => _milkType = 'formula'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _MilkChip(
+                            label: 'Expressed milk',
+                            selected: _milkType == 'expressed',
+                            onTap: () =>
+                                setState(() => _milkType = 'expressed'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const _FieldLabel('Amount'),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: _kBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          _RoundIconButton(
+                            icon: Icons.remove_rounded,
+                            onTap: () => setState(() {
+                              _amountMl = (_amountMl - 10).clamp(0, 500);
+                            }),
+                          ),
+                          Expanded(
+                            child: Text(
+                              '$_amountMl mL',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: _kText,
+                              ),
+                            ),
+                          ),
+                          _RoundIconButton(
+                            icon: Icons.add_rounded,
+                            onTap: () => setState(() {
+                              _amountMl = (_amountMl + 10).clamp(0, 500);
+                            }),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    const _FieldLabel('Food'),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _foodCtrl,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        hintText: 'e.g., mashed banana',
+                        filled: true,
+                        fillColor: Colors.white,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(color: _kBorder),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(color: _kBorder),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(
+                            color: AppColors.magenta,
+                          ),
                         ),
                       ),
                     ),
                   ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0F0F2),
-                      borderRadius: BorderRadius.circular(28),
-                    ),
-                    child: Row(
-                      children: [
-                        for (final t in const [
-                          ('breast', 'Breastmilk'),
-                          ('formula', 'Formula'),
-                          ('solid', 'Solids'),
-                          ('other', 'Other'),
-                        ])
-                          Expanded(
-                            child: Material(
-                              color: _type == t.$1
-                                  ? AppColors.magenta
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(24),
-                              child: InkWell(
-                                onTap: () => setState(() => _type = t.$1),
-                                borderRadius: BorderRadius.circular(24),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 10,
-                                  ),
-                                  child: Text(
-                                    t.$2,
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: _type == t.$1
-                                          ? Colors.white
-                                          : AppColors.textMuted,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
                   const SizedBox(height: 18),
-                  const Text(
-                    'Start Time',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textDark,
-                    ),
-                  ),
+                  const _FieldLabel('Notes (optional)'),
                   const SizedBox(height: 8),
-                  Material(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      onTap: _pickStart,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 14,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.ringPink),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.calendar_month_rounded,
-                              color: Color(0xFF8B4F9A),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _startLabel(),
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textDark,
-                                ),
-                              ),
-                            ),
-                            const Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              color: AppColors.textMuted,
-                            ),
-                          ],
-                        ),
+                  TextField(
+                    controller: _notesCtrl,
+                    minLines: 2,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: 'Add a note...',
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 14,
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    _type == 'breast' || _type == 'other'
-                        ? 'Duration / Amount'
-                        : 'Amount',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_type == 'breast') ...[
-                    _StepperRow(
-                      label: 'Left Breast',
-                      valueLabel: '$_leftMin min',
-                      onMinus: () => setState(
-                        () => _leftMin = (_leftMin - 1).clamp(0, 60),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: _kBorder),
                       ),
-                      onPlus: () => setState(
-                        () => _leftMin = (_leftMin + 1).clamp(0, 60),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: _kBorder),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    _StepperRow(
-                      label: 'Right Breast',
-                      valueLabel: '$_rightMin min',
-                      onMinus: () => setState(
-                        () => _rightMin = (_rightMin - 1).clamp(0, 60),
-                      ),
-                      onPlus: () => setState(
-                        () => _rightMin = (_rightMin + 1).clamp(0, 60),
-                      ),
-                    ),
-                  ] else if (_type == 'formula' || _type == 'solid') ...[
-                    if (_type == 'solid') ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(
-                          color: AppColors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.ringPink),
-                        ),
-                        child: TextField(
-                          controller: _foodCtrl,
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            hintText: 'Food (e.g., rice cereal)',
-                            hintStyle: TextStyle(
-                              color: AppColors.textMuted,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textDark,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    _StepperRow(
-                      label: _type == 'formula' ? 'Formula' : 'Amount',
-                      valueLabel: '$_amountMl ml',
-                      onMinus: () => setState(
-                        () => _amountMl = (_amountMl - 10).clamp(0, 300),
-                      ),
-                      onPlus: () => setState(
-                        () => _amountMl = (_amountMl + 10).clamp(0, 300),
-                      ),
-                    ),
-                  ] else
-                    _StepperRow(
-                      label: 'Duration',
-                      valueLabel: '$_otherMin min',
-                      onMinus: () => setState(
-                        () => _otherMin = (_otherMin - 1).clamp(0, 120),
-                      ),
-                      onPlus: () => setState(
-                        () => _otherMin = (_otherMin + 1).clamp(0, 120),
-                      ),
-                    ),
-                  const SizedBox(height: 18),
-                  const Text(
-                    'Notes (optional)',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.ringPink),
-                    ),
-                    child: TextField(
-                      controller: _notesCtrl,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        hintText: 'e.g., fed well, no spit-up',
-                        hintStyle: TextStyle(
-                          color: AppColors.textMuted,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textDark,
-                        height: 1.35,
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: AppColors.magenta),
                       ),
                     ),
                   ),
@@ -1187,24 +930,25 @@ class _AddFeedingScreenState extends State<_AddFeedingScreen> {
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
                 child: SizedBox(
                   width: double.infinity,
-                  height: 52,
+                  height: 54,
                   child: FilledButton(
                     onPressed: _save,
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.magenta,
                       foregroundColor: Colors.white,
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(26),
+                        borderRadius: BorderRadius.circular(28),
                       ),
                     ),
                     child: const Text(
-                      'Save',
+                      'Save feeding',
                       style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -1218,54 +962,990 @@ class _AddFeedingScreenState extends State<_AddFeedingScreen> {
   }
 }
 
-class _StepperRow extends StatelessWidget {
-  const _StepperRow({
+class FeedingDetailsScreen extends StatefulWidget {
+  const FeedingDetailsScreen({super.key, required this.entry});
+
+  final Map<String, dynamic> entry;
+
+  @override
+  State<FeedingDetailsScreen> createState() => _FeedingDetailsScreenState();
+}
+
+class _FeedingDetailsScreenState extends State<FeedingDetailsScreen> {
+  static const _journeyId = 'new_mother';
+
+  late Map<String, dynamic> _entry = Map<String, dynamic>.from(widget.entry);
+  bool _busy = false;
+
+  DateTime get _at => DateTime.fromMillisecondsSinceEpoch(
+    (_entry['createdAtMs'] as num?)?.toInt() ?? 0,
+  );
+
+  String get _type => _entry['type']?.toString() ?? 'breast';
+
+  String get _title => switch (_type) {
+    'solid' => 'Solids feeding',
+    'breast' => 'Breastfeeding',
+    _ => 'Bottle feeding',
+  };
+
+  Future<void> _edit() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => LogFeedingScreen(existing: _entry)),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await UserRepository.instance.updateFeedingLog(
+        journeyId: _journeyId,
+        entry: result,
+      );
+      if (!mounted) return;
+      setState(() {
+        _entry = result;
+        _busy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Feeding updated'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  Future<void> _delete() async {
+    final id = _entry['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this feeding?'),
+        content: const Text(
+          'This removes it from your history.',
+          style: TextStyle(height: 1.35),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.magenta),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await UserRepository.instance.deleteFeedingLog(
+        journeyId: _journeyId,
+        entryId: id,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final note = (_entry['note'] ?? '').toString().trim();
+    final ml = (_entry['amountMl'] as num?)?.toInt() ?? 0;
+    final mins = (_entry['durationMin'] as num?)?.toInt() ?? 0;
+    final side = (_entry['side'] ?? '').toString();
+    final food = (_entry['foodLabel'] ?? '').toString().trim();
+    final milkLabel = _type == 'expressed'
+        ? 'Expressed milk'
+        : (_type == 'formula' || _type == 'other' ? 'Formula' : '');
+
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _TopBar(
+              title: 'Feeding details',
+              saving: _busy,
+              trailing: PopupMenuButton<String>(
+                icon: const Icon(Icons.more_horiz_rounded, color: _kText),
+                onSelected: (value) {
+                  if (value == 'edit') _edit();
+                  if (value == 'delete') _delete();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit feeding')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete feeding')),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                children: [
+                  Center(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(28),
+                      child: _type == 'breast' || _type == 'solid'
+                          ? Container(
+                              width: 148,
+                              height: 148,
+                              color: const Color(0xFFFDD9DB),
+                              alignment: Alignment.center,
+                              child: Image.asset(
+                                _iconFor(_type),
+                                width: 72,
+                                height: 72,
+                              ),
+                            )
+                          : Image.asset(
+                              _kHero,
+                              width: 168,
+                              height: 168,
+                              fit: BoxFit.cover,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    _title,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _detailsWhen(_at),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: _kMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: _kBorder),
+                    ),
+                    child: Column(
+                      children: [
+                        if (_isBottleType(_type))
+                          _DetailRow(
+                            icon: _kDrop,
+                            label: 'Milk type',
+                            value: milkLabel,
+                          ),
+                        if (_type == 'breast') ...[
+                          _DetailRow(
+                            icon: _kBreast,
+                            label: 'Side',
+                            value: switch (side) {
+                              'right' => 'Right',
+                              'both' => 'Both',
+                              _ => 'Left',
+                            },
+                          ),
+                          _DetailRow(
+                            icon: _kClock,
+                            label: 'Duration',
+                            value: mins > 0 ? '$mins min' : '—',
+                          ),
+                        ],
+                        if (_type == 'solid')
+                          _DetailRow(
+                            icon: _kSolids,
+                            label: 'Food',
+                            value: food.isEmpty ? '—' : food,
+                          ),
+                        if (_isBottleType(_type))
+                          _DetailRow(
+                            icon: _kBottle,
+                            label: 'Amount',
+                            value: '$ml mL',
+                          ),
+                        _DetailRow(
+                          icon: _kNotes,
+                          label: 'Notes',
+                          value: note.isEmpty ? 'No notes' : note,
+                          last: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: FilledButton(
+                        onPressed: _busy ? null : _edit,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.magenta,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(28),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            ColorFiltered(
+                              colorFilter: const ColorFilter.mode(
+                                Colors.white,
+                                BlendMode.srcIn,
+                              ),
+                              child: Image.asset(_kEdit, width: 18, height: 18),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Edit feeding',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: _busy ? null : _delete,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Image.asset(_kDelete, width: 18, height: 18),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Delete feeding',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.magenta,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DurationDialog extends StatefulWidget {
+  const _DurationDialog({required this.initialMinutes});
+
+  final int initialMinutes;
+
+  @override
+  State<_DurationDialog> createState() => _DurationDialogState();
+}
+
+class _DurationDialogState extends State<_DurationDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(
+      text: widget.initialMinutes > 0 ? '${widget.initialMinutes}' : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = int.tryParse(_ctrl.text.trim()) ?? 0;
+    Navigator.pop(context, value.clamp(0, 180).toInt());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Enter duration'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(
+          hintText: 'Minutes',
+          suffixText: 'min',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _submit,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.title, this.saving = false, this.trailing});
+
+  final String title;
+  final bool saving;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+      child: SizedBox(
+        height: 48,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: _kText,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  size: 18,
+                  color: _kText,
+                ),
+              ),
+            ),
+            if (trailing != null)
+              Align(alignment: Alignment.centerRight, child: trailing)
+            else if (saving)
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.magenta,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DateNav extends StatelessWidget {
+  const _DateNav({
     required this.label,
-    required this.valueLabel,
-    required this.onMinus,
-    required this.onPlus,
+    required this.onPrev,
+    required this.onNext,
+    required this.onPick,
   });
 
   final String label;
-  final String valueLabel;
-  final VoidCallback onMinus;
-  final VoidCallback onPlus;
+  final VoidCallback onPrev;
+  final VoidCallback? onNext;
+  final VoidCallback onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        _NavCircle(icon: Icons.chevron_left_rounded, onTap: onPrev),
+        const SizedBox(width: 8),
+        Expanded(
+          child: InkWell(
+            onTap: onPick,
+            borderRadius: BorderRadius.circular(28),
+            child: Container(
+              height: 48,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: _kBorder),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Image.asset(_kCalendar, width: 18, height: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: _kText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        _NavCircle(icon: Icons.chevron_right_rounded, onTap: onNext),
+      ],
+    );
+  }
+}
+
+class _NavCircle extends StatelessWidget {
+  const _NavCircle({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: _kBorder),
+          ),
+          child: Icon(
+            icon,
+            color: onTap == null ? const Color(0xFFD0C4CA) : _kText,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LastFeedCard extends StatelessWidget {
+  const _LastFeedCard({required this.entry});
+
+  final Map<String, dynamic>? entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = entry;
+    final type = e?['type']?.toString() ?? 'breast';
+    final ms = (e?['createdAtMs'] as num?)?.toInt();
+    final at = ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: e == null || _isBottleType(type)
+                ? Image.asset(_kHero, width: 84, height: 84, fit: BoxFit.cover)
+                : Container(
+                    width: 84,
+                    height: 84,
+                    color: const Color(0xFFFDD9DB),
+                    alignment: Alignment.center,
+                    child: Image.asset(_iconFor(type), width: 42, height: 42),
+                  ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Last feed',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _kMuted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  at == null ? '—' : _formatTime(at),
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: _kText,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  e == null ? 'No feeds yet' : _lastFeedSubtitle(e),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: _kMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  final String icon;
+  final String value;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.ringPink),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _kBorder),
       ),
-      child: Row(
+      child: Column(
         children: [
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textDark,
-              ),
+          Image.asset(icon, width: 22, height: 22),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: _kText,
             ),
           ),
-          _RoundIconButton(icon: Icons.remove_rounded, onTap: onMinus),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Text(
-              valueLabel,
-              style: const TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textDark,
-              ),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: _kMuted,
             ),
           ),
-          _RoundIconButton(icon: Icons.add_rounded, onTap: onPlus),
         ],
+      ),
+    );
+  }
+}
+
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({required this.entry, required this.onTap});
+
+  final Map<String, dynamic> entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final type = entry['type']?.toString() ?? 'breast';
+    final ms = (entry['createdAtMs'] as num?)?.toInt() ?? 0;
+    final at = DateTime.fromMillisecondsSinceEpoch(ms);
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+            child: Row(
+              children: [
+                Image.asset(_iconFor(type), width: 28, height: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _formatTime(at),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: _kText,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _historySubtitle(entry),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: _kMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFFB0A4AC),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GuideRow extends StatelessWidget {
+  const _GuideRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+        child: Row(
+          children: [
+            Image.asset(_kBook, width: 22, height: 22),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Feeding guide',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: _kText,
+                ),
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0A4AC)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w800,
+        color: _kText,
+      ),
+    );
+  }
+}
+
+class _TypeCard extends StatelessWidget {
+  const _TypeCard({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 92,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? _kSelected : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? AppColors.magenta : _kBorder,
+              width: selected ? 1.6 : 1,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Image.asset(icon, width: 32, height: 32, fit: BoxFit.contain),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: _kText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PickerField extends StatelessWidget {
+  const _PickerField({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              Image.asset(icon, width: 18, height: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: _kText,
+                  ),
+                ),
+              ),
+              const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 20,
+                color: _kMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SideChip extends StatelessWidget {
+  const _SideChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          height: 42,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? _kSelected : Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: selected ? AppColors.magenta : _kBorder),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: selected ? AppColors.magenta : _kText,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MilkChip extends StatelessWidget {
+  const _MilkChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          height: 46,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: selected ? _kSelected : Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: selected ? AppColors.magenta : _kBorder),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Image.asset(_kDrop, width: 16, height: 16),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: selected ? AppColors.magenta : _kText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ManualDurationRow extends StatelessWidget {
+  const _ManualDurationRow({required this.value, required this.onTap});
+
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              Image.asset(_kClock, width: 18, height: 18),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Manual duration',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: _kText),
+                ),
+              ),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: _kMuted,
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFFB0A4AC)),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1280,153 +1960,72 @@ class _RoundIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.magenta,
+      color: _kSelected,
       shape: const CircleBorder(),
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: SizedBox(
-          width: 30,
-          height: 30,
-          child: Icon(icon, size: 18, color: Colors.white),
+          width: 40,
+          height: 40,
+          child: Icon(icon, color: AppColors.magenta),
         ),
       ),
     );
   }
 }
 
-// ─── Full log ───────────────────────────────────────────────────────────────
-
-class _FeedingLogScreen extends StatelessWidget {
-  const _FeedingLogScreen({
-    required this.entries,
-    required this.typeLabel,
-    required this.typeIcon,
-    required this.detailLine,
-    required this.formatTime,
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.last = false,
   });
 
-  final List<Map<String, dynamic>> entries;
-  final String Function(String) typeLabel;
-  final IconData Function(String) typeIcon;
-  final String Function(Map<String, dynamic>) detailLine;
-  final String Function(DateTime) formatTime;
+  final String icon;
+  final String label;
+  final String value;
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
-    final groups = <String, List<Map<String, dynamic>>>{};
-    final order = <String>[];
-    final todayKey = UserRepository.dailyTaskDateKey();
-    final yesterdayKey = UserRepository.dailyTaskDateKey(
-      DateTime.now().subtract(const Duration(days: 1)),
-    );
-
-    for (final e in entries) {
-      final key = e['dateKey']?.toString() ?? todayKey;
-      if (!groups.containsKey(key)) {
-        groups[key] = [];
-        order.add(key);
-      }
-      groups[key]!.add(e);
-    }
-
-    return Scaffold(
-      backgroundColor: AppColors.softPink,
-      appBar: AppBar(
-        backgroundColor: AppColors.softPink,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 18,
-            color: AppColors.textDark,
-          ),
-        ),
-        title: const Text(
-          'Feeding Log',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textDark,
-          ),
-        ),
-        centerTitle: true,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(bottom: BorderSide(color: Color(0xFFF6E4EA))),
       ),
-      body: entries.isEmpty
-          ? const Center(
-              child: Text(
-                'No feeding history yet.',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textMuted,
-                ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Image.asset(icon, width: 20, height: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: _kMuted,
               ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-              itemCount: order.length,
-              itemBuilder: (context, i) {
-                final key = order[i];
-                final list = groups[key]!;
-                final title = key == todayKey
-                    ? 'Today'
-                    : key == yesterdayKey
-                    ? 'Yesterday'
-                    : key;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.ringPink),
-                        ),
-                        child: Column(
-                          children: [
-                            for (var j = 0; j < list.length; j++) ...[
-                              if (j > 0)
-                                Divider(
-                                  height: 1,
-                                  color: AppColors.ringPink.withValues(
-                                    alpha: 0.7,
-                                  ),
-                                ),
-                              _FeedRow(
-                                entry: list[j],
-                                icon: typeIcon(
-                                  list[j]['type']?.toString() ?? 'breast',
-                                ),
-                                timeLabel: formatTime(
-                                  DateTime.fromMillisecondsSinceEpoch(
-                                    (list[j]['createdAtMs'] as num?)?.toInt() ??
-                                        0,
-                                  ),
-                                ),
-                                detail: detailLine(list[j]),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
             ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: _kText,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

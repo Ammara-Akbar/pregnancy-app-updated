@@ -6,10 +6,7 @@ import '../../core/theme/app_colors.dart';
 
 /// Feeding Insights — Day / Week / Month summary from logged feeds.
 class NewMotherFeedingInsightsScreen extends StatefulWidget {
-  const NewMotherFeedingInsightsScreen({
-    super.key,
-    this.babyName = 'Baby',
-  });
+  const NewMotherFeedingInsightsScreen({super.key, this.babyName = 'Baby'});
 
   final String babyName;
 
@@ -38,8 +35,9 @@ class _NewMotherFeedingInsightsScreenState
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final data =
-          await UserRepository.instance.getFeedingLogs(journeyId: _journeyId);
+      final data = await UserRepository.instance.getFeedingLogs(
+        journeyId: _journeyId,
+      );
       final list = ((data['entries'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
@@ -69,8 +67,11 @@ class _NewMotherFeedingInsightsScreenState
 
   List<Map<String, dynamic>> get _filtered {
     final startMs = _rangeStart.millisecondsSinceEpoch;
-    final end = DateTime(_now.year, _now.month, _now.day)
-        .add(const Duration(days: 1));
+    final end = DateTime(
+      _now.year,
+      _now.month,
+      _now.day,
+    ).add(const Duration(days: 1));
     final endMs = end.millisecondsSinceEpoch;
     return [
       for (final e in _entries)
@@ -116,7 +117,8 @@ class _NewMotherFeedingInsightsScreenState
   }
 
   String get _patternText {
-    final list = [..._filtered]..sort((a, b) {
+    final list = [..._filtered]
+      ..sort((a, b) {
         final aMs = (a['dateMs'] as num?)?.toInt() ?? 0;
         final bMs = (b['dateMs'] as num?)?.toInt() ?? 0;
         return aMs.compareTo(bMs);
@@ -166,7 +168,7 @@ class _NewMotherFeedingInsightsScreenState
       if (type == 'breast') {
         breastCount++;
         breastMin += mins;
-      } else if (type == 'formula') {
+      } else if (type == 'formula' || type == 'expressed') {
         formulaCount++;
         formulaMl += ml;
       } else if (type == 'solid' || type == 'other') {
@@ -175,10 +177,12 @@ class _NewMotherFeedingInsightsScreenState
     }
 
     final totalFeeds = list.length;
-    final breastShare =
-        totalFeeds <= 0 ? 0.0 : (breastCount / totalFeeds).clamp(0.0, 1.0);
-    final formulaShare =
-        totalFeeds <= 0 ? 0.0 : (formulaCount / totalFeeds).clamp(0.0, 1.0);
+    final breastShare = totalFeeds <= 0
+        ? 0.0
+        : (breastCount / totalFeeds).clamp(0.0, 1.0);
+    final formulaShare = totalFeeds <= 0
+        ? 0.0
+        : (formulaCount / totalFeeds).clamp(0.0, 1.0);
 
     return Scaffold(
       backgroundColor: AppColors.softPink,
@@ -218,7 +222,9 @@ class _NewMotherFeedingInsightsScreenState
             Expanded(
               child: _loading
                   ? const Center(
-                      child: CircularProgressIndicator(color: AppColors.magenta),
+                      child: CircularProgressIndicator(
+                        color: AppColors.magenta,
+                      ),
                     )
                   : RefreshIndicator(
                       color: AppColors.magenta,
@@ -281,8 +287,7 @@ class _NewMotherFeedingInsightsScreenState
                               children: [
                                 _ProgressRow(
                                   title: 'Breastmilk',
-                                  detail:
-                                      '$breastCount feeds ($breastMin min)',
+                                  detail: '$breastCount feeds ($breastMin min)',
                                   progress: breastShare,
                                 ),
                                 const SizedBox(height: 16),
@@ -357,10 +362,7 @@ class _NewMotherFeedingInsightsScreenState
 }
 
 class _RangeToggle extends StatelessWidget {
-  const _RangeToggle({
-    required this.selected,
-    required this.onChanged,
-  });
+  const _RangeToggle({required this.selected, required this.onChanged});
 
   final _Range selected;
   final ValueChanged<_Range> onChanged;

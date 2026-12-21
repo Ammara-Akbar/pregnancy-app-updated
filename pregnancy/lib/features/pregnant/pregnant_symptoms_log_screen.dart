@@ -25,11 +25,7 @@ abstract final class _LogPeach {
 }
 
 class _LogItem {
-  const _LogItem({
-    required this.id,
-    required this.label,
-    required this.emoji,
-  });
+  const _LogItem({required this.id, required this.label, required this.emoji});
 
   final String id;
   final String label;
@@ -198,7 +194,11 @@ const _categories = <_LogCategory>[
       _LogItem(id: 'int_touch', label: 'Sensual touch', emoji: '🤲'),
       _LogItem(id: 'int_orgasm', label: 'Orgasm', emoji: '✨'),
       _LogItem(id: 'int_drive_high', label: 'High sex drive', emoji: '🔥'),
-      _LogItem(id: 'int_drive_neutral', label: 'Neutral sex drive', emoji: '😐'),
+      _LogItem(
+        id: 'int_drive_neutral',
+        label: 'Neutral sex drive',
+        emoji: '😐',
+      ),
       _LogItem(id: 'int_drive_low', label: 'Low sex drive', emoji: '🧊'),
       _LogItem(id: 'int_none', label: 'None today', emoji: '🌙'),
     ],
@@ -253,8 +253,11 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
   String get _dayTitle {
     if (_isToday) return 'Today';
     final now = DateTime.now();
-    final yesterday = DateTime(now.year, now.month, now.day)
-        .subtract(const Duration(days: 1));
+    final yesterday = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(const Duration(days: 1));
     if (_day.year == yesterday.year &&
         _day.month == yesterday.month &&
         _day.day == yesterday.day) {
@@ -489,10 +492,7 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
               elevation: 0,
               leading: IconButton(
                 onPressed: () => Navigator.of(context).maybePop(false),
-                icon: const Icon(
-                  Icons.close_rounded,
-                  color: _LogPeach.ink,
-                ),
+                icon: const Icon(Icons.close_rounded, color: _LogPeach.ink),
               ),
               title: const Text(
                 'Symptoms',
@@ -519,10 +519,7 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [
-                    _LogPeach.bgMid,
-                    _LogPeach.bgTop,
-                  ],
+                  colors: [_LogPeach.bgMid, _LogPeach.bgTop],
                 ),
               ),
               child: SafeArea(
@@ -567,8 +564,9 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                                         vertical: 3,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: _LogPeach.white
-                                            .withValues(alpha: 0.75),
+                                        color: _LogPeach.white.withValues(
+                                          alpha: 0.75,
+                                        ),
                                         borderRadius: BorderRadius.circular(99),
                                       ),
                                       child: Text(
@@ -671,8 +669,7 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                       ),
                     )
                   : ListView(
-                      padding:
-                          EdgeInsets.fromLTRB(16, 12, 16, 110 + bottomPad),
+                      padding: EdgeInsets.fromLTRB(16, 12, 16, 110 + bottomPad),
                       children: [
                         Container(
                           padding: const EdgeInsets.all(14),
@@ -680,10 +677,7 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                             gradient: const LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
-                              colors: [
-                                _LogPeach.bgMid,
-                                _LogPeach.bgDeep,
-                              ],
+                              colors: [_LogPeach.bgMid, _LogPeach.bgDeep],
                             ),
                             borderRadius: BorderRadius.circular(18),
                           ),
@@ -772,22 +766,17 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                                     (row['dateMs'] as num?)?.toInt() ?? 0;
                                 final count =
                                     (row['count'] as num?)?.toInt() ?? 0;
-                                final key =
-                                    row['dateKey']?.toString() ?? '';
+                                final key = row['dateKey']?.toString() ?? '';
                                 final selectedDay = key == _dateKey;
                                 return GestureDetector(
                                   onTap: () async {
                                     if (dateMs <= 0) return;
                                     final d =
                                         DateTime.fromMillisecondsSinceEpoch(
-                                      dateMs,
-                                    );
+                                          dateMs,
+                                        );
                                     setState(() {
-                                      _day = DateTime(
-                                        d.year,
-                                        d.month,
-                                        d.day,
-                                      );
+                                      _day = DateTime(d.year, d.month, d.day);
                                     });
                                     await _load();
                                   },
@@ -884,8 +873,8 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                                       MaterialPageRoute(
                                         builder: (_) =>
                                             PregnantWaterReminderScreen(
-                                          journeyId: widget.journeyId,
-                                        ),
+                                              journeyId: widget.journeyId,
+                                            ),
                                       ),
                                     );
                                   },
@@ -901,8 +890,8 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                                       MaterialPageRoute(
                                         builder: (_) =>
                                             PregnantPainAssessmentScreen(
-                                          journeyId: widget.journeyId,
-                                        ),
+                                              journeyId: widget.journeyId,
+                                            ),
                                       ),
                                     );
                                   },
@@ -918,63 +907,63 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                         ],
                         const SizedBox(height: 14),
                         if (categories.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(28),
-                          decoration: BoxDecoration(
-                            color: _LogPeach.cream,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: _LogPeach.bgMid),
-                          ),
-                          child: const Text(
-                            'No matching items. Try another search.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: _LogPeach.inkSoft,
-                              fontWeight: FontWeight.w600,
+                          Container(
+                            padding: const EdgeInsets.all(28),
+                            decoration: BoxDecoration(
+                              color: _LogPeach.cream,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: _LogPeach.bgMid),
                             ),
-                          ),
-                        )
-                      else
-                        for (final cat in categories) ...[
-                          _CategoryCard(
-                            category: cat,
-                            selected: _selected,
-                            onToggle: _toggle,
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: _LogPeach.cream,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: _LogPeach.bgMid),
-                        ),
-                        child: const Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.info_outline_rounded,
-                              size: 18,
-                              color: _LogPeach.coral,
-                            ),
-                            SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Urgent signs (heavy bleeding, severe pain, sudden swelling, reduced baby movement) need same-day clinical advice. This log is not a diagnosis.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.4,
-                                  color: _LogPeach.inkSoft,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                            child: const Text(
+                              'No matching items. Try another search.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: _LogPeach.inkSoft,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
+                          )
+                        else
+                          for (final cat in categories) ...[
+                            _CategoryCard(
+                              category: cat,
+                              selected: _selected,
+                              onToggle: _toggle,
+                            ),
+                            const SizedBox(height: 12),
                           ],
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: _LogPeach.cream,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: _LogPeach.bgMid),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline_rounded,
+                                size: 18,
+                                color: _LogPeach.coral,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Urgent signs (heavy bleeding, severe pain, sudden swelling, reduced baby movement) need same-day clinical advice. This log is not a diagnosis.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.4,
+                                    color: _LogPeach.inkSoft,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
             ),
           ],
         ),
@@ -984,9 +973,7 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
           : Container(
               decoration: BoxDecoration(
                 color: _LogPeach.bgTop.withValues(alpha: 0.96),
-                border: const Border(
-                  top: BorderSide(color: _LogPeach.bgMid),
-                ),
+                border: const Border(top: BorderSide(color: _LogPeach.bgMid)),
                 boxShadow: [
                   BoxShadow(
                     color: _LogPeach.coral.withValues(alpha: 0.08),
@@ -1006,10 +993,12 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                       style: FilledButton.styleFrom(
                         backgroundColor: _LogPeach.magenta,
                         foregroundColor: _LogPeach.white,
-                        disabledBackgroundColor:
-                            _LogPeach.magenta.withValues(alpha: 0.35),
-                        disabledForegroundColor:
-                            _LogPeach.white.withValues(alpha: 0.85),
+                        disabledBackgroundColor: _LogPeach.magenta.withValues(
+                          alpha: 0.35,
+                        ),
+                        disabledForegroundColor: _LogPeach.white.withValues(
+                          alpha: 0.85,
+                        ),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(18),
@@ -1019,8 +1008,8 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
                         _saving
                             ? 'Saving…'
                             : (_selected.isEmpty
-                                ? 'Select options to continue'
-                                : 'Done · see my health'),
+                                  ? 'Select options to continue'
+                                  : 'Done · see my health'),
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -1036,10 +1025,7 @@ class _PregnantSymptomsLogScreenState extends State<PregnantSymptomsLogScreen> {
 }
 
 class _CareTipCard extends StatelessWidget {
-  const _CareTipCard({
-    required this.symptom,
-    required this.onOpenGuide,
-  });
+  const _CareTipCard({required this.symptom, required this.onOpenGuide});
 
   final PregnantSymptom symptom;
   final VoidCallback onOpenGuide;
@@ -1181,7 +1167,9 @@ class _RoundIconButton extends StatelessWidget {
           height: 36,
           child: Icon(
             icon,
-            color: enabled ? _LogPeach.ink : _LogPeach.inkSoft.withValues(alpha: 0.4),
+            color: enabled
+                ? _LogPeach.ink
+                : _LogPeach.inkSoft.withValues(alpha: 0.4),
           ),
         ),
       ),
@@ -1202,8 +1190,7 @@ class _CategoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final count =
-        category.items.where((i) => selected.contains(i.id)).length;
+    final count = category.items.where((i) => selected.contains(i.id)).length;
 
     return Container(
       width: double.infinity,
@@ -1232,11 +1219,7 @@ class _CategoryCard extends StatelessWidget {
                   color: category.accent.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(
-                  category.icon,
-                  size: 18,
-                  color: category.accent,
-                ),
+                child: Icon(category.icon, size: 18, color: category.accent),
               ),
               const SizedBox(width: 10),
               Expanded(

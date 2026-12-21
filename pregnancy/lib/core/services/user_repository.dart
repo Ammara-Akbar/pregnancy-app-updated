@@ -2589,6 +2589,56 @@ class UserRepository {
       };
     }
 
+    if (toolType == 'baby_skin_care' || toolType == 'baby_oral_care') {
+      final products = <String>[];
+      final rawProducts = e['products'];
+      if (rawProducts is List) {
+        for (final item in rawProducts) {
+          final text = item?.toString().trim() ?? '';
+          if (text.isNotEmpty) products.add(text);
+        }
+      }
+      return <String, dynamic>{
+        'id': id,
+        'title': title,
+        'note': (e['note'] ?? '').toString(),
+        'done': e['done'] == true,
+        'kind': toolType,
+        'observation': (e['observation'] ?? '').toString(),
+        'products': products,
+        if (e['productName'] != null)
+          'productName': e['productName'].toString(),
+        if (e['dateKey'] != null) 'dateKey': e['dateKey'].toString(),
+        if (e['dateMs'] != null) 'dateMs': (e['dateMs'] as num?)?.toInt(),
+        if (e['hour'] != null) 'hour': (e['hour'] as num?)?.toInt(),
+        if (e['minute'] != null) 'minute': (e['minute'] as num?)?.toInt(),
+      };
+    }
+
+    if (toolType == 'baby_baths') {
+      final skinCare = <String>[];
+      final rawSkin = e['skinCare'];
+      if (rawSkin is List) {
+        for (final item in rawSkin) {
+          final text = item?.toString().trim() ?? '';
+          if (text.isNotEmpty) skinCare.add(text);
+        }
+      }
+      return <String, dynamic>{
+        'id': id,
+        'title': title,
+        'note': (e['note'] ?? '').toString(),
+        'done': e['done'] == true,
+        'kind': (e['kind'] ?? 'baby_bath').toString(),
+        'bathType': (e['bathType'] ?? 'regular').toString(),
+        'skinCare': skinCare,
+        if (e['dateKey'] != null) 'dateKey': e['dateKey'].toString(),
+        if (e['dateMs'] != null) 'dateMs': (e['dateMs'] as num?)?.toInt(),
+        if (e['hour'] != null) 'hour': (e['hour'] as num?)?.toInt(),
+        if (e['minute'] != null) 'minute': (e['minute'] as num?)?.toInt(),
+      };
+    }
+
     return <String, dynamic>{
       'id': id,
       'title': title,
@@ -3291,10 +3341,10 @@ class UserRepository {
     final uid = _uid;
     if (uid == null || journeyId.isEmpty || screen.isEmpty) return;
     try {
-      final snap = await _notificationsCol(uid, journeyId)
-          .where('isRead', isEqualTo: false)
-          .limit(80)
-          .get();
+      final snap = await _notificationsCol(
+        uid,
+        journeyId,
+      ).where('isRead', isEqualTo: false).limit(80).get();
       final batch = _db.batch();
       var count = 0;
       for (final doc in snap.docs) {
@@ -3306,7 +3356,8 @@ class UserRepository {
           continue;
         }
         final itemScreen = data['screen']?.toString() ?? '';
-        final chat = screen == 'chat' &&
+        final chat =
+            screen == 'chat' &&
             (itemScreen == 'chat' || type == 'support_message');
         if (itemScreen != screen && !chat) continue;
         batch.set(doc.reference, {
@@ -4805,15 +4856,12 @@ class UserRepository {
     final key = dateKey ?? dailyTaskDateKey();
     final prefs = await SharedPreferences.getInstance();
     var selected = await _readLocalBoolMap(_localSymptomLogKey(journeyId, key));
-    var completed = prefs.getBool(_localSymptomCompletedKey(journeyId, key)) == true;
+    var completed =
+        prefs.getBool(_localSymptomCompletedKey(journeyId, key)) == true;
 
     final uid = _uid;
     if (uid == null) {
-      return {
-        'selected': selected,
-        'completed': completed,
-        'dateKey': key,
-      };
+      return {'selected': selected, 'completed': completed, 'dateKey': key};
     }
 
     try {
@@ -4826,15 +4874,14 @@ class UserRepository {
           await _writeLocalBoolMap(_localSymptomLogKey(journeyId, key), remote);
         }
         completed = data['completed'] == true || completed;
-        await prefs.setBool(_localSymptomCompletedKey(journeyId, key), completed);
+        await prefs.setBool(
+          _localSymptomCompletedKey(journeyId, key),
+          completed,
+        );
       }
     } catch (_) {}
 
-    return {
-      'selected': selected,
-      'completed': completed,
-      'dateKey': key,
-    };
+    return {'selected': selected, 'completed': completed, 'dateKey': key};
   }
 
   Future<void> saveSymptomLog({
@@ -4883,7 +4930,10 @@ class UserRepository {
     for (var i = 0; i < days; i++) {
       final day = today.subtract(Duration(days: i));
       final key = dailyTaskDateKey(day);
-      final entry = await getSymptomLogEntry(journeyId: journeyId, dateKey: key);
+      final entry = await getSymptomLogEntry(
+        journeyId: journeyId,
+        dateKey: key,
+      );
       final selected = Map<String, bool>.from(
         (entry['selected'] as Map?)?.map(
               (k, v) => MapEntry(k.toString(), v == true),
@@ -6582,6 +6632,7 @@ class UserRepository {
       'formula' => 'formula',
       'solid' || 'solids' => 'solid',
       'other' => 'other',
+      'expressed' || 'expressed_milk' || 'bottle_breast' => 'expressed',
       'breastmilk' || 'breast' => 'breast',
       _ => 'breast',
     };
@@ -6602,9 +6653,13 @@ class UserRepository {
     final leftMin = ((raw['leftMin'] as num?)?.toInt() ?? 0).clamp(0, 180);
     final rightMin = ((raw['rightMin'] as num?)?.toInt() ?? 0).clamp(0, 180);
     final durationFromSides = leftMin + rightMin;
+    final durationSecRaw = (raw['durationSec'] as num?)?.toInt();
     final durationMin = durationFromSides > 0
         ? durationFromSides
-        : ((raw['durationMin'] as num?)?.toInt() ?? 0).clamp(0, 180);
+        : ((raw['durationMin'] as num?)?.toInt() ??
+                  ((durationSecRaw ?? 0) / 60).round())
+              .clamp(0, 180);
+    final durationSec = (durationSecRaw ?? (durationMin * 60)).clamp(0, 10800);
     return <String, dynamic>{
       'id': id,
       'createdAtMs': createdAtMs,
@@ -6612,6 +6667,7 @@ class UserRepository {
       'type': type,
       'side': side,
       'durationMin': durationMin,
+      'durationSec': durationSec,
       'leftMin': leftMin,
       'rightMin': rightMin,
       'amountMl': ((raw['amountMl'] as num?)?.toInt() ?? 0).clamp(0, 500),
@@ -6690,6 +6746,34 @@ class UserRepository {
         (e) => Map<String, dynamic>.from(e),
       ),
     ];
+    final data = _normalizeFeedingDoc({'entries': next});
+    await _writeLocalFeedingLogs(journeyId, data);
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _feedingLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> updateFeedingLog({
+    required String journeyId,
+    required Map<String, dynamic> entry,
+  }) async {
+    final id = entry['id']?.toString() ?? '';
+    final current = await getFeedingLogs(journeyId: journeyId);
+    final next = <Map<String, dynamic>>[
+      for (final e in ((current['entries'] as List?) ?? const []))
+        if (e is Map)
+          e['id']?.toString() == id
+              ? _normalizeFeedingEntry(entry)
+              : Map<String, dynamic>.from(e),
+    ];
+    if (id.isNotEmpty && !next.any((e) => e['id']?.toString() == id)) {
+      next.insert(0, _normalizeFeedingEntry(entry));
+    }
     final data = _normalizeFeedingDoc({'entries': next});
     await _writeLocalFeedingLogs(journeyId, data);
 
@@ -9814,7 +9898,8 @@ class UserRepository {
         replyAuthorId = replySnap.data()?['authorId']?.toString();
       }
       final groupTitle =
-          (await _communityGroupsCol.doc(groupId).get()).data()?['title']
+          (await _communityGroupsCol.doc(groupId).get())
+              .data()?['title']
               ?.toString()
               .trim() ??
           'your group';
@@ -11194,8 +11279,9 @@ class UserRepository {
 
   Future<List<Map<String, dynamic>>> getOpenHelpRequests() async {
     final uid = _uid;
-    final joined = (await getJoinedCommunityGroups(journeyId: 'new_mother'))
-        .toSet();
+    final joined = (await getJoinedCommunityGroups(
+      journeyId: 'new_mother',
+    )).toSet();
     try {
       final snap = await _helpRequestsCol
           .where('status', isEqualTo: 'open')
@@ -11228,8 +11314,7 @@ class UserRepository {
     void take(QuerySnapshot<Map<String, dynamic>> snap) {
       for (final doc in snap.docs) {
         final data = doc.data();
-        if ((data['journeyType']?.toString() ?? 'new_mother') !=
-            'new_mother') {
+        if ((data['journeyType']?.toString() ?? 'new_mother') != 'new_mother') {
           continue;
         }
         byId[doc.id] = {'id': doc.id, ...data};
@@ -11268,8 +11353,9 @@ class UserRepository {
     } else {
       await _writeLocalHelpOffers(journeyId, byId.values.toList());
     }
-    final joined = (await getJoinedCommunityGroups(journeyId: 'new_mother'))
-        .toSet();
+    final joined = (await getJoinedCommunityGroups(
+      journeyId: 'new_mother',
+    )).toSet();
     byId.removeWhere((_, data) {
       final group = data['groupId']?.toString().trim() ?? '';
       if (group.isEmpty) return false;

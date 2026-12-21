@@ -3,9 +3,42 @@ import 'package:flutter/material.dart';
 import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/utils/doctor_share.dart';
+import 'new_mother_bath_diaper_log_forms.dart';
 
-/// Diaper Tracker — summary card, add button, and today's log.
+const _kWetIcon = 'assets/images/diaper_icon_wet.png';
+const _kDirtyIcon = 'assets/images/diaper_icon_dirty.png';
+const _kMixedIcon = 'assets/images/diaper_icon_mixed.png';
+const _kCalendarIcon = 'assets/images/diaper_icon_calendar.png';
+const _kCardBorder = Color(0xFFF0D5DE);
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _iconFor(String type) => switch (type) {
+      'dirty' => _kDirtyIcon,
+      'mixed' => _kMixedIcon,
+      _ => _kWetIcon,
+    };
+
+String _historyTitle(String type) => switch (type) {
+      'dirty' => 'Dirty diaper',
+      'mixed' => 'Mixed diaper',
+      _ => 'Wet diaper',
+    };
+
+/// Diaper Tracker — wet/dirty/mixed counts, day history, and Firebase logging.
 class NewMotherDiaperTrackerScreen extends StatefulWidget {
   const NewMotherDiaperTrackerScreen({super.key});
 
@@ -22,13 +55,21 @@ class _NewMotherDiaperTrackerScreenState
   bool _loading = true;
   bool _saving = false;
   List<Map<String, dynamic>> _entries = [];
+  late DateTime _day;
 
-  String get _todayKey => UserRepository.dailyTaskDateKey();
+  String get _dayKey => UserRepository.dailyTaskDateKey(_day);
 
-  List<Map<String, dynamic>> get _todayEntries {
+  bool get _isToday {
+    final now = DateTime.now();
+    return _day.year == now.year &&
+        _day.month == now.month &&
+        _day.day == now.day;
+  }
+
+  List<Map<String, dynamic>> get _dayEntries {
     final list = [
       for (final e in _entries)
-        if (e['dateKey']?.toString() == _todayKey) e,
+        if (e['dateKey']?.toString() == _dayKey) e,
     ];
     list.sort((a, b) {
       final aMs = (a['createdAtMs'] as num?)?.toInt() ?? 0;
@@ -38,30 +79,19 @@ class _NewMotherDiaperTrackerScreenState
     return list;
   }
 
-  int get _todayCount => _todayEntries.length;
+  int _countFor(String type) =>
+      _dayEntries.where((e) => (e['type']?.toString() ?? 'wet') == type).length;
 
   String get _dateLabel {
-    final n = DateTime.now();
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return 'Today, ${n.day} ${months[n.month - 1]}';
+    final prefix = _isToday ? 'Today, ' : '';
+    return '$prefix${_months[_day.month - 1]} ${_day.day}, ${_day.year}';
   }
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _day = DateTime(now.year, now.month, now.day);
     UserPreferences.instance.setJourneyId(_journeyId);
     _load();
   }
@@ -87,12 +117,6 @@ class _NewMotherDiaperTrackerScreenState
     }
   }
 
-  String _typeLabel(String type) => switch (type) {
-        'dirty' => 'Dirty',
-        'mixed' => 'Wet + Dirty',
-        _ => 'Wet',
-      };
-
   String _formatTime(DateTime d) {
     final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
     final m = d.minute.toString().padLeft(2, '0');
@@ -100,10 +124,45 @@ class _NewMotherDiaperTrackerScreenState
     return '$h:$m $period';
   }
 
+  void _shiftDay(int delta) {
+    final next = _day.add(Duration(days: delta));
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (next.isAfter(today)) return;
+    setState(() => _day = next);
+  }
+
+  Future<void> _pickDay() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime.now().subtract(const Duration(days: 90)),
+      lastDate: DateTime.now(),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.magenta,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: AppColors.textDark,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _day = DateTime(picked.year, picked.month, picked.day));
+  }
+
   Future<void> _syncBabyDailyCount() async {
     try {
-      final todayKey = _todayKey;
-      final count = _todayCount.clamp(0, 40);
+      final todayKey = UserRepository.dailyTaskDateKey();
+      final count = _entries
+          .where((e) => e['dateKey']?.toString() == todayKey)
+          .length
+          .clamp(0, 40);
       final items = await UserRepository.instance.getProfileToolItems(
         journeyId: _journeyId,
         toolType: _babyDailyTool,
@@ -146,54 +205,6 @@ class _NewMotherDiaperTrackerScreenState
         );
       }
     } catch (_) {}
-  }
-
-  DoctorReport _doctorReport() {
-    final rows = <List<String>>[];
-    for (final e in _entries.take(40)) {
-      final ms = (e['createdAtMs'] as num?)?.toInt() ?? 0;
-      final at = DateTime.fromMillisecondsSinceEpoch(ms);
-      final note = (e['note'] ?? '').toString().trim();
-      rows.add([
-        '${DoctorShare.date(at)} ${DoctorShare.clock(at)}',
-        _typeLabel(e['type']?.toString() ?? 'wet'),
-        e['rash'] == true ? 'Yes' : 'No',
-        note.isEmpty ? '—' : note,
-      ]);
-    }
-
-    return DoctorReport(
-      title: 'Baby diaper log',
-      clinicalFocus:
-          'Parent-reported diaper output (wet / dirty / mixed) and rash notes.',
-      summary: [
-        DoctorKv('Changes logged today', '$_todayCount'),
-        DoctorKv('Total saved entries', '${_entries.length}'),
-      ],
-      sections: [
-        DoctorSection(
-          title: 'Helpful notes for review',
-          paragraphs: const [
-            'Wet diaper count is a useful hydration signal once milk supply is established.',
-            'Please review fewer wet diapers, blood in stool, or a spreading rash with me.',
-          ],
-        ),
-        if (rows.isNotEmpty)
-          DoctorSection(
-            title: 'Recent changes (newest first)',
-            tableHeaders: const ['When', 'Type', 'Rash', 'Note'],
-            tableRows: rows,
-          ),
-      ],
-    );
-  }
-
-  Future<void> _shareWithDoctor() {
-    return DoctorShare.present(
-      context,
-      subject: 'Baby diaper log for my care team',
-      report: _doctorReport(),
-    );
   }
 
   Future<void> _saveEntry(Map<String, dynamic> entry) async {
@@ -285,11 +296,13 @@ class _NewMotherDiaperTrackerScreenState
   }
 
   Future<void> _openAddSheet({String initialType = 'wet'}) async {
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _AddDiaperSheet(initialType: initialType),
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => LogDiaperScreen(
+          initialType: initialType,
+          initialDay: _day,
+        ),
+      ),
     );
     if (result == null || !mounted) return;
     await _saveEntry(result);
@@ -304,6 +317,7 @@ class _NewMotherDiaperTrackerScreenState
         final at = DateTime.fromMillisecondsSinceEpoch(ms);
         final note = (entry['note'] ?? '').toString().trim();
         final rash = entry['rash'] == true;
+        final type = entry['type']?.toString() ?? 'wet';
         return Container(
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
@@ -315,15 +329,21 @@ class _NewMotherDiaperTrackerScreenState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                _typeLabel(entry['type']?.toString() ?? 'wet'),
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
-                ),
+              Row(
+                children: [
+                  Image.asset(_iconFor(type), width: 36, height: 36),
+                  const SizedBox(width: 10),
+                  Text(
+                    _historyTitle(type),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 _formatTime(at),
                 style: const TextStyle(
@@ -385,10 +405,10 @@ class _NewMotherDiaperTrackerScreenState
 
   @override
   Widget build(BuildContext context) {
-    final today = _todayEntries;
+    final history = _dayEntries;
 
     return Scaffold(
-      backgroundColor: AppColors.softPink,
+      backgroundColor: const Color(0xFFFFF5F7),
       body: SafeArea(
         child: _loading
             ? const Center(
@@ -397,7 +417,7 @@ class _NewMotherDiaperTrackerScreenState
             : Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+                    padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
                     child: SizedBox(
                       height: 48,
                       child: Stack(
@@ -406,9 +426,9 @@ class _NewMotherDiaperTrackerScreenState
                           const Text(
                             'Diaper Tracker',
                             style: TextStyle(
-                              fontSize: 18,
+                              fontSize: 20,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
+                              color: Color(0xFF2C2430),
                             ),
                           ),
                           Align(
@@ -419,31 +439,25 @@ class _NewMotherDiaperTrackerScreenState
                               icon: const Icon(
                                 Icons.arrow_back_ios_new_rounded,
                                 size: 18,
-                                color: AppColors.textDark,
+                                color: Color(0xFF2C2430),
                               ),
                             ),
                           ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: _saving
-                                ? const Padding(
-                                    padding: EdgeInsets.all(12),
-                                    child: SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: AppColors.magenta,
-                                      ),
-                                    ),
-                                  )
-                                : DoctorShare.appBarIcon(
-                                    onPressed: _entries.isEmpty
-                                        ? null
-                                        : _shareWithDoctor,
-                                    color: AppColors.textDark,
+                          if (_saving)
+                            const Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.magenta,
                                   ),
-                          ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -456,112 +470,130 @@ class _NewMotherDiaperTrackerScreenState
                         physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics(),
                         ),
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                         children: [
-                          Text(
-                            _dateLabel,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
                           Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 28,
-                              horizontal: 16,
-                            ),
+                            height: 52,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
                             decoration: BoxDecoration(
-                              color: AppColors.blush,
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(
-                                color: AppColors.ringPink.withValues(alpha: 0.8),
-                              ),
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(28),
+                              border: Border.all(color: _kCardBorder),
                             ),
-                            child: Column(
+                            child: Row(
                               children: [
-                                Image.asset(
-                                  'assets/images/baby_care_icon_diaper.png',
-                                  width: 42,
-                                  height: 42,
-                                  errorBuilder: (_, __, ___) => const Icon(
-                                    Icons.baby_changing_station_rounded,
-                                    size: 40,
-                                    color: AppColors.magenta,
+                                IconButton(
+                                  onPressed: () => _shiftDay(-1),
+                                  icon: const Icon(
+                                    Icons.chevron_left_rounded,
+                                    size: 26,
+                                    color: Color(0xFF2C2430),
                                   ),
                                 ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  '$_todayCount',
-                                  style: const TextStyle(
-                                    fontSize: 42,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.magenta,
-                                    height: 1.05,
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: _pickDay,
+                                    borderRadius: BorderRadius.circular(20),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Image.asset(
+                                          _kCalendarIcon,
+                                          width: 20,
+                                          height: 20,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Flexible(
+                                          child: Text(
+                                            _dateLabel,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF2C2430),
+                                            ),
+                                          ),
+                                        ),
+                                        const Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          size: 22,
+                                          color: Color(0xFF2C2430),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                const Text(
-                                  'Diaper Changes',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textDark,
+                                IconButton(
+                                  onPressed: () => _shiftDay(1),
+                                  icon: const Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 26,
+                                    color: Color(0xFF2C2430),
                                   ),
                                 ),
                               ],
                             ),
                           ),
                           const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 52,
-                            child: FilledButton(
-                              onPressed:
-                                  _saving ? null : () => _openAddSheet(),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.magenta,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(26),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _CountCard(
+                                  icon: _kWetIcon,
+                                  label: 'Wet',
+                                  count: _countFor('wet'),
+                                  onTap: () =>
+                                      _openAddSheet(initialType: 'wet'),
                                 ),
                               ),
-                              child: const Text(
-                                '+ Add Diaper Change',
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _CountCard(
+                                  icon: _kDirtyIcon,
+                                  label: 'Dirty',
+                                  count: _countFor('dirty'),
+                                  onTap: () =>
+                                      _openAddSheet(initialType: 'dirty'),
                                 ),
                               ),
-                            ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _CountCard(
+                                  icon: _kMixedIcon,
+                                  label: 'Mixed',
+                                  count: _countFor('mixed'),
+                                  onTap: () =>
+                                      _openAddSheet(initialType: 'mixed'),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 22),
-                          const Text(
-                            "Today's Log",
-                            style: TextStyle(
-                              fontSize: 16.5,
+                          Text(
+                            _isToday ? "Today's History" : 'History',
+                            style: const TextStyle(
+                              fontSize: 20,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
+                              color: Color(0xFF2C2430),
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          if (today.isEmpty)
+                          const SizedBox(height: 12),
+                          if (history.isEmpty)
                             Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.all(20),
+                              padding: const EdgeInsets.all(18),
                               decoration: BoxDecoration(
-                                color: AppColors.white,
+                                color: Colors.white,
                                 borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: AppColors.ringPink),
+                                border: Border.all(color: _kCardBorder),
                               ),
-                              child: const Text(
-                                'No diaper changes logged yet today.',
+                              child: Text(
+                                _isToday
+                                    ? 'No diaper changes logged yet today.'
+                                    : 'No diaper changes logged for this day.',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textMuted,
@@ -569,38 +601,53 @@ class _NewMotherDiaperTrackerScreenState
                               ),
                             )
                           else
-                            Container(
-                              decoration: BoxDecoration(
-                                color: AppColors.white,
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: AppColors.ringPink),
+                            for (final entry in history) ...[
+                              _HistoryCard(
+                                icon: _iconFor(
+                                  entry['type']?.toString() ?? 'wet',
+                                ),
+                                title: _historyTitle(
+                                  entry['type']?.toString() ?? 'wet',
+                                ),
+                                time: _formatTime(
+                                  DateTime.fromMillisecondsSinceEpoch(
+                                    (entry['createdAtMs'] as num?)?.toInt() ??
+                                        0,
+                                  ),
+                                ),
+                                onTap: () => _openDetail(entry),
                               ),
-                              child: Column(
-                                children: [
-                                  for (var i = 0; i < today.length; i++) ...[
-                                    if (i > 0)
-                                      const Divider(
-                                        height: 1,
-                                        color: AppColors.ringPink,
-                                      ),
-                                    _LogRow(
-                                      time: _formatTime(
-                                        DateTime.fromMillisecondsSinceEpoch(
-                                          (today[i]['createdAtMs'] as num?)
-                                                  ?.toInt() ??
-                                              0,
-                                        ),
-                                      ),
-                                      type: _typeLabel(
-                                        today[i]['type']?.toString() ?? 'wet',
-                                      ),
-                                      onTap: () => _openDetail(today[i]),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
+                              const SizedBox(height: 10),
+                            ],
                         ],
+                      ),
+                    ),
+                  ),
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: FilledButton(
+                          onPressed: _saving ? null : () => _openAddSheet(),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFC24D7F),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(28),
+                            ),
+                          ),
+                          child: const Text(
+                            'Log diaper',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -611,76 +658,58 @@ class _NewMotherDiaperTrackerScreenState
   }
 }
 
-class _LogRow extends StatelessWidget {
-  const _LogRow({
-    required this.time,
-    required this.type,
+class _CountCard extends StatelessWidget {
+  const _CountCard({
+    required this.icon,
+    required this.label,
+    required this.count,
     required this.onTap,
   });
 
-  final String time;
-  final String type;
+  final String icon;
+  final String label;
+  final int count;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.transparent,
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: const BoxDecoration(
-                  color: AppColors.blush,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Image.asset(
-                  'assets/images/baby_care_icon_diaper.png',
-                  width: 22,
-                  height: 22,
-                  errorBuilder: (_, __, ___) => const Icon(
-                    Icons.baby_changing_station_rounded,
-                    color: AppColors.magenta,
-                    size: 22,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kCardBorder),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 16, 8, 14),
+            child: Column(
+              children: [
+                Image.asset(icon, width: 32, height: 32),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF8A7A84),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      time,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      type,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 4),
+                Text(
+                  '$count',
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF2C2430),
+                  ),
                 ),
-              ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textDark,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -688,199 +717,69 @@ class _LogRow extends StatelessWidget {
   }
 }
 
-class _AddDiaperSheet extends StatefulWidget {
-  const _AddDiaperSheet({this.initialType = 'wet'});
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({
+    required this.icon,
+    required this.title,
+    required this.time,
+    required this.onTap,
+  });
 
-  final String initialType;
-
-  @override
-  State<_AddDiaperSheet> createState() => _AddDiaperSheetState();
-}
-
-class _AddDiaperSheetState extends State<_AddDiaperSheet> {
-  late String _type = widget.initialType;
-  bool _rash = false;
-  final _noteCtrl = TextEditingController();
-  DateTime _when = DateTime.now();
-
-  @override
-  void dispose() {
-    _noteCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickTime() async {
-    final t = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_when),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-                  primary: AppColors.magenta,
-                ),
-          ),
-          child: child!,
-        );
-      },
-    );
-    if (t == null) return;
-    setState(() {
-      _when = DateTime(_when.year, _when.month, _when.day, t.hour, t.minute);
-    });
-  }
-
-  void _save() {
-    Navigator.pop(context, <String, dynamic>{
-      'createdAtMs': _when.millisecondsSinceEpoch,
-      'dateKey': UserRepository.dailyTaskDateKey(_when),
-      'type': _type,
-      'rash': _rash,
-      'note': _noteCtrl.text.trim(),
-    });
-  }
-
-  Widget _typeOption({
-    required String id,
-    required String label,
-  }) {
-    final selected = _type == id;
-    return Expanded(
-      child: Material(
-        color: selected ? AppColors.blush : AppColors.softPink,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: () => setState(() => _type = id),
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selected ? AppColors.magenta : AppColors.ringPink,
-                width: selected ? 1.5 : 1.1,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: selected ? AppColors.magenta : AppColors.textDark,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  final String icon;
+  final String title;
+  final String time;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Add Diaper Change',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
-                ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Type',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  _typeOption(id: 'wet', label: 'Wet'),
-                  const SizedBox(width: 8),
-                  _typeOption(id: 'dirty', label: 'Dirty'),
-                  const SizedBox(width: 8),
-                  _typeOption(id: 'mixed', label: 'Wet + Dirty'),
-                ],
-              ),
-              const SizedBox(height: 14),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.schedule_rounded,
-                  color: AppColors.magenta,
-                ),
-                title: const Text(
-                  'Time',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                subtitle: Text(DoctorShare.clock(_when)),
-                trailing: TextButton(
-                  onPressed: _pickTime,
-                  child: const Text('Change'),
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _rash,
-                onChanged: (v) => setState(() => _rash = v),
-                activeThumbColor: AppColors.magenta,
-                title: const Text(
-                  'Diaper rash noted',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-              TextField(
-                controller: _noteCtrl,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  labelText: 'Note (optional)',
-                  hintText: 'Color, amount, cream used…',
-                  filled: true,
-                  fillColor: AppColors.softPink.withValues(alpha: 0.45),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kCardBorder),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+            child: Row(
+              children: [
+                Image.asset(icon, width: 36, height: 36),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF2C2430),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        time,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Color(0xFF8A7A84),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: FilledButton(
-                  onPressed: _save,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.magenta,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  child: const Text(
-                    'Save change',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFFB0A4AC),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
