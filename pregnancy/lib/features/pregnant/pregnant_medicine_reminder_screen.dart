@@ -8,6 +8,73 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
 
+const _kBg = Color(0xFFFFF5F7);
+const _kBorder = Color(0xFFF0D5DE);
+const _kText = Color(0xFF2C2430);
+const _kMuted = Color(0xFF8A7A84);
+
+class MedicineIconOption {
+  const MedicineIconOption(this.id, this.label, this.asset);
+
+  final String id;
+  final String label;
+  final String asset;
+}
+
+const medicineIconOptions = <MedicineIconOption>[
+  MedicineIconOption(
+    'capsule',
+    'Capsule',
+    'assets/images/med_icon_capsule.png',
+  ),
+  MedicineIconOption('tablet', 'Tablet', 'assets/images/med_icon_tablet.png'),
+  MedicineIconOption(
+    'bottle',
+    'Medicine bottle',
+    'assets/images/med_icon_bottle.png',
+  ),
+  MedicineIconOption('syrup', 'Syrup', 'assets/images/med_icon_syrup.png'),
+  MedicineIconOption('drops', 'Drops', 'assets/images/med_icon_drops.png'),
+  MedicineIconOption(
+    'injection',
+    'Injection',
+    'assets/images/med_icon_injection.png',
+  ),
+  MedicineIconOption('cream', 'Cream', 'assets/images/med_icon_cream.png'),
+  MedicineIconOption(
+    'supplements',
+    'Supplements',
+    'assets/images/med_icon_supplements.png',
+  ),
+  MedicineIconOption(
+    'other',
+    'Other medicine',
+    'assets/images/med_icon_other.png',
+  ),
+];
+
+String medicineIconAsset(String? id) {
+  for (final option in medicineIconOptions) {
+    if (option.id == id) return option.asset;
+  }
+  return medicineIconOptions.first.asset;
+}
+
+String _medicineErrorMessage(Object error) {
+  try {
+    return UserRepository.instance.messageFor(error);
+  } catch (_) {
+    return 'Could not update medicine reminders.';
+  }
+}
+
+String medicineIconLabel(String? id) {
+  for (final option in medicineIconOptions) {
+    if (option.id == id) return option.label;
+  }
+  return medicineIconOptions.first.label;
+}
+
 class _MedicineItem {
   _MedicineItem({
     required this.id,
@@ -18,7 +85,13 @@ class _MedicineItem {
     this.withFood = false,
     this.enabled = true,
     this.category = 'other',
+    this.icon = 'capsule',
+    this.frequency = 'Daily',
+    this.days = const [1, 2, 3, 4, 5, 6, 7],
+    this.startDate,
+    this.endDate,
     this.taken = false,
+    this.skipped = false,
   });
 
   final String id;
@@ -29,31 +102,43 @@ class _MedicineItem {
   bool withFood;
   bool enabled;
   String category;
+  String icon;
+  String frequency;
+  List<int> days;
+  DateTime? startDate;
+  DateTime? endDate;
   bool taken;
+  bool skipped;
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'name': name,
-        'dose': dose,
-        'hour': time.hour,
-        'minute': time.minute,
-        'days': const [1, 2, 3, 4, 5, 6, 7],
-        'notes': notes,
-        'withFood': withFood,
-        'enabled': enabled,
-        'category': category,
-      };
+    'id': id,
+    'name': name,
+    'dose': dose,
+    'hour': time.hour,
+    'minute': time.minute,
+    'days': days.isEmpty ? const [1, 2, 3, 4, 5, 6, 7] : days,
+    'notes': notes,
+    'withFood': withFood,
+    'enabled': enabled,
+    'category': category,
+    'icon': icon,
+    'frequency': frequency,
+    if (startDate != null) 'startDateMs': _dayMs(startDate!),
+    if (endDate != null) 'endDateMs': _dayMs(endDate!),
+  };
 
   factory _MedicineItem.fromMap(
     Map<String, dynamic> map, {
     required Map<String, bool> takenMap,
+    Map<String, bool> skippedMap = const {},
   }) {
-    final id = map['id']?.toString() ??
+    final id =
+        map['id']?.toString() ??
         DateTime.now().millisecondsSinceEpoch.toString();
     return _MedicineItem(
       id: id,
       name: map['name']?.toString() ?? 'Medicine',
-      dose: map['dose']?.toString() ?? '1 tablet',
+      dose: map['dose']?.toString() ?? '',
       time: TimeOfDay(
         hour: (map['hour'] as num?)?.toInt() ?? 9,
         minute: (map['minute'] as num?)?.toInt() ?? 0,
@@ -62,35 +147,84 @@ class _MedicineItem {
       withFood: map['withFood'] == true,
       enabled: map['enabled'] != false,
       category: map['category']?.toString() ?? 'other',
+      icon: medicineIconOptions.any((option) => option.id == map['icon'])
+          ? map['icon'].toString()
+          : 'capsule',
+      frequency: map['frequency']?.toString() ?? 'Daily',
+      days: _parseDays(map['days']),
+      startDate: _dateFromMs(map['startDateMs']),
+      endDate: _dateFromMs(map['endDateMs']),
       taken: takenMap[id] == true,
+      skipped: skippedMap[id] == true && takenMap[id] != true,
     );
+  }
+
+  bool activeOn(DateTime day) {
+    if (!enabled) return false;
+    final d = DateTime(day.year, day.month, day.day);
+    if (startDate != null && d.isBefore(startDate!)) return false;
+    if (endDate != null && d.isAfter(endDate!)) return false;
+    final scheduled = days.isEmpty ? const [1, 2, 3, 4, 5, 6, 7] : days;
+    return scheduled.contains(d.weekday);
   }
 }
 
-class _Preset {
-  const _Preset({
-    required this.name,
-    required this.dose,
-    required this.hour,
-    required this.minute,
-    this.withFood = false,
-    this.category = 'other',
-  });
-
-  final String name;
-  final String dose;
-  final int hour;
-  final int minute;
-  final bool withFood;
-  final String category;
+List<int> _parseDays(dynamic raw) {
+  if (raw is List && raw.isNotEmpty) {
+    final days = <int>[];
+    for (final value in raw) {
+      final day = value is num ? value.toInt() : int.tryParse('$value');
+      if (day != null && day >= 1 && day <= 7) days.add(day);
+    }
+    final unique = days.toSet().toList()..sort();
+    if (unique.isNotEmpty) return unique;
+  }
+  return const [1, 2, 3, 4, 5, 6, 7];
 }
 
-/// Simple medication / supplement reminders (Firebase-backed).
+int _dayMs(DateTime d) =>
+    DateTime(d.year, d.month, d.day).millisecondsSinceEpoch;
+
+DateTime? _dateFromMs(dynamic raw) {
+  final ms = (raw as num?)?.toInt();
+  if (ms == null || ms <= 0) return null;
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  return DateTime(d.year, d.month, d.day);
+}
+
+String formatMedicineTime(TimeOfDay t) {
+  final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+  final m = t.minute.toString().padLeft(2, '0');
+  final p = t.period == DayPeriod.am ? 'AM' : 'PM';
+  return '$h:$m $p';
+}
+
+String formatMedicineDay(DateTime d) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  final label = '${months[d.month - 1]} ${d.day}';
+  if (day == today) return 'Today, $label';
+  return label;
+}
+
+/// Medication reminders with icon selection, details, and history.
 class PregnantMedicineReminderScreen extends StatefulWidget {
-  const PregnantMedicineReminderScreen({
-    super.key,
-    this.journeyId,
-  });
+  const PregnantMedicineReminderScreen({super.key, this.journeyId});
 
   final String? journeyId;
 
@@ -105,205 +239,23 @@ class _PregnantMedicineReminderScreenState
   bool _loading = true;
   bool _saving = false;
   List<_MedicineItem> _reminders = [];
+  DateTime _day = DateTime.now();
 
   String get _journeyId =>
-      widget.journeyId ??
-      UserPreferences.instance.journeyId ??
-      'pregnant';
-
-  bool get _isNewMother => _journeyId == 'new_mother';
+      widget.journeyId ?? UserPreferences.instance.journeyId ?? 'pregnant';
 
   bool get _isMiscarriage => _journeyId == 'miscarriage_support';
 
   bool get _isPregnantJourney => _journeyId == 'pregnant';
 
-  List<_Preset> get _presets {
-    if (_isMiscarriage) {
-      return const [
-        _Preset(
-          name: 'Folic Acid',
-          dose: 'As prescribed',
-          hour: 9,
-          minute: 0,
-          category: 'vitamin',
-        ),
-        _Preset(
-          name: 'Iron',
-          dose: '1 tablet',
-          hour: 13,
-          minute: 0,
-          withFood: true,
-          category: 'iron',
-        ),
-        _Preset(
-          name: 'Pain relief',
-          dose: 'As prescribed',
-          hour: 10,
-          minute: 0,
-          category: 'other',
-        ),
-        _Preset(
-          name: 'Antibiotics',
-          dose: 'As prescribed',
-          hour: 8,
-          minute: 0,
-          withFood: true,
-          category: 'other',
-        ),
-        _Preset(
-          name: 'Vitamin D',
-          dose: 'As advised',
-          hour: 9,
-          minute: 0,
-          withFood: true,
-          category: 'vitamin',
-        ),
-        _Preset(
-          name: 'Prenatal / multivitamin',
-          dose: '1 tablet',
-          hour: 8,
-          minute: 0,
-          withFood: true,
-          category: 'vitamin',
-        ),
-      ];
-    }
-    if (_isNewMother) {
-      return const [
-        _Preset(
-          name: 'Postnatal Vitamin',
-          dose: '1 tablet',
-          hour: 8,
-          minute: 0,
-          withFood: true,
-          category: 'vitamin',
-        ),
-        _Preset(
-          name: 'Iron',
-          dose: 'As prescribed',
-          hour: 13,
-          minute: 0,
-          category: 'iron',
-        ),
-        _Preset(
-          name: 'Vitamin D',
-          dose: 'As advised',
-          hour: 9,
-          minute: 0,
-          withFood: true,
-          category: 'vitamin',
-        ),
-        _Preset(
-          name: 'Pain relief',
-          dose: 'As prescribed',
-          hour: 10,
-          minute: 0,
-          category: 'other',
-        ),
-        _Preset(
-          name: 'Calcium',
-          dose: '1 tablet',
-          hour: 18,
-          minute: 30,
-          withFood: true,
-          category: 'mineral',
-        ),
-      ];
-    }
-    return const [
-      _Preset(
-        name: 'Prenatal Vitamin',
-        dose: '1 tablet',
-        hour: 8,
-        minute: 0,
-        withFood: true,
-        category: 'vitamin',
-      ),
-      _Preset(
-        name: 'Folic Acid',
-        dose: '400–800 mcg',
-        hour: 8,
-        minute: 0,
-        category: 'vitamin',
-      ),
-      _Preset(
-        name: 'Iron',
-        dose: 'As prescribed',
-        hour: 13,
-        minute: 0,
-        category: 'iron',
-      ),
-      _Preset(
-        name: 'Calcium',
-        dose: '1 tablet',
-        hour: 18,
-        minute: 30,
-        withFood: true,
-        category: 'mineral',
-      ),
-      _Preset(
-        name: 'Vitamin D',
-        dose: 'As advised',
-        hour: 9,
-        minute: 0,
-        withFood: true,
-        category: 'vitamin',
-      ),
-    ];
-  }
-
-  List<_MedicineItem> get _active {
-    final list = _reminders.where((r) => r.enabled).toList();
-    list.sort((a, b) {
-      final am = a.time.hour * 60 + a.time.minute;
-      final bm = b.time.hour * 60 + b.time.minute;
-      return am.compareTo(bm);
-    });
-    return list;
-  }
-
-  _MedicineItem? get _nextDue {
-    final now = TimeOfDay.now();
-    final nowM = now.hour * 60 + now.minute;
-    for (final r in _active) {
-      if (r.taken) continue;
-      final m = r.time.hour * 60 + r.time.minute;
-      if (m >= nowM) return r;
-    }
-    for (final r in _active) {
-      if (!r.taken) return r;
-    }
-    return null;
-  }
-
-  String get _tip {
-    final next = _nextDue;
-    if (_active.isEmpty) {
-      return _isMiscarriage
-          ? 'Add prescribed meds or supplements for recovery. Tap the circle when you’ve taken a dose.'
-          : 'Add your vitamins or prescribed meds. Tap the circle when you’ve taken a dose.';
-    }
-    if (_active.every((r) => r.taken)) {
-      return 'All done for today — nice work.';
-    }
-    if (next != null) {
-      return 'Next up: ${next.name} at ${_formatTime(next.time)}. Tap when taken.';
-    }
-    return 'Tap a circle to mark a dose taken.';
-  }
-
-  String _formatTime(TimeOfDay t) {
-    final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
-    final m = t.minute.toString().padLeft(2, '0');
-    final p = t.period == DayPeriod.am ? 'AM' : 'PM';
-    return '$h:$m $p';
-  }
+  String get _dateKey => UserRepository.dailyTaskDateKey(_day);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     UserPreferences.instance.setJourneyId(_journeyId);
+    _day = DateTime(_day.year, _day.month, _day.day);
     _load();
   }
 
@@ -315,9 +267,7 @@ class _PregnantMedicineReminderScreenState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _load(silent: true);
-    }
+    if (state == AppLifecycleState.resumed) _load(silent: true);
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -326,11 +276,15 @@ class _PregnantMedicineReminderScreenState
       final logs = await UserRepository.instance.getMedicineReminders(
         journeyId: _journeyId,
       );
-      var taken = await UserRepository.instance.getMedicineTaken(
+      final taken = await UserRepository.instance.getMedicineTaken(
         journeyId: _journeyId,
+        dateKey: _dateKey,
+      );
+      final skipped = await UserRepository.instance.getMedicineSkipped(
+        journeyId: _journeyId,
+        dateKey: _dateKey,
       );
 
-      // Miscarriage: seed a starter reminder if the list is empty.
       if (logs.isEmpty && _isMiscarriage) {
         final seed = <Map<String, dynamic>>[
           {
@@ -344,6 +298,7 @@ class _PregnantMedicineReminderScreenState
             'withFood': true,
             'category': 'mineral',
             'notes': 'As prescribed by doctor',
+            'icon': 'tablet',
           },
         ];
         await UserRepository.instance.saveMedicineReminders(
@@ -353,7 +308,8 @@ class _PregnantMedicineReminderScreenState
         if (!mounted) return;
         setState(() {
           _reminders = [
-            for (final m in seed) _MedicineItem.fromMap(m, takenMap: taken),
+            for (final m in seed)
+              _MedicineItem.fromMap(m, takenMap: taken, skippedMap: skipped),
           ];
           _loading = false;
         });
@@ -366,11 +322,11 @@ class _PregnantMedicineReminderScreenState
       if (!mounted) return;
       setState(() {
         _reminders = [
-          for (final m in logs) _MedicineItem.fromMap(m, takenMap: taken),
+          for (final m in logs)
+            _MedicineItem.fromMap(m, takenMap: taken, skippedMap: skipped),
         ];
         _loading = false;
       });
-      // Keep phone alerts in sync whenever the list loads.
       ReminderNotificationService.instance
           .syncFromRepository(journeyId: _journeyId)
           .catchError((_) => 0);
@@ -393,9 +349,8 @@ class _PregnantMedicineReminderScreenState
   Future<void> _syncPlanMedsTask() async {
     if (!_isMiscarriage) return;
     try {
-      final active = _active;
-      final allTaken =
-          active.isNotEmpty && active.every((r) => r.taken);
+      final active = _visible;
+      final allTaken = active.isNotEmpty && active.every((r) => r.taken);
       await UserRepository.instance.setDailyTaskDone(
         journeyId: _journeyId,
         taskId: 'meds',
@@ -404,32 +359,106 @@ class _PregnantMedicineReminderScreenState
     } catch (_) {}
   }
 
-  Future<void> _toggleTaken(_MedicineItem item) async {
+  List<_MedicineItem> get _visible {
+    final list = _reminders.where((r) => r.activeOn(_day)).toList();
+    list.sort((a, b) {
+      final am = a.time.hour * 60 + a.time.minute;
+      final bm = b.time.hour * 60 + b.time.minute;
+      return am.compareTo(bm);
+    });
+    return list;
+  }
+
+  Future<void> _pickDay() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _day = DateTime(picked.year, picked.month, picked.day));
+    await _load();
+  }
+
+  Future<void> _setTaken(
+    _MedicineItem item,
+    bool taken, {
+    DateTime? day,
+  }) async {
+    final targetDay = day ?? _day;
+    final dateKey = UserRepository.dailyTaskDateKey(targetDay);
+    final sameDay = dateKey == _dateKey;
     HapticFeedback.selectionClick();
-    final next = !item.taken;
-    setState(() => item.taken = next);
+    if (sameDay) {
+      setState(() {
+        item.taken = taken;
+        if (taken) item.skipped = false;
+      });
+    }
     try {
       await UserRepository.instance.setMedicineTaken(
         journeyId: _journeyId,
         medicineId: item.id,
-        taken: next,
+        taken: taken,
+        dateKey: dateKey,
       );
-      await _syncPlanMedsTask();
+      if (taken) {
+        await UserRepository.instance.setMedicineSkipped(
+          journeyId: _journeyId,
+          medicineId: item.id,
+          skipped: false,
+          dateKey: dateKey,
+        );
+      }
+      if (sameDay) await _syncPlanMedsTask();
     } catch (error) {
       if (!mounted) return;
-      setState(() => item.taken = !next);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
-      );
+      if (sameDay) setState(() => item.taken = !taken);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_medicineErrorMessage(error))));
     }
   }
 
-  Future<void> _saveItem(_MedicineItem item, {required bool isNew}) async {
+  Future<void> _skip(_MedicineItem item, {DateTime? day}) async {
+    final targetDay = day ?? _day;
+    final dateKey = UserRepository.dailyTaskDateKey(targetDay);
+    final sameDay = dateKey == _dateKey;
+    if (sameDay) {
+      setState(() {
+        item.skipped = true;
+        item.taken = false;
+      });
+    }
+    try {
+      await UserRepository.instance.setMedicineTaken(
+        journeyId: _journeyId,
+        medicineId: item.id,
+        taken: false,
+        dateKey: dateKey,
+      );
+      await UserRepository.instance.setMedicineSkipped(
+        journeyId: _journeyId,
+        medicineId: item.id,
+        skipped: true,
+        dateKey: dateKey,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_medicineErrorMessage(error))));
+    }
+  }
+
+  Future<void> _saveItems(
+    List<_MedicineItem> items, {
+    required bool isNew,
+  }) async {
     setState(() => _saving = true);
     try {
-      if (isNew) {
-        _reminders.add(item);
-      } else {
+      for (final item in items) {
         final i = _reminders.indexWhere((r) => r.id == item.id);
         if (i >= 0) {
           _reminders[i] = item;
@@ -440,19 +469,11 @@ class _PregnantMedicineReminderScreenState
       await _persistList();
       if (!mounted) return;
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(isNew ? 'Saved' : 'Updated'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
     } catch (error) {
       if (!mounted) return;
-      if (isNew) _reminders.removeWhere((r) => r.id == item.id);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_medicineErrorMessage(error))));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -462,19 +483,13 @@ class _PregnantMedicineReminderScreenState
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.white,
+        backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text(
-          'Remove?',
-          style: TextStyle(
-            color: AppColors.textDark,
-            fontWeight: FontWeight.w800,
-          ),
+          'Delete reminder?',
+          style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
         ),
-        content: Text(
-          'Remove “${item.name}” from your list.',
-          style: const TextStyle(color: AppColors.textMuted),
-        ),
+        content: Text('Remove “${item.name}” from your reminders.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -483,13 +498,12 @@ class _PregnantMedicineReminderScreenState
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             style: TextButton.styleFrom(foregroundColor: AppColors.magenta),
-            child: const Text('Remove'),
+            child: const Text('Delete'),
           ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
-
     final backup = List<_MedicineItem>.from(_reminders);
     setState(() => _reminders.removeWhere((r) => r.id == item.id));
     try {
@@ -497,165 +511,62 @@ class _PregnantMedicineReminderScreenState
     } catch (error) {
       if (!mounted) return;
       setState(() => _reminders = backup);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_medicineErrorMessage(error))));
     }
   }
 
-  Future<void> _openEditor({_MedicineItem? existing, _Preset? preset}) async {
+  Future<void> _openEditor({_MedicineItem? existing}) async {
     if (_saving) return;
-    final result = await showModalBottomSheet<_MedicineItem>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _MedicineEditorSheet(
-        existing: existing,
-        preset: preset,
+    final result = await Navigator.of(context).push<List<_MedicineItem>>(
+      MaterialPageRoute(
+        builder: (_) => _MedicineEditorScreen(existing: existing),
       ),
     );
-    if (result == null || !mounted) return;
-    await _saveItem(result, isNew: existing == null);
+    if (result == null || result.isEmpty || !mounted) return;
+    await _saveItems(result, isNew: existing == null);
   }
 
-  Future<void> _showAddOptions() async {
-    final existingNames =
-        _reminders.map((r) => r.name.toLowerCase()).toSet();
-    final available = _presets
-        .where((p) => !existingNames.contains(p.name.toLowerCase()))
-        .toList();
-
-    final picked = await showModalBottomSheet<Object>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        final maxH = MediaQuery.sizeOf(context).height * 0.72;
-        return Container(
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(28),
-          ),
-          child: SafeArea(
-            top: false,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxH),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColors.mistPink,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Add medication',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Pick a common one, or add your own.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      padding: EdgeInsets.zero,
-                      children: [
-                        for (final p in available)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: AppColors.blush,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(
-                                Icons.medication_rounded,
-                                color: AppColors.magenta,
-                              ),
-                            ),
-                            title: Text(
-                              p.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textDark,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '${p.dose} · ${_formatTime(TimeOfDay(hour: p.hour, minute: p.minute))}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                            trailing: const Icon(
-                              Icons.add_circle_outline_rounded,
-                              color: AppColors.magenta,
-                            ),
-                            onTap: () => Navigator.pop(context, p),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.pop(context, 'custom'),
-                      icon: const Icon(Icons.edit_rounded),
-                      label: const Text(
-                        'Custom medicine',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.magenta,
-                        side: const BorderSide(color: AppColors.magenta),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+  Future<void> _openDetails(_MedicineItem item, {DateTime? day}) async {
+    final targetDay = day ?? _day;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _MedicineDetailsScreen(
+          item: item,
+          day: targetDay,
+          onTaken: () => _setTaken(item, true, day: targetDay),
+          onSkip: () => _skip(item, day: targetDay),
+          onEdit: () async {
+            Navigator.of(context).pop();
+            await _openEditor(existing: item);
+          },
+          onDelete: () async {
+            Navigator.of(context).pop();
+            await _deleteItem(item);
+          },
+        ),
+      ),
     );
+    if (mounted) await _load(silent: true);
+  }
 
-    if (!mounted || picked == null) return;
-    if (picked is _Preset) {
-      await _openEditor(preset: picked);
-    } else {
-      await _openEditor();
-    }
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _MedicineHistoryScreen(
+          journeyId: _journeyId,
+          reminders: _reminders,
+          initialDay: _day,
+          onOpen: (item, day) => _openDetails(item, day: day),
+        ),
+      ),
+    );
+    if (mounted) await _load(silent: true);
   }
 
   DoctorReport _doctorReport() {
-    final active = _active;
+    final active = _visible;
     final taken = active.where((r) => r.taken).length;
     return DoctorReport(
       title: 'Medication schedule',
@@ -678,8 +589,8 @@ class _PregnantMedicineReminderScreenState
               for (final r in active)
                 [
                   r.name,
-                  r.dose,
-                  _formatTime(r.time),
+                  r.dose.isEmpty ? 'As prescribed' : r.dose,
+                  formatMedicineTime(r.time),
                   r.taken ? 'Yes' : 'No',
                 ],
             ],
@@ -689,16 +600,15 @@ class _PregnantMedicineReminderScreenState
   }
 
   Widget _buildBody() {
-    final active = _active;
-    final taken = active.where((r) => r.taken).length;
-    final total = active.length;
-    final progress = total == 0 ? 0.0 : taken / total;
-
     if (_loading) {
       return const Center(
         child: CircularProgressIndicator(color: AppColors.magenta),
       );
     }
+    final items = _visible;
+    final taken = items.where((r) => r.taken).length;
+    final total = items.length;
+    final progress = total == 0 ? 0.0 : taken / total;
 
     return RefreshIndicator(
       color: AppColors.magenta,
@@ -707,172 +617,113 @@ class _PregnantMedicineReminderScreenState
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
-          // Progress
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.mistPink),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          _DateChip(label: formatMedicineDay(_day), onTap: _pickDay),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        total == 0
-                            ? 'No doses yet'
-                            : taken == total
-                                ? 'All done today'
-                                : '$taken of $total taken',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textDark,
-                        ),
+                    const Text(
+                      "Today's reminders",
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
                       ),
                     ),
-                    Icon(
-                      taken == total && total > 0
-                          ? Icons.check_circle_rounded
-                          : Icons.medication_rounded,
-                      color: AppColors.magenta,
+                    const SizedBox(height: 4),
+                    Text(
+                      total == 0 ? 'No reminders' : '$taken of $total logged',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 8,
+                        backgroundColor: const Color(0xFFF8E4EC),
+                        color: AppColors.magenta,
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 8,
-                    backgroundColor: AppColors.blush,
-                    color: AppColors.magenta,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  _tip,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.4,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              Image.asset(
+                'assets/images/medicine_reminder_hero.png',
+                width: 108,
+                height: 88,
+                fit: BoxFit.contain,
+              ),
+            ],
           ),
-          const SizedBox(height: 18),
-          if (active.isEmpty)
+          const SizedBox(height: 16),
+          if (items.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: AppColors.white,
+                color: Colors.white,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.mistPink),
+                border: Border.all(color: _kBorder),
               ),
-              child: Column(
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: AppColors.blush,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Icon(
-                      Icons.medication_rounded,
-                      color: AppColors.magenta,
-                      size: 28,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Add your first reminder',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Vitamins, iron, or anything your doctor prescribed.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.4,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: _showAddOptions,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.magenta,
-                        foregroundColor: AppColors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                      ),
-                      child: const Text(
-                        'Add',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                ],
+              child: const Text(
+                'No medicine reminders for this day.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w600, color: _kMuted),
               ),
             )
-          else ...[
-            const Text(
-              'Today',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textDark,
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Tap to mark taken · hold to edit · swipe to delete',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textMuted,
-              ),
-            ),
-            const SizedBox(height: 10),
-            for (final item in active) ...[
-              _MedCard(
+          else
+            for (final item in items) ...[
+              _ReminderCard(
                 item: item,
-                timeLabel: _formatTime(item.time),
-                onToggle: () => _toggleTaken(item),
-                onEdit: () => _openEditor(existing: item),
-                onDelete: () => _deleteItem(item),
+                onOpen: () => _openDetails(item),
+                onMarkTaken: () => _setTaken(item, true),
               ),
               const SizedBox(height: 10),
             ],
-          ],
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _openHistory,
+              child: const Text(
+                'View history  >',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.magenta,
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 8),
-          const Text(
-            'Follow your clinician’s advice for doses. This is a tracker, not medical guidance.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.35,
-              color: AppColors.textMuted,
+          SizedBox(
+            height: 52,
+            child: ElevatedButton.icon(
+              onPressed: _saving ? null : () => _openEditor(),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text(
+                'Add reminder',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.magenta,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
             ),
           ),
         ],
@@ -895,43 +746,28 @@ class _PregnantMedicineReminderScreenState
         statusBarColor: Colors.transparent,
       ),
       child: Scaffold(
-        backgroundColor: AppColors.softPink,
+        backgroundColor: _kBg,
         appBar: AppBar(
-          backgroundColor: AppColors.softPink,
+          backgroundColor: _kBg,
           elevation: 0,
           scrolledUnderElevation: 0,
-          foregroundColor: AppColors.textDark,
+          foregroundColor: _kText,
           centerTitle: true,
-          title: Text(
-            _isMiscarriage ? 'Medicine Reminder' : 'Medication',
-            style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.w800),
+          title: const Text(
+            'Medicine reminders',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
           actions: [
             DoctorShare.appBarIcon(
               onPressed: _loading
                   ? null
                   : () => DoctorShare.present(
-                        context,
-                        subject: 'Medication schedule for my care team',
-                        report: _doctorReport(),
-                      ),
+                      context,
+                      subject: 'Medication schedule for my care team',
+                      report: _doctorReport(),
+                    ),
             ),
           ],
-        ),
-        floatingActionButton: FloatingActionButton(
-          onPressed: _saving ? null : _showAddOptions,
-          backgroundColor: AppColors.magenta,
-          foregroundColor: AppColors.white,
-          child: _saving
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.white,
-                  ),
-                )
-              : const Icon(Icons.add_rounded),
         ),
         body: body,
       ),
@@ -939,132 +775,45 @@ class _PregnantMedicineReminderScreenState
   }
 }
 
-class _MedCard extends StatelessWidget {
-  const _MedCard({
-    required this.item,
-    required this.timeLabel,
-    required this.onToggle,
-    required this.onEdit,
-    required this.onDelete,
-  });
+class _DateChip extends StatelessWidget {
+  const _DateChip({required this.label, required this.onTap});
 
-  final _MedicineItem item;
-  final String timeLabel;
-  final VoidCallback onToggle;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final taken = item.taken;
-    return Dismissible(
-      key: ValueKey(item.id),
-      direction: DismissDirection.endToStart,
-      confirmDismiss: (_) async {
-        onDelete();
-        return false;
-      },
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 18),
-        decoration: BoxDecoration(
-          color: const Color(0xFFD45A5A).withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: const Icon(
-          Icons.delete_outline_rounded,
-          color: Color(0xFFD45A5A),
-        ),
-      ),
-      child: Material(
-        color: taken ? AppColors.blush : AppColors.white,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          onTap: onToggle,
-          onLongPress: onEdit,
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: taken
-                    ? AppColors.magenta.withValues(alpha: 0.35)
-                    : AppColors.mistPink,
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.calendar_today_outlined,
+                size: 18,
+                color: AppColors.magenta,
               ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 52,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                    color: AppColors.softPink,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        timeLabel.split(' ').first,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.magenta,
-                        ),
-                      ),
-                      Text(
-                        timeLabel.split(' ').length > 1
-                            ? timeLabel.split(' ').last
-                            : '',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: _kText,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.name,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textDark,
-                          decoration:
-                              taken ? TextDecoration.lineThrough : null,
-                          decorationColor: AppColors.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        [
-                          item.dose,
-                          if (item.withFood) 'with food',
-                        ].join(' · '),
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  taken
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 32,
-                  color: taken ? AppColors.magenta : AppColors.mistPink,
-                ),
-              ],
-            ),
+              ),
+              const Icon(Icons.keyboard_arrow_down_rounded, color: _kMuted),
+            ],
           ),
         ),
       ),
@@ -1072,243 +821,1108 @@ class _MedCard extends StatelessWidget {
   }
 }
 
-class _MedicineEditorSheet extends StatefulWidget {
-  const _MedicineEditorSheet({
-    this.existing,
-    this.preset,
-  });
+class _MedicineThumb extends StatelessWidget {
+  const _MedicineThumb({required this.icon, this.size = 52});
 
-  final _MedicineItem? existing;
-  final _Preset? preset;
+  final String icon;
+  final double size;
 
   @override
-  State<_MedicineEditorSheet> createState() => _MedicineEditorSheetState();
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF5F7),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Image.asset(medicineIconAsset(icon), fit: BoxFit.contain),
+    );
+  }
 }
 
-class _MedicineEditorSheetState extends State<_MedicineEditorSheet> {
+class _ReminderCard extends StatelessWidget {
+  const _ReminderCard({
+    required this.item,
+    required this.onOpen,
+    required this.onMarkTaken,
+  });
+
+  final _MedicineItem item;
+  final VoidCallback onOpen;
+  final VoidCallback onMarkTaken;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = item.taken
+        ? 'Taken'
+        : item.skipped
+        ? 'Skipped'
+        : 'Upcoming';
+    final statusColor = item.taken
+        ? const Color(0xFF3E9B62)
+        : item.skipped
+        ? const Color(0xFF8A7A84)
+        : const Color(0xFF7B6CD9);
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              _MedicineThumb(icon: item.icon),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(Icons.schedule, size: 14, color: _kMuted),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            formatMedicineTime(item.time),
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _kMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (!item.taken && !item.skipped)
+                TextButton(
+                  onPressed: onMarkTaken,
+                  style: TextButton.styleFrom(
+                    backgroundColor: AppColors.magenta,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 32),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    'Mark taken',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    status,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+              const Icon(Icons.chevron_right_rounded, color: _kMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<String?> showMedicineIconPicker(
+  BuildContext context, {
+  required String selected,
+}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (context) => _MedicineIconSheet(selected: selected),
+  );
+}
+
+class _MedicineIconSheet extends StatefulWidget {
+  const _MedicineIconSheet({required this.selected});
+
+  final String selected;
+
+  @override
+  State<_MedicineIconSheet> createState() => _MedicineIconSheetState();
+}
+
+class _MedicineIconSheetState extends State<_MedicineIconSheet> {
+  late String _selected = widget.selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final sheetHeight = MediaQuery.sizeOf(context).height * 0.82;
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: sheetHeight,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _kBorder,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Choose Medicine Icon',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: _kText,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: GridView.builder(
+                  itemCount: medicineIconOptions.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 0.86,
+                  ),
+                  itemBuilder: (context, index) {
+                    final option = medicineIconOptions[index];
+                    final on = option.id == _selected;
+                    return InkWell(
+                      onTap: () => setState(() => _selected = option.id),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                        decoration: BoxDecoration(
+                          color: on ? const Color(0xFFFFF5F7) : Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: on ? AppColors.magenta : _kBorder,
+                            width: on ? 1.8 : 1,
+                          ),
+                        ),
+                        child: Stack(
+                          children: [
+                            Column(
+                              children: [
+                                Expanded(
+                                  child: Image.asset(
+                                    option.asset,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  option.label,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: _kText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (on)
+                              const Align(
+                                alignment: Alignment.topRight,
+                                child: Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 18,
+                                  color: AppColors.magenta,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context, _selected),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.magenta,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  child: const Text(
+                    'Use Icon',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MedicineEditorScreen extends StatefulWidget {
+  const _MedicineEditorScreen({this.existing});
+
+  final _MedicineItem? existing;
+
+  @override
+  State<_MedicineEditorScreen> createState() => _MedicineEditorScreenState();
+}
+
+class _MedicineEditorScreenState extends State<_MedicineEditorScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _doseCtrl;
-  late TimeOfDay _time;
-  late bool _withFood;
-  late String _category;
+  late final TextEditingController _notesCtrl;
+  late String _icon;
+  late String _frequency;
+  late List<int> _days;
+  late List<TimeOfDay> _times;
+  late DateTime _start;
+  late bool _legacyStart;
+  DateTime? _end;
+  late bool _notify;
 
   @override
   void initState() {
     super.initState();
     final e = widget.existing;
-    final p = widget.preset;
-    _nameCtrl = TextEditingController(text: e?.name ?? p?.name ?? '');
-    _doseCtrl = TextEditingController(text: e?.dose ?? p?.dose ?? '1 tablet');
-    _time = e?.time ?? TimeOfDay(hour: p?.hour ?? 9, minute: p?.minute ?? 0);
-    _withFood = e?.withFood ?? p?.withFood ?? false;
-    _category = e?.category ?? p?.category ?? 'other';
+    _nameCtrl = TextEditingController(text: e?.name ?? '');
+    _doseCtrl = TextEditingController(text: e?.dose ?? '');
+    _notesCtrl = TextEditingController(text: e?.notes ?? '');
+    _icon = e?.icon ?? 'capsule';
+    _frequency = e?.frequency ?? 'Daily';
+    _days = e?.days ?? const [1, 2, 3, 4, 5, 6, 7];
+    _times = [e?.time ?? const TimeOfDay(hour: 8, minute: 0)];
+    final now = DateTime.now();
+    _legacyStart = e != null && e.startDate == null;
+    _start = e?.startDate ?? DateTime(now.year, now.month, now.day);
+    _end = e?.endDate;
+    _notify = e?.enabled ?? true;
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _doseCtrl.dispose();
+    _notesCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _pickTime() async {
+  Future<void> _pickIcon() async {
+    final picked = await showMedicineIconPicker(context, selected: _icon);
+    if (picked != null && mounted) setState(() => _icon = picked);
+  }
+
+  Future<void> _addTime() async {
     final picked = await showTimePicker(
       context: context,
-      initialTime: _time,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: AppColors.magenta,
-              onPrimary: AppColors.white,
-              surface: AppColors.white,
-              onSurface: AppColors.textDark,
-            ),
-          ),
-          child: child!,
-        );
-      },
+      initialTime: _times.last,
     );
-    if (picked != null && mounted) setState(() => _time = picked);
+    if (picked == null || !mounted) return;
+    setState(() => _times = [..._times, picked]);
+  }
+
+  Future<void> _changeTime(int index) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _times[index],
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _times[index] = picked);
+  }
+
+  Future<void> _pickStart() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _start,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _legacyStart = false;
+      _start = DateTime(picked.year, picked.month, picked.day);
+    });
+  }
+
+  Future<void> _pickEnd() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _end ?? _start,
+      firstDate: _start,
+      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _end = DateTime(picked.year, picked.month, picked.day));
   }
 
   void _save() {
     final name = _nameCtrl.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Enter a medicine name')));
+      return;
+    }
     final dose = _doseCtrl.text.trim();
-    Navigator.pop(
-      context,
-      _MedicineItem(
-        id: widget.existing?.id ??
-            'med_${DateTime.now().millisecondsSinceEpoch}',
-        name: name,
-        dose: dose.isEmpty ? '1 tablet' : dose,
-        time: _time,
-        withFood: _withFood,
-        enabled: widget.existing?.enabled ?? true,
-        category: _category,
-        taken: widget.existing?.taken ?? false,
+    final notes = _notesCtrl.text.trim();
+    final existing = widget.existing;
+    final items = <_MedicineItem>[];
+    for (var i = 0; i < _times.length; i++) {
+      final time = _times[i];
+      final id = i == 0 && existing != null
+          ? existing.id
+          : 'med_${DateTime.now().millisecondsSinceEpoch}_$i';
+      items.add(
+        _MedicineItem(
+          id: id,
+          name: name,
+          dose: dose,
+          time: time,
+          notes: notes,
+          withFood: existing?.withFood ?? false,
+          enabled: _notify,
+          category: existing?.category ?? 'other',
+          icon: _icon,
+          frequency: _frequency,
+          days: _days,
+          startDate: _legacyStart ? null : _start,
+          endDate: _end,
+          taken: i == 0 ? (existing?.taken ?? false) : false,
+        ),
+      );
+    }
+    Navigator.pop(context, items);
+  }
+
+  InputDecoration _decoration(String hint) {
+    return InputDecoration(
+      hintText: hint,
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: _kBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: _kBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.magenta, width: 1.4),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
     final editing = widget.existing != null;
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(28),
+    return Scaffold(
+      backgroundColor: _kBg,
+      appBar: AppBar(
+        backgroundColor: _kBg,
+        elevation: 0,
+        foregroundColor: _kText,
+        centerTitle: true,
+        title: Text(
+          editing ? 'Edit reminder' : 'Add reminder',
+          style: const TextStyle(fontWeight: FontWeight.w800),
         ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        children: [
+          const Text(
+            'Medicine icon',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          InkWell(
+            onTap: _pickIcon,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: _kBorder),
+              ),
+              child: Row(
+                children: [
+                  _MedicineThumb(icon: _icon, size: 56),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      medicineIconLabel(_icon),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: _kText,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, color: _kMuted),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Medicine name *',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _nameCtrl,
+            textCapitalization: TextCapitalization.words,
+            decoration: _decoration('Enter medicine name'),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Prescribed dose (optional)',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _doseCtrl,
+            decoration: _decoration('Enter prescribed dose'),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Repeat schedule',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _kBorder),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _frequency,
+                isExpanded: true,
+                items: const [
+                  DropdownMenuItem(value: 'Daily', child: Text('Daily')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _frequency = v);
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Times',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.mistPink,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
+              for (var i = 0; i < _times.length; i++)
+                InputChip(
+                  label: Text(formatMedicineTime(_times[i])),
+                  avatar: const Icon(Icons.schedule, size: 16),
+                  onPressed: () => _changeTime(i),
+                  onDeleted: _times.length == 1
+                      ? null
+                      : () => setState(() => _times.removeAt(i)),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                editing ? 'Edit' : 'Add reminder',
-                style: const TextStyle(
-                  fontSize: 18,
+              ActionChip(
+                label: const Text('+ Add time'),
+                onPressed: _addTime,
+                labelStyle: const TextStyle(
+                  color: AppColors.magenta,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
                 ),
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _nameCtrl,
-                autofocus: !editing && widget.preset == null,
-                textCapitalization: TextCapitalization.words,
-                decoration: InputDecoration(
-                  labelText: 'Name',
-                  filled: true,
-                  fillColor: AppColors.softPink,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(
-                      color: AppColors.magenta,
-                      width: 1.4,
-                    ),
-                  ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Start date *',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          _DateChip(
+            label: _legacyStart ? 'Not set' : formatMedicineDay(_start),
+            onTap: _pickStart,
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'End date (optional)',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          _DateChip(
+            label: _end == null ? 'Select end date' : formatMedicineDay(_end!),
+            onTap: _pickEnd,
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Reminder notification',
+              style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+            ),
+            value: _notify,
+            activeThumbColor: AppColors.magenta,
+            onChanged: (v) => setState(() => _notify = v),
+          ),
+          const Text(
+            'Notes (optional)',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _notesCtrl,
+            maxLines: 3,
+            decoration: _decoration('As directed by your clinician'),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            height: 52,
+            child: ElevatedButton(
+              onPressed: _save,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.magenta,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _doseCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Dose',
-                  hintText: 'e.g. 1 tablet',
-                  filled: true,
-                  fillColor: AppColors.softPink,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(
-                      color: AppColors.magenta,
-                      width: 1.4,
-                    ),
-                  ),
-                ),
+              child: const Text(
+                'Save reminder',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
               ),
-              const SizedBox(height: 12),
-              Material(
-                color: AppColors.softPink,
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  onTap: _pickTime,
-                  borderRadius: BorderRadius.circular(14),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 16,
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.access_time_rounded,
-                          color: AppColors.magenta,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MedicineDetailsScreen extends StatelessWidget {
+  const _MedicineDetailsScreen({
+    required this.item,
+    required this.day,
+    required this.onTaken,
+    required this.onSkip,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final _MedicineItem item;
+  final DateTime day;
+  final Future<void> Function() onTaken;
+  final Future<void> Function() onSkip;
+  final Future<void> Function() onEdit;
+  final Future<void> Function() onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = item.taken
+        ? 'Taken'
+        : item.skipped
+        ? 'Skipped'
+        : 'Pending';
+    return Scaffold(
+      backgroundColor: _kBg,
+      appBar: AppBar(
+        backgroundColor: _kBg,
+        elevation: 0,
+        foregroundColor: _kText,
+        centerTitle: true,
+        title: const Text(
+          'Reminder details',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: _kBorder),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    _MedicineThumb(icon: item.icon, size: 58),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        item.name,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: _kText,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            _time.format(context),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                        ),
-                        const Text(
-                          'Change',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.magenta,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
+                const SizedBox(height: 12),
+                _DetailRow('Scheduled time', formatMedicineTime(item.time)),
+                _DetailRow('Frequency', item.frequency),
+                _DetailRow(
+                  'Prescribed dose',
+                  item.dose.trim().isEmpty ? 'As prescribed' : item.dose,
+                ),
+                _DetailRow(
+                  'Notes',
+                  item.notes.trim().isEmpty
+                      ? 'As directed by your clinician'
+                      : item.notes,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const Text(
+                'Current status',
+                style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Take with food',
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: item.taken
+                      ? const Color(0xFFE5F6EC)
+                      : item.skipped
+                      ? const Color(0xFFF3EEF1)
+                      : const Color(0xFFFFF1D6),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  status,
                   style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textDark,
-                  ),
-                ),
-                value: _withFood,
-                activeColor: AppColors.magenta,
-                onChanged: (v) => setState(() => _withFood = v),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _save,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.magenta,
-                    foregroundColor: AppColors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(26),
-                    ),
-                  ),
-                  child: Text(
-                    editing ? 'Save' : 'Add',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15.5,
-                    ),
+                    fontWeight: FontWeight.w800,
+                    color: item.taken
+                        ? const Color(0xFF3E9B62)
+                        : item.skipped
+                        ? _kMuted
+                        : const Color(0xFFB5812A),
                   ),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 50,
+            child: ElevatedButton.icon(
+              onPressed: item.taken
+                  ? null
+                  : () async {
+                      await onTaken();
+                      if (context.mounted) Navigator.pop(context);
+                    },
+              icon: const Icon(Icons.check_rounded),
+              label: const Text(
+                'Mark as taken',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.magenta,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFFE7C3D2),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 48,
+            child: OutlinedButton(
+              onPressed: item.taken || item.skipped
+                  ? null
+                  : () async {
+                      await onSkip();
+                      if (context.mounted) Navigator.pop(context);
+                    },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.magenta,
+                side: const BorderSide(color: _kBorder),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              child: const Text(
+                'Skip this reminder',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _ActionTile(
+            icon: Icons.edit_outlined,
+            label: 'Edit reminder',
+            onTap: onEdit,
+          ),
+          const SizedBox(height: 8),
+          _ActionTile(
+            icon: Icons.delete_outline_rounded,
+            label: 'Delete reminder',
+            onTap: onDelete,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                color: _kMuted,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: _kText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: ListTile(
+        onTap: onTap,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: _kBorder),
+        ),
+        leading: Icon(icon, color: AppColors.magenta),
+        title: Text(
+          label,
+          style: const TextStyle(fontWeight: FontWeight.w800, color: _kText),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded, color: _kMuted),
+      ),
+    );
+  }
+}
+
+class _MedicineHistoryScreen extends StatefulWidget {
+  const _MedicineHistoryScreen({
+    required this.journeyId,
+    required this.reminders,
+    required this.initialDay,
+    required this.onOpen,
+  });
+
+  final String journeyId;
+  final List<_MedicineItem> reminders;
+  final DateTime initialDay;
+  final Future<void> Function(_MedicineItem item, DateTime day) onOpen;
+
+  @override
+  State<_MedicineHistoryScreen> createState() => _MedicineHistoryScreenState();
+}
+
+class _MedicineHistoryScreenState extends State<_MedicineHistoryScreen> {
+  late DateTime _day = widget.initialDay;
+  late List<_MedicineItem> _reminders = widget.reminders;
+  Map<String, bool> _taken = {};
+  Map<String, bool> _skipped = {};
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final key = UserRepository.dailyTaskDateKey(_day);
+    try {
+      final reminders = await UserRepository.instance.getMedicineReminders(
+        journeyId: widget.journeyId,
+      );
+      final taken = await UserRepository.instance.getMedicineTaken(
+        journeyId: widget.journeyId,
+        dateKey: key,
+      );
+      final skipped = await UserRepository.instance.getMedicineSkipped(
+        journeyId: widget.journeyId,
+        dateKey: key,
+      );
+      if (!mounted) return;
+      setState(() {
+        _reminders = [
+          for (final reminder in reminders)
+            _MedicineItem.fromMap(
+              reminder,
+              takenMap: taken,
+              skippedMap: skipped,
+            ),
+        ];
+        _taken = taken;
+        _skipped = skipped;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _pickDay() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _day = DateTime(picked.year, picked.month, picked.day));
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _reminders.where((r) => r.activeOn(_day)).toList()
+      ..sort((a, b) {
+        final am = a.time.hour * 60 + a.time.minute;
+        final bm = b.time.hour * 60 + b.time.minute;
+        return am.compareTo(bm);
+      });
+    return Scaffold(
+      backgroundColor: _kBg,
+      appBar: AppBar(
+        backgroundColor: _kBg,
+        elevation: 0,
+        foregroundColor: _kText,
+        centerTitle: true,
+        title: const Text(
+          'Medicine history',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: _loading
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.magenta),
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              children: [
+                _DateChip(label: formatMedicineDay(_day), onTap: _pickDay),
+                const SizedBox(height: 14),
+                if (items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Text(
+                      'No medicine records for this day.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                  )
+                else
+                  for (final item in items) ...[
+                    _HistoryCard(
+                      item: item,
+                      taken: _taken[item.id] == true,
+                      skipped:
+                          _skipped[item.id] == true && _taken[item.id] != true,
+                      onTap: () async {
+                        final copy = _MedicineItem.fromMap(
+                          item.toMap(),
+                          takenMap: _taken,
+                          skippedMap: _skipped,
+                        );
+                        await widget.onOpen(copy, _day);
+                        if (mounted) await _load();
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+              ],
+            ),
+    );
+  }
+}
+
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({
+    required this.item,
+    required this.taken,
+    required this.skipped,
+    required this.onTap,
+  });
+
+  final _MedicineItem item;
+  final bool taken;
+  final bool skipped;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = taken
+        ? 'Taken'
+        : skipped
+        ? 'Skipped'
+        : 'Not logged';
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              _MedicineThumb(icon: item.icon),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      formatMedicineTime(item.time),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: taken
+                      ? const Color(0xFF3E9B62)
+                      : skipped
+                      ? _kMuted
+                      : const Color(0xFF7B6CD9),
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: _kMuted),
             ],
           ),
         ),

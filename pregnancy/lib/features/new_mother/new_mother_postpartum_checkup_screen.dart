@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/services/reminder_notification_service.dart';
 import '../../core/services/user_repository.dart';
-import '../../core/theme/app_colors.dart';
 
 /// Shifts incomplete postpartum checkup dates when delivery date changes.
 abstract final class NewMotherCheckupDeliverySync {
@@ -67,8 +65,7 @@ abstract final class NewMotherCheckupDeliverySync {
         continue;
       }
 
-      final expectedDay =
-          dateOnly(deliveryDay.add(Duration(days: offset)));
+      final expectedDay = dateOnly(deliveryDay.add(Duration(days: offset)));
       final expectedMs = expectedDay.millisecondsSinceEpoch;
       final dateMs = _asInt(item['dateMs']) ?? 0;
       final basedOn = _asInt(item['basedOnDeliveryMs']);
@@ -142,162 +139,69 @@ abstract final class NewMotherCheckupDeliverySync {
   }
 }
 
-abstract final class _Cu {
-  static const bg = Color(0xFFF7F7F8);
-  static const card = Color(0xFFFFFFFF);
-  static const ink = Color(0xFF2C2C2E);
-  static const muted = Color(0xFF8E8E93);
-  static const pink = AppColors.magenta;
-  static const prepBg = Color(0xFFF3E8F5);
-  static const green = Color(0xFF2E9E6F);
-  static const greenSoft = Color(0xFFE8F6EF);
-  static const border = Color(0xFFE8E8EA);
-  static const segmentIdle = Color(0xFFF0F0F2);
+const _kBg = Color(0xFFFFF5F7);
+const _kBorder = Color(0xFFF0D5DE);
+const _kText = Color(0xFF2C2430);
+const _kMuted = Color(0xFF8A7A84);
+const _kMagenta = Color(0xFFC24D7F);
+const _kHero = 'assets/images/checkup_hero.jpg';
+const _kStethoscope = 'assets/images/checkup_icon_stethoscope.png';
+const _kClinic = 'assets/images/checkup_icon_clinic.png';
+const _kCalendar = 'assets/images/checkup_icon_calendar.png';
+const _kClock = 'assets/images/checkup_icon_clock.png';
+const _kNotes = 'assets/images/checkup_icon_notes.png';
+const _kBell = 'assets/images/checkup_icon_bell.png';
+const _kPencil = 'assets/images/checkup_icon_pencil.png';
+const _kTrash = 'assets/images/checkup_icon_trash.png';
+const _kDone = 'assets/images/checkup_icon_done.png';
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+String _formatTime(TimeOfDay t) {
+  final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+  final m = t.minute.toString().padLeft(2, '0');
+  final period = t.period == DayPeriod.am ? 'AM' : 'PM';
+  return '$h:$m $period';
 }
 
-class _CheckupType {
-  const _CheckupType({
-    required this.id,
-    required this.label,
-    required this.icon,
-  });
+String _shortDate(DateTime d) => '${_months[d.month - 1]} ${d.day}';
 
-  final String id;
-  final String label;
-  final IconData icon;
-}
+String _weekdayDate(DateTime d) =>
+    '${_weekdays[d.weekday - 1]}, ${_months[d.month - 1]} ${d.day}';
 
-class _GuideItem {
-  const _GuideItem({
-    required this.id,
-    required this.ageLabel,
-    required this.detail,
-    required this.typeId,
-    required this.defaultTitle,
-    required this.dayOffset,
-  });
-
-  final String id;
-  final String ageLabel;
-  final String detail;
-  final String typeId;
-  final String defaultTitle;
-  final int dayOffset;
-}
-
-abstract final class _BabyCatalog {
-  static const types = <_CheckupType>[
-    _CheckupType(
-      id: 'vaccination',
-      label: 'Vaccination',
-      icon: Icons.vaccines_outlined,
-    ),
-    _CheckupType(
-      id: 'growth',
-      label: 'Growth & Development',
-      icon: Icons.show_chart_rounded,
-    ),
-    _CheckupType(
-      id: 'well_baby',
-      label: 'Well-baby Visit',
-      icon: Icons.child_care_outlined,
-    ),
-    _CheckupType(
-      id: 'newborn',
-      label: 'Newborn Check',
-      icon: Icons.baby_changing_station_outlined,
-    ),
-    _CheckupType(
-      id: 'custom',
-      label: 'Other / Custom',
-      icon: Icons.medical_services_outlined,
-    ),
-  ];
-
-  static const guide = <_GuideItem>[
-    _GuideItem(
-      id: 'birth',
-      ageLabel: 'At Birth',
-      detail: 'Newborn check',
-      typeId: 'newborn',
-      defaultTitle: 'At Birth – Newborn Check',
-      dayOffset: 0,
-    ),
-    _GuideItem(
-      id: 'm1',
-      ageLabel: '1 Month',
-      detail: 'Growth & well-baby',
-      typeId: 'well_baby',
-      defaultTitle: '1 Month Checkup',
-      dayOffset: 30,
-    ),
-    _GuideItem(
-      id: 'm2',
-      ageLabel: '2 Months',
-      detail: 'Vaccines (DTaP, IPV, Hib…)',
-      typeId: 'vaccination',
-      defaultTitle: '2 Month Vaccines',
-      dayOffset: 60,
-    ),
-    _GuideItem(
-      id: 'm4',
-      ageLabel: '4 Months',
-      detail: 'Vaccines & growth',
-      typeId: 'vaccination',
-      defaultTitle: '4 Month Vaccines',
-      dayOffset: 120,
-    ),
-    _GuideItem(
-      id: 'm6',
-      ageLabel: '6 Months',
-      detail: 'Vaccines & development',
-      typeId: 'vaccination',
-      defaultTitle: '6 Month Vaccines',
-      dayOffset: 180,
-    ),
-    _GuideItem(
-      id: 'm9',
-      ageLabel: '9 Months',
-      detail: 'Growth & milestones',
-      typeId: 'growth',
-      defaultTitle: '9 Month Checkup',
-      dayOffset: 270,
-    ),
-    _GuideItem(
-      id: 'm12',
-      ageLabel: '12 Months',
-      detail: 'Vaccines & well-baby',
-      typeId: 'well_baby',
-      defaultTitle: '12 Month Checkup',
-      dayOffset: 365,
-    ),
-  ];
-
-  static _CheckupType byId(String id) =>
-      types.firstWhere((t) => t.id == id, orElse: () => types.first);
-
-  static _GuideItem? guideById(String? id) {
-    if (id == null || id.isEmpty) return null;
-    for (final g in guide) {
-      if (g.id == id) return g;
-    }
-    return null;
+String _iconFor(String title) {
+  final key = title.toLowerCase();
+  if (key.contains('pediatric') ||
+      key.contains('clinic') ||
+      key.contains('hospital') ||
+      (key.contains('visit') && !key.contains('growth'))) {
+    return _kClinic;
   }
+  return _kStethoscope;
+}
 
-  static _CheckupType? matchTitle(String title) {
-    final t = title.trim().toLowerCase();
-    if (t.contains('vaccine') || t.contains('vaccination')) {
-      return byId('vaccination');
-    }
-    if (t.contains('growth') || t.contains('development')) {
-      return byId('growth');
-    }
-    if (t.contains('newborn') || t.contains('at birth') || t.contains('birth')) {
-      return byId('newborn');
-    }
-    if (t.contains('well')) return byId('well_baby');
-    return null;
-  }
+String _typeIdFor(String title) {
+  final key = title.toLowerCase();
+  if (key.contains('growth')) return 'growth';
+  if (key.contains('newborn')) return 'newborn';
+  if (key.contains('vaccine')) return 'vaccination';
+  if (key.contains('pediatric') || key.contains('visit')) return 'well_baby';
+  return 'custom';
 }
 
 class _BabyCheckup {
@@ -314,6 +218,7 @@ class _BabyCheckup {
     this.guideId,
     this.prepDone = const {},
     this.reminderEnabled = true,
+    this.completedAtMs,
   });
 
   final String id;
@@ -328,6 +233,7 @@ class _BabyCheckup {
   final String? guideId;
   final Set<String> prepDone;
   final bool reminderEnabled;
+  final int? completedAtMs;
 
   bool get isScheduled => dateMs != null && dateMs! > 0;
 
@@ -344,37 +250,27 @@ class _BabyCheckup {
     return DateTime(date!.year, date!.month, date!.day, t.hour, t.minute);
   }
 
-  IconData get icon => _BabyCatalog.byId(typeId).icon;
-
-  static const defaultPrep = [
-    "Baby's health card / vaccine record",
-    'Previous reports (if any)',
-    'Ask about expected side effects',
-  ];
-
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'title': title,
-        'typeId': typeId,
-        'note': note,
-        'hospital': hospital,
-        'done': done,
-        if (dateMs != null) 'dateMs': dateMs,
-        if (hour != null) 'hour': hour,
-        if (minute != null) 'minute': minute,
-        'reminderEnabled': reminderEnabled && !done && isScheduled,
-        if (hour != null) 'reminderHour': hour,
-        if (minute != null) 'reminderMinute': minute,
-        if (guideId != null) 'guideId': guideId,
-        'kind': 'baby_checkup',
-        'prepDone': prepDone.toList(),
-      };
+    'id': id,
+    'title': title,
+    'typeId': typeId,
+    'note': note,
+    'hospital': hospital,
+    'done': done,
+    if (dateMs != null) 'dateMs': dateMs,
+    if (hour != null) 'hour': hour,
+    if (minute != null) 'minute': minute,
+    'reminderEnabled': reminderEnabled && !done && isScheduled,
+    if (hour != null) 'reminderHour': hour,
+    if (minute != null) 'reminderMinute': minute,
+    if (guideId != null) 'guideId': guideId,
+    if (completedAtMs != null) 'completedAtMs': completedAtMs,
+    'kind': 'baby_checkup',
+    'prepDone': prepDone.toList(),
+  };
 
   factory _BabyCheckup.fromMap(Map<String, dynamic> map) {
-    final title = map['title']?.toString() ?? 'Baby Checkup';
-    final typeId = map['typeId']?.toString() ??
-        _BabyCatalog.matchTitle(title)?.id ??
-        'well_baby';
+    final title = map['title']?.toString() ?? 'Baby checkup';
     final prepRaw = map['prepDone'];
     final prep = <String>{};
     if (prepRaw is List) {
@@ -386,12 +282,13 @@ class _BabyCheckup {
     return _BabyCheckup(
       id: map['id']?.toString() ?? '',
       title: title,
-      typeId: typeId,
+      typeId: map['typeId']?.toString() ?? _typeIdFor(title),
       done: map['done'] == true,
       dateMs: (map['dateMs'] as num?)?.toInt(),
       hour: (map['hour'] as num?)?.toInt(),
       minute: (map['minute'] as num?)?.toInt(),
-      hospital: map['hospital']?.toString() ??
+      hospital:
+          map['hospital']?.toString() ??
           map['place']?.toString() ??
           map['doctor']?.toString() ??
           '',
@@ -399,6 +296,7 @@ class _BabyCheckup {
       guideId: map['guideId']?.toString(),
       prepDone: prep,
       reminderEnabled: map['reminderEnabled'] != false,
+      completedAtMs: (map['completedAtMs'] as num?)?.toInt(),
     );
   }
 
@@ -411,9 +309,9 @@ class _BabyCheckup {
     int? minute,
     String? hospital,
     String? note,
-    String? guideId,
-    Set<String>? prepDone,
     bool? reminderEnabled,
+    int? completedAtMs,
+    bool clearCompletedAt = false,
   }) {
     return _BabyCheckup(
       id: id,
@@ -425,9 +323,12 @@ class _BabyCheckup {
       minute: minute ?? this.minute,
       hospital: hospital ?? this.hospital,
       note: note ?? this.note,
-      guideId: guideId ?? this.guideId,
-      prepDone: prepDone ?? this.prepDone,
+      guideId: guideId,
+      prepDone: prepDone,
       reminderEnabled: reminderEnabled ?? this.reminderEnabled,
+      completedAtMs: clearCompletedAt
+          ? null
+          : (completedAtMs ?? this.completedAtMs),
     );
   }
 }
@@ -450,20 +351,10 @@ class _NewMotherPostpartumCheckupScreenState
     extends State<NewMotherPostpartumCheckupScreen> {
   static const _journeyId = 'new_mother';
   static const _toolType = 'baby_checkups';
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
 
   bool _loading = true;
   bool _showUpcoming = true;
   List<_BabyCheckup> _items = const [];
-
-  DateTime get _deliveryDate {
-    final raw = DateTime.now()
-        .subtract(Duration(days: widget.daysPostpartum.clamp(0, 9999)));
-    return DateTime(raw.year, raw.month, raw.day);
-  }
 
   @override
   void initState() {
@@ -478,7 +369,6 @@ class _NewMotherPostpartumCheckupScreenState
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
     try {
       final maps = await UserRepository.instance.getProfileToolItems(
         journeyId: _journeyId,
@@ -491,11 +381,6 @@ class _NewMotherPostpartumCheckupScreenState
         if (c.id.isEmpty || c.title.trim().isEmpty) continue;
         items.add(c);
       }
-      items.sort((a, b) {
-        final aMs = a.dateTime?.millisecondsSinceEpoch ?? 0;
-        final bMs = b.dateTime?.millisecondsSinceEpoch ?? 0;
-        return aMs.compareTo(bMs);
-      });
       setState(() {
         _items = items;
         _loading = false;
@@ -507,13 +392,6 @@ class _NewMotherPostpartumCheckupScreenState
         _loading = false;
       });
     }
-  }
-
-  _BabyCheckup? _forGuide(String guideId) {
-    for (final item in _items) {
-      if (item.guideId == guideId) return item;
-    }
-    return null;
   }
 
   Future<bool> _persist(List<_BabyCheckup> next) async {
@@ -544,73 +422,23 @@ class _NewMotherPostpartumCheckupScreenState
   }
 
   List<_BabyCheckup> get _upcoming =>
-      _items.where((c) => !c.done).toList()
-        ..sort((a, b) {
-          final aMs = a.dateTime?.millisecondsSinceEpoch ?? 0;
-          final bMs = b.dateTime?.millisecondsSinceEpoch ?? 0;
-          return aMs.compareTo(bMs);
-        });
+      _items.where((c) => !c.done).toList()..sort((a, b) {
+        final aMs = a.dateTime?.millisecondsSinceEpoch ?? 0;
+        final bMs = b.dateTime?.millisecondsSinceEpoch ?? 0;
+        return aMs.compareTo(bMs);
+      });
 
   List<_BabyCheckup> get _completed =>
-      _items.where((c) => c.done).toList()
-        ..sort((a, b) {
-          final aMs = a.dateTime?.millisecondsSinceEpoch ?? 0;
-          final bMs = b.dateTime?.millisecondsSinceEpoch ?? 0;
-          return bMs.compareTo(aMs);
-        });
+      _items.where((c) => c.done).toList()..sort((a, b) {
+        final aMs = a.completedAtMs ?? a.dateTime?.millisecondsSinceEpoch ?? 0;
+        final bMs = b.completedAtMs ?? b.dateTime?.millisecondsSinceEpoch ?? 0;
+        return bMs.compareTo(aMs);
+      });
 
-  bool _guideDone(String guideId) =>
-      _items.any((c) => c.done && c.guideId == guideId);
-
-  String _formatDate(DateTime d) =>
-      '${d.day} ${_months[d.month - 1]} ${d.year}';
-
-  String _formatTime(TimeOfDay t) {
-    final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
-    final m = t.minute.toString().padLeft(2, '0');
-    final period = t.period == DayPeriod.am ? 'AM' : 'PM';
-    return '$h:$m $period';
-  }
-
-  String _cardSubtitle(_BabyCheckup c) {
-    final type = _BabyCatalog.byId(c.typeId).label;
-    final place = c.hospital.trim();
-    final when = _whenLabel(c);
-    if (place.isEmpty) return '$type · $when';
-    return '$type · $place\n$when';
-  }
-
-  String _whenLabel(_BabyCheckup c) {
-    if (c.date == null) return 'No date set';
-    final date = _formatDate(c.date!);
-    if (c.time == null) return date;
-    return '$date • ${_formatTime(c.time!)}';
-  }
-
-  DateTime _suggestedDateForGuide(_GuideItem g) {
-    final day = _deliveryDate.add(Duration(days: g.dayOffset));
-    final today = DateTime.now();
-    final todayOnly = DateTime(today.year, today.month, today.day);
-    if (day.isBefore(todayOnly)) return todayOnly;
-    return DateTime(day.year, day.month, day.day);
-  }
-
-  Future<void> _openAdd({
-    _BabyCheckup? existing,
-    _GuideItem? guide,
-    String? typeId,
-  }) async {
+  Future<void> _openAdd({_BabyCheckup? existing}) async {
     final result = await Navigator.of(context).push<_BabyCheckup>(
       MaterialPageRoute(
-        builder: (_) => _AddBabyCheckupScreen(
-          initial: existing,
-          presetTypeId: typeId ?? guide?.typeId,
-          presetTitle: guide?.defaultTitle,
-          presetGuideId: guide?.id,
-          suggestedDate: guide == null ? null : _suggestedDateForGuide(guide),
-          formatDate: _formatDate,
-          formatTime: _formatTime,
-        ),
+        builder: (_) => _AddBabyCheckupScreen(initial: existing),
       ),
     );
     if (result == null || !mounted) return;
@@ -622,48 +450,32 @@ class _NewMotherPostpartumCheckupScreenState
       next.add(result);
     }
     setState(() => _items = next);
-    final saved = await _persist(next);
-    if (!mounted || !saved) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(existing != null ? 'Checkup updated' : 'Checkup saved'),
-      ),
-    );
-  }
-
-  Future<void> _openGuide(_GuideItem guide) async {
-    final existing = _forGuide(guide.id);
-    if (existing != null) {
-      await _openDetails(existing);
-      return;
-    }
-    await _openAdd(guide: guide);
+    await _persist(next);
   }
 
   Future<void> _openDetails(_BabyCheckup item) async {
     final result = await Navigator.of(context).push<_DetailResult>(
       MaterialPageRoute(
-        builder: (_) => _BabyCheckupDetailsScreen(
-          checkup: item,
-          formatDate: _formatDate,
-          formatTime: _formatTime,
-        ),
+        builder: (_) => _BabyCheckupDetailsScreen(checkup: item),
       ),
     );
     if (result == null || !mounted) return;
 
     var next = List<_BabyCheckup>.from(_items);
-    final i = next.indexWhere((e) => e.id == result.checkup.id);
-    if (i >= 0) {
-      next[i] = result.checkup;
+    if (result.deleted) {
+      next.removeWhere((e) => e.id == result.checkup.id);
     } else {
-      next.add(result.checkup);
+      final i = next.indexWhere((e) => e.id == result.checkup.id);
+      if (i >= 0) {
+        next[i] = result.checkup;
+      } else {
+        next.add(result.checkup);
+      }
     }
 
     setState(() {
       _items = next;
-      if (result.checkup.done) _showUpcoming = false;
+      if (!result.deleted && result.checkup.done) _showUpcoming = false;
     });
     final saved = await _persist(next);
     if (!saved || !mounted) return;
@@ -678,190 +490,215 @@ class _NewMotherPostpartumCheckupScreenState
     final upcoming = _upcoming;
     final completed = _completed;
     final list = _showUpcoming ? upcoming : completed;
+    final next = upcoming.isEmpty ? null : upcoming.first;
 
     return Scaffold(
-      backgroundColor: _Cu.bg,
-      appBar: AppBar(
-        backgroundColor: _Cu.bg,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 18,
-                          color: _Cu.ink,
-          ),
-        ),
-        title: const Text(
-          'Baby Checkups',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: _Cu.ink,
-          ),
-        ),
-        centerTitle: true,
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: _Cu.pink))
-          : Column(
-              children: [
-                if (upcoming.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                      decoration: BoxDecoration(
-                        color: _Cu.pink.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Text(
-                        'Next: ${upcoming.first.title}\n${_whenLabel(upcoming.first)}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          height: 1.35,
-                          fontWeight: FontWeight.w800,
-                          color: _Cu.ink,
-                        ),
-                      ),
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            const _CheckupHeader(title: 'Baby checkups'),
+            Expanded(
+              child: RefreshIndicator(
+                color: _kMagenta,
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  children: [
+                    _NextCheckupCard(checkup: next),
+                    const SizedBox(height: 16),
+                    _SegmentTabs(
+                      showUpcoming: _showUpcoming,
+                      onChanged: (v) => setState(() => _showUpcoming = v),
                     ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                  child: _SegmentTabs(
-                    upcomingCount: upcoming.length,
-                    completedCount: completed.length,
-                    showUpcoming: _showUpcoming,
-                    onChanged: (v) => setState(() => _showUpcoming = v),
-                    ),
-                  ),
-                  Expanded(
-                    child: RefreshIndicator(
-                      color: _Cu.pink,
-                      onRefresh: _load,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                          parent: BouncingScrollPhysics(),
+                    const SizedBox(height: 14),
+                    if (_loading)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: CircularProgressIndicator(color: _kMagenta),
                         ),
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
-                        children: [
-                        if (list.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 28),
-                            child: Center(
-                              child: Text(
-                                _showUpcoming
-                                    ? 'No upcoming baby checkups yet.\nTap + Add Checkup to schedule one.'
-                                    : 'No completed checkups yet.',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  height: 1.4,
-                                  fontWeight: FontWeight.w500,
-                                  color: _Cu.muted,
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          for (final item in list) ...[
-                            _AppointmentCard(
-                              title: item.title,
-                              whenLabel: _cardSubtitle(item),
-                              icon: item.icon,
-                              completed: item.done,
-                              onTap: () => _openDetails(item),
-                            ),
-                            const SizedBox(height: 10),
-                          ],
-                        if (_showUpcoming) ...[
-                          const SizedBox(height: 18),
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.info_outline_rounded,
-                                size: 18,
-                                color: _Cu.pink,
-                              ),
-                              SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  'Common Baby Checkups (0–12 Months)',
-                            style: TextStyle(
-                                    fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                              color: _Cu.ink,
-                            ),
+                      )
+                    else if (list.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 28),
+                        child: Text(
+                          _showUpcoming
+                              ? 'No upcoming checkups yet.'
+                              : 'No completed checkups yet.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: _kMuted,
                           ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          _GuideTimeline(
-                            items: _BabyCatalog.guide,
-                            isDone: _guideDone,
-                            isSaved: (id) => _forGuide(id) != null,
-                            captionFor: (g) {
-                              final saved = _forGuide(g.id);
-                              final when = saved?.date ?? _suggestedDateForGuide(g);
-                              final state = saved == null
-                                  ? 'Tap to add'
-                                  : saved.done
-                                      ? 'Done'
-                                      : 'Saved';
-                              return '$state · ${_formatDate(when)} · ${g.detail}';
-                            },
-                            onTap: _openGuide,
-                          ),
-                        ],
+                        ),
+                      )
+                    else
+                      for (final item in list) ...[
+                        _CheckupRow(
+                          checkup: item,
+                          onTap: () => _openDetails(item),
+                        ),
+                        const SizedBox(height: 10),
                       ],
+                  ],
+                ),
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 54,
+                  child: FilledButton.icon(
+                    onPressed: () => _openAdd(),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text(
+                      'Add checkup',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _kMagenta,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(28),
+                      ),
                     ),
                   ),
                 ),
-              ],
-            ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: FilledButton(
-              onPressed: () => _openAdd(),
-              style: FilledButton.styleFrom(
-                backgroundColor: _Cu.pink,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(26),
-                ),
-              ),
-              child: const Text(
-                '+ Add Checkup',
-                            style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _SegmentTabs extends StatelessWidget {
-  const _SegmentTabs({
-    required this.upcomingCount,
-    required this.completedCount,
-    required this.showUpcoming,
-    required this.onChanged,
-  });
+class _CheckupHeader extends StatelessWidget {
+  const _CheckupHeader({required this.title, this.trailing});
 
-  final int upcomingCount;
-  final int completedCount;
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+      child: SizedBox(
+        height: 48,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: _kText,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  size: 18,
+                  color: _kText,
+                ),
+              ),
+            ),
+            if (trailing != null)
+              Align(alignment: Alignment.centerRight, child: trailing),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NextCheckupCard extends StatelessWidget {
+  const _NextCheckupCard({required this.checkup});
+
+  final _BabyCheckup? checkup;
+
+  @override
+  Widget build(BuildContext context) {
+    final date = checkup?.date;
+    final time = checkup?.time;
+    final when = date == null
+        ? 'No upcoming checkup'
+        : '${_weekdayDate(date)}${time == null ? '' : ' · ${_formatTime(time)}'}';
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Row(
+        children: [
+          Image.asset(_kHero, width: 108, height: 108, fit: BoxFit.contain),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Next checkup',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _kMuted,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  checkup?.title ?? 'None scheduled',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: _kText,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Image.asset(_kCalendar, width: 16, height: 16),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        when,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _kText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SegmentTabs extends StatelessWidget {
+  const _SegmentTabs({required this.showUpcoming, required this.onChanged});
+
   final bool showUpcoming;
   final ValueChanged<bool> onChanged;
 
@@ -870,21 +707,21 @@ class _SegmentTabs extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: _Cu.segmentIdle,
-        borderRadius: BorderRadius.circular(28),
+        color: const Color(0xFFF8E8EE),
+        borderRadius: BorderRadius.circular(24),
       ),
       child: Row(
         children: [
           Expanded(
             child: _SegChip(
-              label: 'Upcoming ($upcomingCount)',
+              label: 'Upcoming',
               selected: showUpcoming,
               onTap: () => onChanged(true),
             ),
           ),
           Expanded(
             child: _SegChip(
-              label: 'Completed ($completedCount)',
+              label: 'Completed',
               selected: !showUpcoming,
               onTap: () => onChanged(false),
             ),
@@ -908,109 +745,100 @@ class _SegChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? _Cu.pink : Colors.transparent,
-      borderRadius: BorderRadius.circular(24),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: selected ? Colors.white : _Cu.muted,
-            ),
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? _kMagenta : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: selected ? Colors.white : _kText,
           ),
-              ),
+        ),
       ),
     );
   }
 }
 
-class _AppointmentCard extends StatelessWidget {
-  const _AppointmentCard({
-    required this.title,
-    required this.whenLabel,
-    required this.icon,
-    required this.completed,
-    required this.onTap,
-  });
+class _CheckupRow extends StatelessWidget {
+  const _CheckupRow({required this.checkup, required this.onTap});
 
-  final String title;
-  final String whenLabel;
-  final IconData icon;
-  final bool completed;
+  final _BabyCheckup checkup;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final accent = completed ? _Cu.green : _Cu.pink;
-    final bg = completed ? _Cu.greenSoft : _Cu.card;
+    final date = checkup.date;
+    final time = checkup.time;
+    final completedAt = checkup.completedAtMs == null
+        ? date
+        : DateTime.fromMillisecondsSinceEpoch(checkup.completedAtMs!);
+    final subtitle = checkup.done
+        ? 'Completed on ${completedAt == null ? '—' : _shortDate(completedAt)}'
+        : date == null
+        ? 'No date set'
+        : '${_shortDate(date)}${time == null ? '' : ' · ${_formatTime(time)}'}';
+
     return Material(
-      color: bg,
+      color: Colors.white,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
-            child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
-              decoration: BoxDecoration(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: completed
-                  ? _Cu.green.withValues(alpha: 0.22)
-                  : _Cu.border,
-            ),
+            border: Border.all(color: _kBorder),
           ),
           child: Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  completed ? Icons.check_rounded : icon,
-                  color: accent,
-                  size: 22,
-                ),
-              ),
+              Image.asset(_iconFor(checkup.title), width: 32, height: 32),
               const SizedBox(width: 12),
               Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      checkup.title,
                       style: const TextStyle(
                         fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: _Cu.ink,
-                        ),
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
                       ),
-                    const SizedBox(height: 3),
-                      Text(
-                      whenLabel,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: _Cu.muted,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        if (checkup.done)
+                          Image.asset(_kDone, width: 14, height: 14)
+                        else
+                          Image.asset(_kCalendar, width: 14, height: 14),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            subtitle,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _kMuted,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ),
-              const Icon(Icons.chevron_right_rounded, color: _Cu.muted),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: _kMuted),
             ],
           ),
         ),
@@ -1019,213 +847,39 @@ class _AppointmentCard extends StatelessWidget {
   }
 }
 
-class _GuideTimeline extends StatelessWidget {
-  const _GuideTimeline({
-    required this.items,
-    required this.isDone,
-    required this.isSaved,
-    required this.captionFor,
-    required this.onTap,
-  });
-
-  final List<_GuideItem> items;
-  final bool Function(String id) isDone;
-  final bool Function(String id) isSaved;
-  final String Function(_GuideItem item) captionFor;
-  final ValueChanged<_GuideItem> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
-      decoration: BoxDecoration(
-        color: _Cu.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _Cu.border),
-      ),
-      child: Column(
-        children: [
-          for (var i = 0; i < items.length; i++)
-            _GuideRow(
-              item: items[i],
-              done: isDone(items[i].id),
-              saved: isSaved(items[i].id),
-              caption: captionFor(items[i]),
-              isLast: i == items.length - 1,
-              onTap: () => onTap(items[i]),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GuideRow extends StatelessWidget {
-  const _GuideRow({
-    required this.item,
-    required this.done,
-    required this.saved,
-    required this.caption,
-    required this.isLast,
-    required this.onTap,
-  });
-
-  final _GuideItem item;
-  final bool done;
-  final bool saved;
-  final String caption;
-  final bool isLast;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 22,
-              child: Column(
-                children: [
-                  Container(
-                    width: 12,
-                    height: 12,
-      decoration: BoxDecoration(
-                      color: done ? _Cu.green : _Cu.pink,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-        boxShadow: [
-          BoxShadow(
-                          color: (done ? _Cu.green : _Cu.pink)
-                              .withValues(alpha: 0.35),
-                          blurRadius: 4,
-          ),
-        ],
-      ),
-                  ),
-                  if (!isLast)
-                    Expanded(
-                      child: Container(
-                        width: 2,
-                        margin: const EdgeInsets.symmetric(vertical: 2),
-                        color: _Cu.pink.withValues(alpha: 0.28),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-              Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(bottom: isLast ? 4 : 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.ageLabel,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: done ? _Cu.muted : _Cu.ink,
-                        decoration: done ? TextDecoration.lineThrough : null,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      caption,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: _Cu.muted,
-                      ),
-                    ),
-                  ],
-                        ),
-                      ),
-                    ),
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(
-                done
-                    ? Icons.check_circle_rounded
-                    : saved
-                        ? Icons.chevron_right_rounded
-                        : Icons.add_circle_outline,
-                size: 18,
-                color: done ? _Cu.green : _Cu.pink,
-                ),
-              ),
-            ],
-          ),
-      ),
-    );
-  }
-}
-
-// ─── Add / Edit ─────────────────────────────────────────────────────────────
-
 class _AddBabyCheckupScreen extends StatefulWidget {
-  const _AddBabyCheckupScreen({
-    required this.formatDate,
-    required this.formatTime,
-    this.initial,
-    this.presetTypeId,
-    this.presetTitle,
-    this.presetGuideId,
-    this.suggestedDate,
-  });
+  const _AddBabyCheckupScreen({this.initial});
 
   final _BabyCheckup? initial;
-  final String? presetTypeId;
-  final String? presetTitle;
-  final String? presetGuideId;
-  final DateTime? suggestedDate;
-  final String Function(DateTime) formatDate;
-  final String Function(TimeOfDay) formatTime;
 
   @override
   State<_AddBabyCheckupScreen> createState() => _AddBabyCheckupScreenState();
 }
 
 class _AddBabyCheckupScreenState extends State<_AddBabyCheckupScreen> {
-  late String _typeId;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _clinicCtrl;
+  late final TextEditingController _notesCtrl;
   late DateTime _date;
   late TimeOfDay _time;
-  late final TextEditingController _hospitalCtrl;
-  late final TextEditingController _notesCtrl;
-  late String _title;
-  String? _guideId;
-
-  bool get _editing => widget.initial != null;
+  late bool _reminder;
 
   @override
   void initState() {
     super.initState();
-    final i = widget.initial;
-    _typeId = i?.typeId ?? widget.presetTypeId ?? 'vaccination';
-    if (!_BabyCatalog.types.any((t) => t.id == _typeId)) {
-      _typeId = 'vaccination';
-    }
-    _title = i?.title ??
-        widget.presetTitle ??
-        _BabyCatalog.byId(_typeId).label;
-    _guideId = i?.guideId ?? widget.presetGuideId;
-    final now = DateTime.now();
-    _date = i?.date ??
-        widget.suggestedDate ??
-        DateTime(now.year, now.month, now.day);
-    _time = i?.time ?? const TimeOfDay(hour: 10, minute: 0);
-    _hospitalCtrl = TextEditingController(text: i?.hospital ?? '');
-    _notesCtrl = TextEditingController(text: i?.note ?? '');
-    _notesCtrl.addListener(() => setState(() {}));
+    final initial = widget.initial;
+    _titleCtrl = TextEditingController(text: initial?.title ?? '');
+    _clinicCtrl = TextEditingController(text: initial?.hospital ?? '');
+    _notesCtrl = TextEditingController(text: initial?.note ?? '');
+    _date = initial?.date ?? DateTime.now();
+    _time = initial?.time ?? const TimeOfDay(hour: 10, minute: 0);
+    _reminder = initial?.reminderEnabled ?? true;
   }
 
   @override
   void dispose() {
-    _hospitalCtrl.dispose();
+    _titleCtrl.dispose();
+    _clinicCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
@@ -1234,265 +888,171 @@ class _AddBabyCheckupScreenState extends State<_AddBabyCheckupScreen> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _date,
-      firstDate: DateTime.now().subtract(const Duration(days: 60)),
-      lastDate: DateTime.now().add(const Duration(days: 500)),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: _Cu.pink,
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: _Cu.ink,
-            ),
-          ),
-          child: child!,
-        );
-      },
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now().add(const Duration(days: 730)),
     );
-    if (picked != null) setState(() => _date = picked);
+    if (picked == null) return;
+    setState(() => _date = picked);
   }
 
   Future<void> _pickTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: _time,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: _Cu.pink,
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: _Cu.ink,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-    if (picked != null) setState(() => _time = picked);
-  }
-
-  void _onTypeChanged(String? v) {
-    if (v == null) return;
-    setState(() {
-      _typeId = v;
-      // Keep guide title if coming from timeline; otherwise sync label.
-      if (_guideId == null || widget.initial != null) {
-        if (widget.presetTitle == null || widget.initial != null) {
-          if (widget.initial == null) {
-            _title = _BabyCatalog.byId(v).label;
-          }
-        }
-      }
-    });
+    final picked = await showTimePicker(context: context, initialTime: _time);
+    if (picked == null) return;
+    setState(() => _time = picked);
   }
 
   void _save() {
-    final type = _BabyCatalog.byId(_typeId);
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add a checkup title to save'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final day = DateTime(_date.year, _date.month, _date.day);
-    final title = (_title.trim().isEmpty) ? type.label : _title.trim();
-    final saved = _BabyCheckup(
-      id: widget.initial?.id ??
-          'baby_cu_${DateTime.now().millisecondsSinceEpoch}',
-      title: title,
-      typeId: _typeId,
-      done: widget.initial?.done ?? false,
-      dateMs: day.millisecondsSinceEpoch,
-      hour: _time.hour,
-      minute: _time.minute,
-      hospital: _hospitalCtrl.text.trim(),
-      note: _notesCtrl.text.trim(),
-      guideId: _guideId,
-      prepDone: widget.initial?.prepDone ?? {},
-      reminderEnabled: true,
+    Navigator.of(context).pop(
+      _BabyCheckup(
+        id:
+            widget.initial?.id ??
+            'baby_cu_${DateTime.now().millisecondsSinceEpoch}',
+        title: title,
+        typeId: _typeIdFor(title),
+        done: widget.initial?.done ?? false,
+        dateMs: day.millisecondsSinceEpoch,
+        hour: _time.hour,
+        minute: _time.minute,
+        hospital: _clinicCtrl.text.trim(),
+        note: _notesCtrl.text.trim(),
+        guideId: widget.initial?.guideId,
+        prepDone: widget.initial?.prepDone ?? {},
+        reminderEnabled: _reminder,
+        completedAtMs: widget.initial?.completedAtMs,
+      ),
     );
-    Navigator.of(context).pop(saved);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _Cu.bg,
-      appBar: AppBar(
-        backgroundColor: _Cu.bg,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 18,
-            color: _Cu.ink,
-          ),
-        ),
-        title: Text(
-          _editing ? 'Edit Baby Checkup' : 'Add Baby Checkup',
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: _Cu.ink,
-          ),
-        ),
-        centerTitle: true,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-          const _FieldLabel('Checkup Type *'),
-          const SizedBox(height: 8),
-          _FormTile(
-            icon: _BabyCatalog.byId(_typeId).icon,
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _typeId,
-                isExpanded: true,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                items: [
-                  for (final t in _BabyCatalog.types)
-                    DropdownMenuItem(
-                      value: t.id,
-                      child: Text(
-                        t.label,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: _Cu.ink,
-                        ),
-                      ),
-                    ),
-                ],
-                onChanged: _onTypeChanged,
-              ),
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _CheckupHeader(
+              title: widget.initial == null ? 'Add checkup' : 'Edit checkup',
             ),
-          ),
-          const SizedBox(height: 16),
-          const _FieldLabel('Date *'),
-          const SizedBox(height: 8),
-          _FormTile(
-            icon: Icons.calendar_month_rounded,
-            onTap: _pickDate,
-                        child: Text(
-              widget.formatDate(_date),
-                          style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: _Cu.ink,
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                children: [
+                  const _FieldLabel('Checkup title'),
+                  const SizedBox(height: 8),
+                  _TextBox(controller: _titleCtrl, hint: 'Growth checkup'),
+                  const SizedBox(height: 16),
+                  const _FieldLabel('Date'),
+                  const SizedBox(height: 8),
+                  _PickerTile(
+                    icon: _kCalendar,
+                    value: _weekdayDate(_date),
+                    onTap: _pickDate,
+                  ),
+                  const SizedBox(height: 16),
+                  const _FieldLabel('Time'),
+                  const SizedBox(height: 8),
+                  _PickerTile(
+                    icon: _kClock,
+                    value: _formatTime(_time),
+                    onTap: _pickTime,
+                  ),
+                  const SizedBox(height: 16),
+                  const _FieldLabel('Doctor or clinic (optional)'),
+                  const SizedBox(height: 8),
+                  _TextBox(
+                    controller: _clinicCtrl,
+                    hint: "E.g., Children's Clinic",
+                    icon: _kClinic,
+                  ),
+                  const SizedBox(height: 16),
+                  const _FieldLabel('Notes (optional)'),
+                  const SizedBox(height: 8),
+                  _TextBox(
+                    controller: _notesCtrl,
+                    hint: "E.g., Bring baby's records",
+                    icon: _kNotes,
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: _kBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Image.asset(_kBell, width: 22, height: 22),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'Reminder',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: _kText,
+                            ),
                           ),
                         ),
-                      ),
-          const SizedBox(height: 16),
-          const _FieldLabel('Time *'),
-          const SizedBox(height: 8),
-          _FormTile(
-            icon: Icons.access_time_rounded,
-            onTap: _pickTime,
-            child: Text(
-              widget.formatTime(_time),
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: _Cu.ink,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const _FieldLabel('Doctor / Hospital (optional)'),
-          const SizedBox(height: 8),
-          _FormTile(
-            icon: Icons.local_hospital_outlined,
-            child: TextField(
-              controller: _hospitalCtrl,
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                hintText: 'Kids Care Clinic',
-                hintStyle: TextStyle(
-                  color: _Cu.muted,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: _Cu.ink,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const _FieldLabel('Notes (optional)'),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-            decoration: BoxDecoration(
-              color: _Cu.card,
-                            borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: _Cu.border),
-            ),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _notesCtrl,
-                  maxLines: 4,
-                  maxLength: 200,
-                  maxLengthEnforcement: MaxLengthEnforcement.enforced,
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    hintText: 'Add a short note…',
-                    hintStyle: TextStyle(
-                      color: _Cu.muted,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    counterText: '',
-                  ),
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w500,
-                    color: _Cu.ink,
-                    height: 1.35,
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    '${_notesCtrl.text.length}/200',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: _Cu.muted,
-                      ),
+                        Switch(
+                          value: _reminder,
+                          activeThumbColor: Colors.white,
+                          activeTrackColor: _kMagenta,
+                          onChanged: (v) => setState(() => _reminder = v),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-                width: double.infinity,
-            height: 52,
-            child: FilledButton(
-              onPressed: _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: _Cu.pink,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(26),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 54,
+                  child: FilledButton.icon(
+                    onPressed: _save,
+                    icon: ColorFiltered(
+                      colorFilter: const ColorFilter.mode(
+                        Colors.white,
+                        BlendMode.srcIn,
+                      ),
+                      child: Image.asset(_kCalendar, width: 20, height: 20),
                     ),
-                  ),
-                  child: Text(
-                _editing ? 'Save Changes' : 'Save Checkup',
-                    style: const TextStyle(
-                  fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
+                    label: const Text(
+                      'Save checkup',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _kMagenta,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(28),
+                      ),
                     ),
                   ),
                 ),
               ),
+            ),
+          ],
         ),
       ),
     );
@@ -1501,6 +1061,7 @@ class _AddBabyCheckupScreenState extends State<_AddBabyCheckupScreen> {
 
 class _FieldLabel extends StatelessWidget {
   const _FieldLabel(this.text);
+
   final String text;
 
   @override
@@ -1508,386 +1069,336 @@ class _FieldLabel extends StatelessWidget {
     return Text(
       text,
       style: const TextStyle(
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: FontWeight.w700,
-        color: _Cu.ink,
+        color: _kText,
       ),
     );
   }
 }
 
-class _FormTile extends StatelessWidget {
-  const _FormTile({
-    required this.icon,
-    required this.child,
-    this.onTap,
-  });
+class _TextBox extends StatelessWidget {
+  const _TextBox({required this.controller, required this.hint, this.icon});
 
-  final IconData icon;
-  final Widget child;
-  final VoidCallback? onTap;
+  final TextEditingController controller;
+  final String hint;
+  final String? icon;
 
   @override
   Widget build(BuildContext context) {
-    final content = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      constraints: const BoxConstraints(minHeight: 52),
+    return Container(
       decoration: BoxDecoration(
-        color: _Cu.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _Cu.border),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kBorder),
       ),
-      child: Row(
-        children: [
-          Icon(icon, color: _Cu.pink, size: 22),
-          const SizedBox(width: 10),
-          Expanded(child: child),
-        ],
-      ),
-    );
-    if (onTap == null) return content;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: content,
+      child: TextField(
+        controller: controller,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: _kMuted),
+          prefixIcon: icon == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Image.asset(icon!, width: 20, height: 20),
+                ),
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        ),
       ),
     );
   }
 }
 
-// ─── Details ────────────────────────────────────────────────────────────────
+class _PickerTile extends StatelessWidget {
+  const _PickerTile({
+    required this.icon,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              Image.asset(icon, width: 22, height: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: _kText,
+                  ),
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: _kMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _DetailResult {
   const _DetailResult({
     required this.checkup,
     this.openedEditor = false,
+    this.deleted = false,
   });
 
   final _BabyCheckup checkup;
   final bool openedEditor;
+  final bool deleted;
 }
 
-class _BabyCheckupDetailsScreen extends StatefulWidget {
-  const _BabyCheckupDetailsScreen({
-    required this.checkup,
-    required this.formatDate,
-    required this.formatTime,
-  });
+class _BabyCheckupDetailsScreen extends StatelessWidget {
+  const _BabyCheckupDetailsScreen({required this.checkup});
 
   final _BabyCheckup checkup;
-  final String Function(DateTime) formatDate;
-  final String Function(TimeOfDay) formatTime;
-
-  @override
-  State<_BabyCheckupDetailsScreen> createState() =>
-      _BabyCheckupDetailsScreenState();
-}
-
-class _BabyCheckupDetailsScreenState extends State<_BabyCheckupDetailsScreen> {
-  late _BabyCheckup _checkup;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkup = widget.checkup;
-  }
-
-  String get _whenLabel {
-    if (_checkup.date == null) return 'No date set';
-    final date = widget.formatDate(_checkup.date!);
-    if (_checkup.time == null) return date;
-    return '$date • ${widget.formatTime(_checkup.time!)}';
-  }
-
-  void _togglePrep(String item) {
-    final next = Set<String>.from(_checkup.prepDone);
-    if (next.contains(item)) {
-      next.remove(item);
-    } else {
-      next.add(item);
-    }
-    setState(() => _checkup = _checkup.copyWith(prepDone: next));
-  }
-
-  Future<void> _confirmDone() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.45),
-      builder: (context) => const _MarkDoneDialog(),
-    );
-    if (ok != true || !mounted) return;
-    Navigator.of(context).pop(
-      _DetailResult(checkup: _checkup.copyWith(done: true)),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
-    final upcoming = !_checkup.done;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        Navigator.of(context).pop(_DetailResult(checkup: _checkup));
-      },
-      child: Scaffold(
-        backgroundColor: _Cu.bg,
-        appBar: AppBar(
-          backgroundColor: _Cu.bg,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          leading: IconButton(
-            onPressed: () =>
-                Navigator.of(context).pop(_DetailResult(checkup: _checkup)),
-            icon: const Icon(
-              Icons.arrow_back_ios_new_rounded,
-              size: 18,
-              color: _Cu.ink,
-            ),
-          ),
-          title: const Text(
-            'Checkup Details',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: _Cu.ink,
-            ),
-          ),
-          centerTitle: true,
-        ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    final date = checkup.date;
+    final time = checkup.time;
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
           children: [
-                  Container(
-              padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                color: _Cu.card,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: _Cu.border),
+            _CheckupHeader(
+              title: 'Checkup details',
+              trailing: PopupMenuButton<String>(
+                icon: const Icon(Icons.more_horiz_rounded, color: _kText),
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    Navigator.of(
+                      context,
+                    ).pop(_DetailResult(checkup: checkup, openedEditor: true));
+                  } else if (value == 'delete') {
+                    Navigator.of(
+                      context,
+                    ).pop(_DetailResult(checkup: checkup, deleted: true));
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit checkup')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete checkup')),
+                ],
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                  decoration: BoxDecoration(
-                      color: _Cu.pink.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: Image.asset(
+                      _iconFor(checkup.title),
+                      width: 56,
+                      height: 56,
+                    ),
                   ),
-                    child: Icon(_checkup.icon, color: _Cu.pink),
+                  const SizedBox(height: 12),
+                  Text(
+                    checkup.title,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
                   ),
-                  const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                          _checkup.title,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: _Cu.ink,
-                          ),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: checkup.done
+                            ? const Color(0xFFE8F6EF)
+                            : const Color(0xFFF8E4EC),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        checkup.done ? 'Completed' : 'Upcoming',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: checkup.done
+                              ? const Color(0xFF2E9E6F)
+                              : _kMagenta,
                         ),
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: upcoming
-                                ? _Cu.pink.withValues(alpha: 0.12)
-                                : _Cu.greenSoft,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            upcoming ? 'Upcoming' : 'Completed',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: upcoming ? _Cu.pink : _Cu.green,
-                            ),
-                          ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: _kBorder),
+                    ),
+                    child: Column(
+                      children: [
+                        _DetailLine(
+                          icon: _kCalendar,
+                          label: 'Date',
+                          value: date == null ? 'Not set' : _weekdayDate(date),
+                        ),
+                        const Divider(height: 1, color: _kBorder),
+                        _DetailLine(
+                          icon: _kClock,
+                          label: 'Time',
+                          value: time == null ? 'Not set' : _formatTime(time),
+                        ),
+                        const Divider(height: 1, color: _kBorder),
+                        _DetailLine(
+                          icon: _kClinic,
+                          label: 'Clinic',
+                          value: checkup.hospital.isEmpty
+                              ? 'Not added'
+                              : checkup.hospital,
+                        ),
+                        const Divider(height: 1, color: _kBorder),
+                        _DetailLine(
+                          icon: _kNotes,
+                          label: 'Notes',
+                          value: checkup.note.isEmpty
+                              ? 'No notes'
+                              : checkup.note,
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 18),
+                  if (!checkup.done)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: FilledButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).pop(
+                            _DetailResult(
+                              checkup: checkup.copyWith(
+                                done: true,
+                                reminderEnabled: false,
+                                completedAtMs:
+                                    DateTime.now().millisecondsSinceEpoch,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.check_circle_outline_rounded),
+                        label: const Text(
+                          'Mark as done',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _kMagenta,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(28),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  _OutlineAction(
+                    icon: _kPencil,
+                    label: 'Edit checkup',
+                    color: _kText,
+                    onTap: () {
+                      Navigator.of(context).pop(
+                        _DetailResult(checkup: checkup, openedEditor: true),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _OutlineAction(
+                    icon: _kTrash,
+                    label: 'Delete checkup',
+                    color: _kMagenta,
+                    onTap: () {
+                      Navigator.of(
+                        context,
+                      ).pop(_DetailResult(checkup: checkup, deleted: true));
+                    },
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-            _InfoRow(
-              icon: Icons.calendar_month_rounded,
-              label: 'Date & Time',
-              value: _whenLabel,
-            ),
-            const SizedBox(height: 10),
-            _InfoRow(
-              icon: Icons.local_hospital_outlined,
-              label: 'Doctor / Hospital',
-              value: _checkup.hospital.isEmpty
-                  ? 'Not added'
-                  : _checkup.hospital,
-            ),
-            const SizedBox(height: 10),
-            _InfoRow(
-              icon: Icons.notes_rounded,
-              label: 'Notes',
-              value: _checkup.note.isEmpty ? 'No notes' : _checkup.note,
-            ),
-            if (upcoming) ...[
-              const SizedBox(height: 18),
-              Container(
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-                            decoration: BoxDecoration(
-                  color: _Cu.prepBg,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'To Take / Remember',
-                              style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: _Cu.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    for (final item in _BabyCheckup.defaultPrep)
-                      _PrepTile(
-                        label: item,
-                        checked: _checkup.prepDone.contains(item),
-                        onTap: () => _togglePrep(item),
-                      ),
-                  ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: upcoming
-                ? Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).pop(
-                              _DetailResult(
-                                checkup: _checkup,
-                                openedEditor: true,
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: const Text('Edit'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _Cu.ink,
-                            side: const BorderSide(color: _Cu.border),
-                            backgroundColor: _Cu.card,
-                            minimumSize: const Size.fromHeight(50),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _confirmDone,
-                          icon: const Icon(Icons.check_rounded, size: 18),
-                          label: const Text('Mark as Done'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _Cu.pink,
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size.fromHeight(50),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-          ),
-        ],
-                  )
-                : OutlinedButton(
-                    onPressed: () => Navigator.of(context)
-                        .pop(_DetailResult(checkup: _checkup)),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _Cu.ink,
-                      side: const BorderSide(color: _Cu.border),
-                      backgroundColor: _Cu.card,
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: const Text('Close'),
-                  ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
+class _DetailLine extends StatelessWidget {
+  const _DetailLine({
     required this.icon,
     required this.label,
     required this.value,
   });
 
-  final IconData icon;
+  final String icon;
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-        color: _Cu.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _Cu.border),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: _Cu.pink, size: 22),
+          Image.asset(icon, width: 20, height: 20),
+          const SizedBox(width: 10),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
+              color: _kText,
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-            Text(
-              label,
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
               style: const TextStyle(
-                    fontSize: 12,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
-                    color: _Cu.muted,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                color: _Cu.ink,
-                    height: 1.3,
+                color: _kText,
               ),
             ),
-          ],
-        ),
           ),
         ],
       ),
@@ -1895,139 +1406,40 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-class _PrepTile extends StatelessWidget {
-  const _PrepTile({
+class _OutlineAction extends StatelessWidget {
+  const _OutlineAction({
+    required this.icon,
     required this.label,
-    required this.checked,
+    required this.color,
     required this.onTap,
   });
 
+  final String icon;
   final String label;
-  final bool checked;
+  final Color color;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-            Icon(
-              checked
-                  ? Icons.check_box_rounded
-                  : Icons.check_box_outline_blank_rounded,
-              color: _Cu.pink,
-              size: 22,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-            child: Text(
-                label,
-              style: TextStyle(
-                  fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                  color: checked ? _Cu.muted : _Cu.ink,
-                  decoration: checked ? TextDecoration.lineThrough : null,
-              ),
-            ),
+    return SizedBox(
+      width: double.infinity,
+      height: 50,
+      child: OutlinedButton.icon(
+        onPressed: onTap,
+        icon: Image.asset(icon, width: 18, height: 18),
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: color,
           ),
-          ],
         ),
-      ),
-    );
-  }
-}
-
-class _MarkDoneDialog extends StatelessWidget {
-  const _MarkDoneDialog();
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 26, 22, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: const BoxDecoration(
-                color: _Cu.pink,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.check_rounded,
-                color: Colors.white,
-                size: 34,
-              ),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Mark this checkup as Done?',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: _Cu.ink,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              "It will be moved to Completed and saved in your baby's health record.",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.4,
-                fontWeight: FontWeight.w500,
-                color: _Cu.muted,
-              ),
-            ),
-            const SizedBox(height: 22),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _Cu.pink,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: const Text(
-                  'Yes, Mark as Done',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                style: TextButton.styleFrom(
-                  foregroundColor: _Cu.ink,
-                  backgroundColor: _Cu.segmentIdle,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: const Text(
-                  'Cancel',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
+        style: OutlinedButton.styleFrom(
+          side: const BorderSide(color: _kBorder),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(26),
           ),
-        ],
         ),
       ),
     );

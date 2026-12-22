@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,12 +8,167 @@ import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/doctor_share.dart';
 
-/// Simple baby growth tracker — weight / height / head with Firebase + doctor PDF.
-class NewMotherGrowthTrackerScreen extends StatefulWidget {
-  const NewMotherGrowthTrackerScreen({
-    super.key,
-    this.babyName = 'Baby',
+const _kBg = Color(0xFFFFF5F7);
+const _kBorder = Color(0xFFF0D5DE);
+const _kText = Color(0xFF2C2430);
+const _kMuted = Color(0xFF8A7A84);
+const _kJourneyId = 'new_mother';
+
+const _kWeightIcon = 'assets/images/growth_icon_weight.png';
+const _kLengthIcon = 'assets/images/growth_icon_height.png';
+const _kHeadIcon = 'assets/images/growth_icon_head.png';
+const _kBabyFace = 'assets/images/new_mother_baby_face.png';
+const _kDetailHero = 'assets/images/growth_detail_hero.png';
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _longDate(DateTime d) => '${_months[d.month - 1]} ${d.day}, ${d.year}';
+
+String _shortDate(DateTime d) => '${_months[d.month - 1]} ${d.day}';
+
+String _formatTime(DateTime at) {
+  final h = at.hour % 12 == 0 ? 12 : at.hour % 12;
+  final m = at.minute.toString().padLeft(2, '0');
+  final period = at.hour >= 12 ? 'PM' : 'AM';
+  return '$h:$m $period';
+}
+
+String _rangeLabel(DateTime start, DateTime end) {
+  if (start.year == end.year) {
+    return '${_shortDate(start)}, ${start.year} – ${_shortDate(end)}, ${end.year}';
+  }
+  return '${_longDate(start)} – ${_longDate(end)}';
+}
+
+String _ageLabel(int days) {
+  final safe = days.clamp(0, 9999);
+  if (safe < 14) return safe == 1 ? '1 day old' : '$safe days old';
+  if (safe < 60) {
+    final weeks = (safe / 7).floor();
+    return weeks == 1 ? '1 week old' : '$weeks weeks old';
+  }
+  final months = (safe / 30).floor().clamp(1, 36);
+  return months == 1 ? '1 month old' : '$months months old';
+}
+
+DateTime? _readDate(dynamic raw) {
+  if (raw is Timestamp) return raw.toDate();
+  if (raw is DateTime) return raw;
+  if (raw is String && raw.isNotEmpty) return DateTime.tryParse(raw);
+  if (raw is int && raw > 0) return DateTime.fromMillisecondsSinceEpoch(raw);
+  return null;
+}
+
+String _growthError(Object error) {
+  try {
+    return UserRepository.instance.messageFor(error);
+  } catch (_) {
+    return 'Could not update growth measurements.';
+  }
+}
+
+String _formatWeight(double value) {
+  final text = value == value.roundToDouble()
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+  return '$text kg';
+}
+
+String _formatCm(double value) {
+  final text = value == value.roundToDouble()
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+  return '$text cm';
+}
+
+class GrowthRecord {
+  const GrowthRecord({
+    required this.at,
+    required this.entryIds,
+    this.weightKg,
+    this.lengthCm,
+    this.headCm,
+    this.note = '',
   });
+
+  final DateTime at;
+  final List<String> entryIds;
+  final double? weightKg;
+  final double? lengthCm;
+  final double? headCm;
+  final String note;
+
+  double? valueFor(String metric) => switch (metric) {
+    'height' => lengthCm,
+    'head' => headCm,
+    _ => weightKg,
+  };
+}
+
+List<GrowthRecord> _recordsFromEntries(List<Map<String, dynamic>> entries) {
+  final grouped = <int, List<Map<String, dynamic>>>{};
+  for (final entry in entries) {
+    final ms = (entry['createdAtMs'] as num?)?.toInt() ?? 0;
+    grouped.putIfAbsent(ms, () => []).add(entry);
+  }
+  final records = <GrowthRecord>[];
+  for (final group in grouped.values) {
+    double? weight;
+    double? length;
+    double? head;
+    var note = '';
+    final ids = <String>[];
+    var at = DateTime.now();
+    for (final entry in group) {
+      final id = entry['id']?.toString() ?? '';
+      if (id.isNotEmpty) ids.add(id);
+      final ms = (entry['createdAtMs'] as num?)?.toInt() ?? 0;
+      if (ms > 0) at = DateTime.fromMillisecondsSinceEpoch(ms);
+      final value = (entry['value'] as num?)?.toDouble();
+      final metric = entry['metric']?.toString() ?? 'weight';
+      if (value != null && value > 0) {
+        if (metric == 'height') {
+          length = value;
+        } else if (metric == 'head') {
+          head = value;
+        } else {
+          weight = value;
+        }
+      }
+      final entryNote = entry['note']?.toString().trim() ?? '';
+      if (note.isEmpty && entryNote.isNotEmpty) note = entryNote;
+    }
+    if (weight == null && length == null && head == null) continue;
+    records.add(
+      GrowthRecord(
+        at: at,
+        entryIds: ids,
+        weightKg: weight,
+        lengthCm: length,
+        headCm: head,
+        note: note,
+      ),
+    );
+  }
+  records.sort((a, b) => b.at.compareTo(a.at));
+  return records;
+}
+
+class NewMotherGrowthTrackerScreen extends StatefulWidget {
+  const NewMotherGrowthTrackerScreen({super.key, this.babyName = 'Baby'});
 
   final String babyName;
 
@@ -23,178 +179,23 @@ class NewMotherGrowthTrackerScreen extends StatefulWidget {
 
 class _NewMotherGrowthTrackerScreenState
     extends State<NewMotherGrowthTrackerScreen> {
-  static const _journeyId = 'new_mother';
-
-  static const _assetWeight = 'assets/images/growth_icon_weight.png';
-  static const _assetHeight = 'assets/images/growth_icon_height.png';
-  static const _assetHead = 'assets/images/growth_icon_head.png';
-  static const _assetChart = 'assets/images/growth_icon_chart.png';
-  static const _assetHistory = 'assets/images/feed_icon_history.png';
-
-  static const _metrics = ['weight', 'height', 'head'];
-  static const _metricLabels = ['Weight', 'Height', 'Head'];
-  static const _ranges = ['All', '1M', '3M', '6M', '1Y'];
-  static const _rangeDays = [0, 30, 90, 180, 365];
-
   bool _loading = true;
-  bool _saving = false;
   int _metric = 0;
-  int _range = 0;
   List<Map<String, dynamic>> _entries = [];
   late String _babyName = widget.babyName;
+  int? _daysOld;
+
+  static const _metrics = ['weight', 'height', 'head'];
+  static const _metricLabels = ['Weight', 'Length', 'Head'];
 
   String get _metricId => _metrics[_metric];
 
-  List<Map<String, dynamic>> get _metricEntries {
-    final now = DateTime.now();
-    final days = _rangeDays[_range];
-    final cutoff = days <= 0
-        ? null
-        : now.subtract(Duration(days: days)).millisecondsSinceEpoch;
-    return [
-      for (final e in _entries)
-        if (e['metric']?.toString() == _metricId)
-          if (cutoff == null ||
-              ((e['createdAtMs'] as num?)?.toInt() ?? 0) >= cutoff)
-            e,
-    ];
-  }
-
-  /// Chronological (oldest → newest) for the chart.
-  List<Map<String, dynamic>> get _chartEntries {
-    final list = List<Map<String, dynamic>>.from(_metricEntries);
-    list.sort(
-      (a, b) => ((a['createdAtMs'] as num?)?.toInt() ?? 0)
-          .compareTo((b['createdAtMs'] as num?)?.toInt() ?? 0),
-    );
-    if (list.length > 8) return list.sublist(list.length - 8);
-    return list;
-  }
-
-  Map<String, dynamic>? _latestOf(String metric) {
-    for (final e in _entries) {
-      if (e['metric']?.toString() == metric) return e;
-    }
-    return null;
-  }
-
-  Map<String, dynamic>? _previousOf(String metric) {
-    var seen = 0;
-    for (final e in _entries) {
-      if (e['metric']?.toString() != metric) continue;
-      seen++;
-      if (seen == 2) return e;
-    }
-    return null;
-  }
-
-  double? get _latestValue {
-    final e = _latestOf(_metricId);
-    return (e?['value'] as num?)?.toDouble();
-  }
-
-  double? get _prevValue {
-    final e = _previousOf(_metricId);
-    return (e?['value'] as num?)?.toDouble();
-  }
-
-  String get _unit => _metricId == 'weight' ? 'kg' : 'cm';
-
-  String get _valueLabel {
-    final v = _latestValue;
-    if (v == null) return '—';
-    if (_metricId == 'weight') return '${v.toStringAsFixed(2)} kg';
-    return '${v.toStringAsFixed(1)} cm';
-  }
-
-  String get _deltaLabel {
-    final cur = _latestValue;
-    final prev = _prevValue;
-    if (cur == null || prev == null) return '—';
-    final d = cur - prev;
-    final digits = _metricId == 'weight' ? 2 : 1;
-    final sign = d >= 0 ? '+' : '';
-    return '$sign${d.toStringAsFixed(digits)} $_unit';
-  }
-
-  bool get _deltaUp {
-    final cur = _latestValue;
-    final prev = _prevValue;
-    if (cur == null || prev == null) return true;
-    return cur >= prev;
-  }
-
-  String get _friendlyTip {
-    final name = _babyName.trim().isEmpty ? 'Baby' : _babyName.trim();
-    if (_entries.isEmpty) {
-      return 'Log weight, height, or head size after checkups. Share the PDF with your doctor anytime.';
-    }
-    if (_latestOf('weight') == null) {
-      return 'Weight helps track feeding. Add $name’s next weigh-in when you can.';
-    }
-    return 'Steady logging beats perfect numbers. Ask your doctor about growth charts for $name.';
-  }
-
-  String get _statusMessage {
-    final name = _babyName.trim().isEmpty ? 'your baby' : _babyName.trim();
-    if (_entries.isEmpty) {
-      return 'Add the first measurement to start $name’s growth story.';
-    }
-    final w = _latestOf('weight');
-    final h = _latestOf('height');
-    if (w != null && h != null) {
-      return '$name’s latest numbers are saved. Bring them to the next checkup.';
-    }
-    return 'Keep logging — small updates help you and your care team.';
-  }
-
-  List<double> get _chartPoints {
-    final vals = [
-      for (final e in _chartEntries) (e['value'] as num?)?.toDouble() ?? 0.0,
-    ];
-    if (vals.isEmpty) return const [];
-    final minV = vals.reduce((a, b) => a < b ? a : b);
-    final maxV = vals.reduce((a, b) => a > b ? a : b);
-    final span = (maxV - minV).abs() < 0.0001 ? 1.0 : (maxV - minV);
-    return [
-      for (final v in vals) ((v - minV) / span * 0.75 + 0.15).clamp(0.05, 0.98),
-    ];
-  }
-
-  List<String> get _chartXLabels => [
-        for (final e in _chartEntries)
-          DoctorShare.date(
-            DateTime.fromMillisecondsSinceEpoch(
-              (e['createdAtMs'] as num?)?.toInt() ?? 0,
-            ),
-          ).replaceAll(RegExp(r', \d{4}$'), ''),
-      ];
-
-  List<String> get _yLabels {
-    final vals = [
-      for (final e in _chartEntries) (e['value'] as num?)?.toDouble() ?? 0.0,
-    ];
-    if (vals.isEmpty) {
-      return _metricId == 'weight'
-          ? ['7 kg', '6 kg', '5 kg', '4 kg']
-          : ['70 cm', '60 cm', '50 cm', '40 cm'];
-    }
-    final minV = vals.reduce((a, b) => a < b ? a : b);
-    final maxV = vals.reduce((a, b) => a > b ? a : b);
-    final top = maxV;
-    final bottom = minV;
-    final midHigh = bottom + (top - bottom) * 2 / 3;
-    final midLow = bottom + (top - bottom) / 3;
-    String fmt(double v) => _metricId == 'weight'
-        ? '${v.toStringAsFixed(1)} kg'
-        : '${v.toStringAsFixed(0)} cm';
-    return [fmt(top), fmt(midHigh), fmt(midLow), fmt(bottom)];
-  }
+  List<GrowthRecord> get _records => _recordsFromEntries(_entries);
 
   @override
   void initState() {
     super.initState();
-    UserPreferences.instance.setJourneyId(_journeyId);
+    UserPreferences.instance.setJourneyId(_kJourneyId);
     _load();
   }
 
@@ -203,28 +204,44 @@ class _NewMotherGrowthTrackerScreenState
     try {
       final repo = UserRepository.instance;
       final results = await Future.wait([
-        repo.getBabyGrowthLogs(journeyId: _journeyId),
+        repo.getBabyGrowthLogs(journeyId: _kJourneyId),
         repo.getProfile(),
-        repo.hydrateLocalFromJourney(_journeyId),
+        repo.hydrateLocalFromJourney(_kJourneyId),
       ]);
       final data = results[0] as Map<String, dynamic>;
       final profile = results[1] as AppUserProfile?;
       final journey = results[2] as Map<String, dynamic>?;
 
-      var name =
-          widget.babyName.trim().isNotEmpty ? widget.babyName.trim() : 'Baby';
+      var name = widget.babyName.trim().isNotEmpty
+          ? widget.babyName.trim()
+          : 'Baby';
       final profileBaby = profile?.babyName?.trim();
       if (profileBaby != null && profileBaby.isNotEmpty) name = profileBaby;
+
+      DateTime? delivery;
+      int? days;
       if (journey != null) {
         final personalize = journey['personalize'];
         if (personalize is Map) {
-          final bn = Map<String, dynamic>.from(personalize)['babyName']
-              ?.toString()
-              .trim();
+          final map = Map<String, dynamic>.from(personalize);
+          final bn = map['babyName']?.toString().trim();
           if (bn != null && bn.isNotEmpty) name = bn;
+          delivery = _readDate(map['deliveryDate']) ?? delivery;
         }
+        final dates = journey['dates'];
+        if (dates is Map) {
+          delivery = _readDate(dates['deliveryDate']) ?? delivery;
+        }
+        final jDays = journey['daysPostpartum'];
+        if (jDays is num && jDays >= 0) days = jDays.round();
         final jBaby = journey['babyName']?.toString().trim();
         if (jBaby != null && jBaby.isNotEmpty) name = jBaby;
+      }
+      if (delivery != null) {
+        final today = DateTime.now();
+        days = DateTime(today.year, today.month, today.day)
+            .difference(DateTime(delivery.year, delivery.month, delivery.day))
+            .inDays;
       }
 
       final list = ((data['entries'] as List?) ?? const [])
@@ -234,6 +251,7 @@ class _NewMotherGrowthTrackerScreenState
       if (!mounted) return;
       setState(() {
         _babyName = name;
+        _daysOld = days;
         _entries = list;
         _loading = false;
       });
@@ -243,45 +261,25 @@ class _NewMotherGrowthTrackerScreenState
     }
   }
 
-  String _assetFor(String metric) => switch (metric) {
-        'height' => _assetHeight,
-        'head' => _assetHead,
-        _ => _assetWeight,
-      };
-
-  Color _colorFor(String metric) => switch (metric) {
-        'height' => AppColors.iconBlue,
-        'head' => AppColors.iconBaby,
-        _ => AppColors.magenta,
-      };
-
-  String _labelFor(String metric) => switch (metric) {
-        'height' => 'Height',
-        'head' => 'Head',
-        _ => 'Weight',
-      };
-
-  String _valueText(Map<String, dynamic> e) {
-    final metric = e['metric']?.toString() ?? 'weight';
-    final v = (e['value'] as num?)?.toDouble() ?? 0;
-    if (metric == 'weight') return '${v.toStringAsFixed(2)} kg';
-    return '${v.toStringAsFixed(1)} cm';
+  double? _latestValue(String metric) {
+    for (final entry in _entries) {
+      if (entry['metric']?.toString() != metric) continue;
+      final value = (entry['value'] as num?)?.toDouble();
+      if (value != null && value > 0) return value;
+    }
+    return null;
   }
 
   Future<void> _syncLatestToProfile() async {
     try {
-      final w = _latestOf('weight');
-      final h = _latestOf('height');
       final patch = <String, dynamic>{};
-      if (w != null) {
-        patch['babyWeightKg'] = (w['value'] as num?)?.toDouble();
-      }
-      if (h != null) {
-        patch['babyHeightCm'] = (h['value'] as num?)?.toDouble();
-      }
+      final weight = _latestValue('weight');
+      final length = _latestValue('height');
+      if (weight != null) patch['babyWeightKg'] = weight;
+      if (length != null) patch['babyHeightCm'] = length;
       if (patch.isEmpty) return;
       await UserRepository.instance.savePersonalize(
-        journeyId: _journeyId,
+        journeyId: _kJourneyId,
         personalize: patch,
         babyName: _babyName.trim().isEmpty ? null : _babyName.trim(),
       );
@@ -289,1048 +287,957 @@ class _NewMotherGrowthTrackerScreenState
   }
 
   DoctorReport _doctorReport() {
-    final rows = <List<String>>[];
-    for (final e in _entries.take(40)) {
-      final ms = (e['createdAtMs'] as num?)?.toInt() ?? 0;
-      final at = DateTime.fromMillisecondsSinceEpoch(ms);
-      final note = (e['note'] ?? '').toString().trim();
-      rows.add([
-        DoctorShare.date(at),
-        _labelFor(e['metric']?.toString() ?? 'weight'),
-        _valueText(e),
-        note.isEmpty ? '—' : note,
-      ]);
-    }
-
-    String latest(String metric) {
-      final e = _latestOf(metric);
-      return e == null ? '—' : _valueText(e);
-    }
-
+    final records = _records;
     return DoctorReport(
       title: 'Baby growth log',
-      clinicalFocus:
-          'Parent-reported weight, length/height, and head circumference.',
+      clinicalFocus: 'Parent-reported weight, length, and head circumference.',
       summary: [
         DoctorKv('Baby', _babyName),
-        DoctorKv('Latest weight', latest('weight')),
-        DoctorKv('Latest height', latest('height')),
-        DoctorKv('Latest head', latest('head')),
-        DoctorKv('Total saved entries', '${_entries.length}'),
+        DoctorKv(
+          'Latest weight',
+          _latestValue('weight') == null
+              ? '—'
+              : _formatWeight(_latestValue('weight')!),
+        ),
+        DoctorKv(
+          'Latest length',
+          _latestValue('height') == null
+              ? '—'
+              : _formatCm(_latestValue('height')!),
+        ),
+        DoctorKv(
+          'Latest head',
+          _latestValue('head') == null ? '—' : _formatCm(_latestValue('head')!),
+        ),
       ],
       sections: [
-        DoctorSection(
-          title: 'Helpful notes for review',
-          paragraphs: const [
-            'Home scales can vary. Clinic measurements are best for growth charts.',
-            'Please review sudden drops, poor weight gain, or head-size concerns with me.',
-          ],
-        ),
-        if (rows.isNotEmpty)
+        if (records.isEmpty)
+          const DoctorSection(
+            title: 'Data',
+            paragraphs: ['No growth measurements were saved.'],
+          )
+        else
           DoctorSection(
-            title: 'Recent measurements (newest first)',
-            tableHeaders: const ['Date', 'Metric', 'Value', 'Note'],
-            tableRows: rows,
+            title: 'Measurements',
+            tableHeaders: const ['When', 'Weight', 'Length', 'Head', 'Note'],
+            tableRows: [
+              for (final record in records.take(40))
+                [
+                  '${_longDate(record.at)} ${_formatTime(record.at)}',
+                  record.weightKg == null
+                      ? '—'
+                      : _formatWeight(record.weightKg!),
+                  record.lengthCm == null ? '—' : _formatCm(record.lengthCm!),
+                  record.headCm == null ? '—' : _formatCm(record.headCm!),
+                  record.note.isEmpty ? '—' : record.note,
+                ],
+            ],
           ),
       ],
     );
   }
 
-  Future<void> _shareWithDoctor() {
-    return DoctorShare.present(
-      context,
-      subject: 'Baby growth log for my care team',
-      report: _doctorReport(),
+  Future<void> _openAdd({GrowthRecord? existing}) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AddGrowthMeasurementScreen(existing: existing),
+      ),
     );
-  }
-
-  Future<void> _saveEntry(Map<String, dynamic> entry) async {
-    setState(() => _saving = true);
-    try {
-      await UserRepository.instance.addBabyGrowthLog(
-        journeyId: _journeyId,
-        entry: entry,
-      );
+    if (saved == true && mounted) {
       await _load();
       await _syncLatestToProfile();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Measurement saved'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
-  Future<void> _confirmDelete(Map<String, dynamic> entry) async {
-    final id = entry['id']?.toString() ?? '';
-    if (id.isEmpty) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete this measurement?'),
-        content: Text(
-          '${_labelFor(entry['metric']?.toString() ?? 'weight')} · ${_valueText(entry)}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.magenta),
-            child: const Text('Delete'),
-          ),
-        ],
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => GrowthHistoryScreen(babyName: _babyName),
       ),
     );
-    if (ok != true || !mounted) return;
-
-    setState(() => _saving = true);
-    try {
-      await UserRepository.instance.deleteBabyGrowthLog(
-        journeyId: _journeyId,
-        entryId: id,
-      );
+    if (mounted) {
       await _load();
       await _syncLatestToProfile();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
-  }
-
-  Future<void> _openAddSheet({String? initialMetric}) async {
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _AddGrowthSheet(
-        initialMetric: initialMetric ?? _metricId,
-        babyName: _babyName,
-      ),
-    );
-    if (result == null || !mounted) return;
-    final metric = result['metric']?.toString() ?? 'weight';
-    final idx = _metrics.indexOf(metric);
-    if (idx >= 0) setState(() => _metric = idx);
-    await _saveEntry(result);
-  }
-
-  String _summaryValue(String metric) {
-    final e = _latestOf(metric);
-    if (e == null) return '—';
-    return _valueText(e);
   }
 
   @override
   Widget build(BuildContext context) {
-    final points = _chartPoints;
-    final xLabels = _chartXLabels;
+    final records = _records;
+    final latestWeight = _latestValue('weight');
+    final latestLength = _latestValue('height');
+    final latestHead = _latestValue('head');
+    final chartRecords = [
+      for (final record in records.reversed)
+        if (record.valueFor(_metricId) != null) record,
+    ];
+    final chartPoints = chartRecords.length > 6
+        ? chartRecords.sublist(chartRecords.length - 6)
+        : chartRecords;
+    final age = _daysOld == null ? null : _ageLabel(_daysOld!);
+    final subtitle = age == null ? _babyName : '$_babyName · $age';
 
-    return Scaffold(
-      backgroundColor: AppColors.softPink,
-      body: SafeArea(
-        child: _loading
-            ? const Center(
-                child: CircularProgressIndicator(color: AppColors.magenta),
-              )
-            : Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          icon: const Icon(Icons.arrow_back_rounded),
-                          color: AppColors.textDark,
-                        ),
-                        const Expanded(
-                          child: Text(
-                            'Growth Tracker',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 17.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                        ),
-                        if (_saving)
-                          const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppColors.magenta,
-                              ),
-                            ),
-                          )
-                        else
-                          DoctorShare.appBarIcon(
-                            onPressed:
-                                _entries.isEmpty ? null : _shareWithDoctor,
-                            color: AppColors.textDark,
-                          ),
-                      ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark.copyWith(
+        statusBarColor: Colors.transparent,
+      ),
+      child: Scaffold(
+        backgroundColor: _kBg,
+        body: SafeArea(
+          child: _loading
+              ? const Center(
+                  child: CircularProgressIndicator(color: AppColors.magenta),
+                )
+              : RefreshIndicator(
+                  color: AppColors.magenta,
+                  onRefresh: _load,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
                     ),
-                  ),
-                  Expanded(
-                    child: RefreshIndicator(
-                      color: AppColors.magenta,
-                      onRefresh: _load,
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                    children: [
+                      _GrowthHeader(
+                        title: 'Baby Growth',
+                        onShare: () => DoctorShare.present(
+                          context,
+                          subject: 'Baby growth log for my care team',
+                          report: _doctorReport(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
                         children: [
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                            decoration: BoxDecoration(
-                              color: AppColors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: AppColors.mistPink),
-                            ),
-                            child: Row(
-                              children: [
-                                _GrowthAsset(
-                                  asset: _assetHistory,
-                                  size: 52,
-                                  bg: const Color(0xFFFDEAF1),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    _friendlyTip,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      height: 1.4,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textDark,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                          ClipOval(
+                            child: Image.asset(
+                              _kBabyFace,
+                              width: 46,
+                              height: 46,
+                              fit: BoxFit.cover,
                             ),
                           ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            '1. Log a measurement',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Tap the picture that matches what you measured',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _TypeCard(
-                                  asset: _assetWeight,
-                                  label: 'Weight',
-                                  hint: 'kg',
-                                  bg: const Color(0xFFFDEAF1),
-                                  onTap: _saving
-                                      ? null
-                                      : () => _openAddSheet(
-                                            initialMetric: 'weight',
-                                          ),
-                                ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              subtitle,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: _kText,
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _TypeCard(
-                                  asset: _assetHeight,
-                                  label: 'Height',
-                                  hint: 'cm',
-                                  bg: const Color(0xFFE0F2FE),
-                                  onTap: _saving
-                                      ? null
-                                      : () => _openAddSheet(
-                                            initialMetric: 'height',
-                                          ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _TypeCard(
-                                  asset: _assetHead,
-                                  label: 'Head',
-                                  hint: 'cm',
-                                  bg: const Color(0xFFF3E8FF),
-                                  onTap: _saving
-                                      ? null
-                                      : () => _openAddSheet(
-                                            initialMetric: 'head',
-                                          ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 18),
-                          const Text(
-                            '2. Trend at a glance',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: AppColors.blush,
-                              borderRadius: BorderRadius.circular(28),
-                            ),
-                            child: Row(
-                              children: [
-                                for (var i = 0; i < _metricLabels.length; i++)
-                                  Expanded(
-                                    child: Material(
-                                      color: _metric == i
-                                          ? AppColors.magenta
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(24),
-                                      child: InkWell(
-                                        onTap: () =>
-                                            setState(() => _metric = i),
-                                        borderRadius: BorderRadius.circular(24),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 11,
-                                            horizontal: 4,
-                                          ),
-                                          child: Text(
-                                            _metricLabels[i],
-                                            textAlign: TextAlign.center,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w800,
-                                              color: _metric == i
-                                                  ? AppColors.white
-                                                  : AppColors.textDark,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-                            decoration: BoxDecoration(
-                              color: AppColors.white,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: AppColors.mistPink),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    _GrowthAsset(
-                                      asset: _assetFor(_metricId),
-                                      size: 48,
-                                      bg: _colorFor(_metricId)
-                                          .withValues(alpha: 0.12),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            _metricLabels[_metric],
-                                            style: const TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w800,
-                                              color: AppColors.textDark,
-                                            ),
-                                          ),
-                                          Text(
-                                            _latestOf(_metricId) == null
-                                                ? 'No reading yet'
-                                                : DoctorShare.date(
-                                                    DateTime
-                                                        .fromMillisecondsSinceEpoch(
-                                                      (_latestOf(_metricId)![
-                                                                  'createdAtMs']
-                                                              as num?)
-                                                          ?.toInt() ??
-                                                          0,
-                                                    ),
-                                                  ),
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w500,
-                                              color: AppColors.textMuted,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          _valueLabel,
-                                          style: const TextStyle(
-                                            fontSize: 22,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.textDark,
-                                          ),
-                                        ),
-                                        if (_prevValue != null)
-                                          Row(
-                                            children: [
-                                              Icon(
-                                                _deltaUp
-                                                    ? Icons
-                                                        .arrow_upward_rounded
-                                                    : Icons
-                                                        .arrow_downward_rounded,
-                                                size: 14,
-                                                color: AppColors.iconHealth,
-                                              ),
-                                              Text(
-                                                '$_deltaLabel vs last',
-                                                style: const TextStyle(
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: AppColors.iconHealth,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                SizedBox(
-                                  height: 160,
-                                  child: points.isEmpty
-                                      ? Center(
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Image.asset(
-                                                _assetChart,
-                                                width: 56,
-                                                height: 56,
-                                                errorBuilder: (_, __, ___) =>
-                                                    const Icon(
-                                                  Icons.show_chart_rounded,
-                                                  color: AppColors.magenta,
-                                                  size: 40,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 8),
-                                              const Text(
-                                                'Your chart appears after 1–2 logs',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: AppColors.textMuted,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        )
-                                      : Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            SizedBox(
-                                              width: 44,
-                                              child: Column(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment
-                                                        .spaceBetween,
-                                                children: [
-                                                  for (final y in _yLabels)
-                                                    Text(
-                                                      y,
-                                                      style: const TextStyle(
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color:
-                                                            AppColors.skipGrey,
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                            Expanded(
-                                              child: Column(
-                                                children: [
-                                                  Expanded(
-                                                    child: CustomPaint(
-                                                      painter:
-                                                          _GrowthLinePainter(
-                                                        points: points,
-                                                      ),
-                                                      child:
-                                                          const SizedBox.expand(),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 8),
-                                                  Row(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .spaceBetween,
-                                                    children: [
-                                                      for (final x in xLabels)
-                                                        Flexible(
-                                                          child: Text(
-                                                            x,
-                                                            textAlign:
-                                                                TextAlign
-                                                                    .center,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
-                                                            style:
-                                                                const TextStyle(
-                                                              fontSize: 9,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                              color: AppColors
-                                                                  .skipGrey,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    for (var i = 0;
-                                        i < _ranges.length;
-                                        i++) ...[
-                                      if (i > 0) const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Material(
-                                          color: _range == i
-                                              ? AppColors.magenta
-                                                  .withValues(alpha: 0.12)
-                                              : Colors.transparent,
-                                          borderRadius:
-                                              BorderRadius.circular(18),
-                                          child: InkWell(
-                                            onTap: () =>
-                                                setState(() => _range = i),
-                                            borderRadius:
-                                                BorderRadius.circular(18),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                vertical: 8,
-                                              ),
-                                              child: Text(
-                                                _ranges[i],
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: _range == i
-                                                      ? AppColors.magenta
-                                                      : AppColors.textMuted,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                            decoration: BoxDecoration(
-                              color: AppColors.white,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: AppColors.mistPink),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Latest summary',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textDark,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _SummaryCol(
-                                        asset: _assetWeight,
-                                        label: 'Weight',
-                                        value: _summaryValue('weight'),
-                                      ),
-                                    ),
-                                    const _VDivider(),
-                                    Expanded(
-                                      child: _SummaryCol(
-                                        asset: _assetHeight,
-                                        label: 'Height',
-                                        value: _summaryValue('height'),
-                                      ),
-                                    ),
-                                    const _VDivider(),
-                                    Expanded(
-                                      child: _SummaryCol(
-                                        asset: _assetHead,
-                                        label: 'Head',
-                                        value: _summaryValue('head'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-                            decoration: BoxDecoration(
-                              color: AppColors.white,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: AppColors.mistPink),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'For moms',
-                                        style: TextStyle(
-                                          fontSize: 15.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.textDark,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        _statusMessage,
-                                        style: const TextStyle(
-                                          fontSize: 13.5,
-                                          height: 1.35,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.textDark,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                _GrowthAsset(
-                                  asset: _assetChart,
-                                  size: 56,
-                                  bg: AppColors.iconMedicine
-                                      .withValues(alpha: 0.14),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          const Text(
-                            '3. Measurement log',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Long-press or tap delete if you logged by mistake',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          if (_entries.isEmpty)
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(18),
-                              decoration: BoxDecoration(
-                                color: AppColors.white,
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: AppColors.mistPink),
-                              ),
-                              child: const Text(
-                                'Your measurements will show here after you save one.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  height: 1.4,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            )
-                          else
-                            for (final e in _entries.take(20))
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: _HistoryRow(
-                                  asset: _assetFor(
-                                    e['metric']?.toString() ?? 'weight',
-                                  ),
-                                  color: _colorFor(
-                                    e['metric']?.toString() ?? 'weight',
-                                  ),
-                                  title: _labelFor(
-                                    e['metric']?.toString() ?? 'weight',
-                                  ),
-                                  subtitle: DoctorShare.date(
-                                    DateTime.fromMillisecondsSinceEpoch(
-                                      (e['createdAtMs'] as num?)?.toInt() ?? 0,
-                                    ),
-                                  ),
-                                  note: (e['note'] ?? '').toString().trim(),
-                                  value: _valueText(e),
-                                  onDelete: () => _confirmDelete(e),
-                                ),
-                              ),
                         ],
                       ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton(
-                        onPressed: _saving ? null : () => _openAddSheet(),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.magenta,
-                          foregroundColor: AppColors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(28),
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Latest measurements',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: _kText,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _LatestCard(
+                              icon: _kWeightIcon,
+                              label: 'Weight',
+                              value: latestWeight == null
+                                  ? '—'
+                                  : _formatWeight(latestWeight),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _LatestCard(
+                              icon: _kLengthIcon,
+                              label: 'Length',
+                              value: latestLength == null
+                                  ? '—'
+                                  : _formatCm(latestLength),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _LatestCard(
+                              icon: _kHeadIcon,
+                              label: 'Head',
+                              value: latestHead == null
+                                  ? '—'
+                                  : _formatCm(latestHead),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          for (var i = 0; i < _metricLabels.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 8),
+                            Expanded(
+                              child: _MetricTab(
+                                label: _metricLabels[i],
+                                selected: _metric == i,
+                                onTap: () => setState(() => _metric = i),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _GrowthChartCard(
+                        title: _metricId == 'weight'
+                            ? 'Weight (kg)'
+                            : _metricId == 'height'
+                            ? 'Length (cm)'
+                            : 'Head (cm)',
+                        metric: _metricId,
+                        records: chartPoints,
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _openHistory,
+                          child: const Text(
+                            'View history >',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.magenta,
+                            ),
                           ),
                         ),
-                        child: const Text(
-                          '+ Add Measurement',
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w800,
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 52,
+                        child: ElevatedButton.icon(
+                          onPressed: () => _openAdd(),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text(
+                            'Add measurement',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
                           ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.magenta,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class AddGrowthMeasurementScreen extends StatefulWidget {
+  const AddGrowthMeasurementScreen({super.key, this.existing});
+
+  final GrowthRecord? existing;
+
+  @override
+  State<AddGrowthMeasurementScreen> createState() =>
+      _AddGrowthMeasurementScreenState();
+}
+
+class _AddGrowthMeasurementScreenState
+    extends State<AddGrowthMeasurementScreen> {
+  late DateTime _date;
+  late final TextEditingController _weightCtrl;
+  late final TextEditingController _lengthCtrl;
+  late final TextEditingController _headCtrl;
+  late final TextEditingController _notesCtrl;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    final at = existing?.at ?? DateTime.now();
+    _date = DateTime(at.year, at.month, at.day);
+    _weightCtrl = TextEditingController(
+      text: existing?.weightKg == null ? '' : _plain(existing!.weightKg!),
+    );
+    _lengthCtrl = TextEditingController(
+      text: existing?.lengthCm == null ? '' : _plain(existing!.lengthCm!),
+    );
+    _headCtrl = TextEditingController(
+      text: existing?.headCm == null ? '' : _plain(existing!.headCm!),
+    );
+    _notesCtrl = TextEditingController(text: existing?.note ?? '');
+  }
+
+  String _plain(double value) => value == value.roundToDouble()
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+
+  @override
+  void dispose() {
+    _weightCtrl.dispose();
+    _lengthCtrl.dispose();
+    _headCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _date = DateTime(picked.year, picked.month, picked.day));
+  }
+
+  double? _parse(String raw) {
+    final text = raw.trim().replaceAll(',', '.');
+    if (text.isEmpty) return null;
+    return double.tryParse(text);
+  }
+
+  Future<void> _save() async {
+    final weight = _parse(_weightCtrl.text);
+    final length = _parse(_lengthCtrl.text);
+    final head = _parse(_headCtrl.text);
+    if (_weightCtrl.text.trim().isNotEmpty && weight == null ||
+        _lengthCtrl.text.trim().isNotEmpty && length == null ||
+        _headCtrl.text.trim().isNotEmpty && head == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter valid measurement numbers')),
+      );
+      return;
+    }
+    if (weight == null && length == null && head == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add at least one measurement')),
+      );
+      return;
+    }
+    if (weight != null && (weight < 1 || weight > 30)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Weight should be between 1 and 30 kg')),
+      );
+      return;
+    }
+    if (length != null && (length < 20 || length > 120)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Length should be between 20 and 120 cm')),
+      );
+      return;
+    }
+    if (head != null && (head < 20 || head > 70)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Head circumference should be between 20 and 70 cm'),
+        ),
+      );
+      return;
+    }
+
+    final existing = widget.existing;
+    final now = DateTime.now();
+    final takenAt =
+        existing != null &&
+            existing.at.year == _date.year &&
+            existing.at.month == _date.month &&
+            existing.at.day == _date.day
+        ? existing.at
+        : DateTime(_date.year, _date.month, _date.day, now.hour, now.minute);
+    final note = _notesCtrl.text.trim();
+    final dateKey = UserRepository.dailyTaskDateKey(takenAt);
+
+    setState(() => _saving = true);
+    try {
+      if (existing != null) {
+        for (final id in existing.entryIds) {
+          await UserRepository.instance.deleteBabyGrowthLog(
+            journeyId: _kJourneyId,
+            entryId: id,
+          );
+        }
+      }
+      Future<void> add(String metric, double value) {
+        return UserRepository.instance.addBabyGrowthLog(
+          journeyId: _kJourneyId,
+          entry: {
+            'metric': metric,
+            'value': value,
+            'note': note,
+            'createdAtMs': takenAt.millisecondsSinceEpoch,
+            'dateKey': dateKey,
+          },
+        );
+      }
+
+      if (weight != null) await add('weight', weight);
+      if (length != null) await add('height', length);
+      if (head != null) await add('head', head);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_growthError(error))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.existing != null;
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _GrowthHeader(
+              title: editing ? 'Edit measurement' : 'Add measurement',
+              subtitle: 'Enter the measurements you have.',
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                children: [
+                  _DateField(label: _longDate(_date), onTap: _pickDate),
+                  const SizedBox(height: 14),
+                  _MeasureField(
+                    icon: _kWeightIcon,
+                    label: 'Weight (optional)',
+                    controller: _weightCtrl,
+                    unit: 'kg',
+                  ),
+                  const SizedBox(height: 12),
+                  _MeasureField(
+                    icon: _kLengthIcon,
+                    label: 'Length (optional)',
+                    controller: _lengthCtrl,
+                    unit: 'cm',
+                  ),
+                  const SizedBox(height: 12),
+                  _MeasureField(
+                    icon: _kHeadIcon,
+                    label: 'Head circumference (optional)',
+                    controller: _headCtrl,
+                    unit: 'cm',
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Notes (optional)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _notesCtrl,
+                    maxLines: 3,
+                    maxLength: 300,
+                    decoration: _inputDecoration(
+                      'Add a note (e.g. recorded at checkup)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: _saving ? null : _save,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.magenta,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: Text(
+                        _saving ? 'Saving…' : 'Save measurement',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
                         ),
                       ),
                     ),
                   ),
                 ],
               ),
-      ),
-    );
-  }
-}
-
-class _GrowthAsset extends StatelessWidget {
-  const _GrowthAsset({
-    required this.asset,
-    required this.size,
-    required this.bg,
-  });
-
-  final String asset;
-  final double size;
-  final Color bg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Image.asset(
-        asset,
-        fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => const Icon(
-          Icons.show_chart_rounded,
-          color: AppColors.magenta,
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _TypeCard extends StatelessWidget {
-  const _TypeCard({
-    required this.asset,
-    required this.label,
-    required this.hint,
-    required this.bg,
-    required this.onTap,
-  });
+class GrowthHistoryScreen extends StatefulWidget {
+  const GrowthHistoryScreen({super.key, required this.babyName});
 
-  final String asset;
-  final String label;
-  final String hint;
-  final Color bg;
-  final VoidCallback? onTap;
+  final String babyName;
+
+  @override
+  State<GrowthHistoryScreen> createState() => _GrowthHistoryScreenState();
+}
+
+class _GrowthHistoryScreenState extends State<GrowthHistoryScreen> {
+  late DateTime _end;
+  late DateTime _start;
+  bool _loading = true;
+  List<GrowthRecord> _records = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _end = DateTime(now.year, now.month, now.day);
+    _start = DateTime(now.year, now.month - 1, 1);
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final data = await UserRepository.instance.getBabyGrowthLogs(
+        journeyId: _kJourneyId,
+      );
+      final entries = ((data['entries'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _records = _recordsFromEntries(entries);
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  List<GrowthRecord> get _visible {
+    final end = DateTime(_end.year, _end.month, _end.day, 23, 59, 59);
+    return [
+      for (final record in _records)
+        if (!record.at.isBefore(_start) && !record.at.isAfter(end)) record,
+    ];
+  }
+
+  Future<void> _pickRange() async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      initialDateRange: DateTimeRange(start: _start, end: _end),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _start = DateTime(
+        picked.start.year,
+        picked.start.month,
+        picked.start.day,
+      );
+      _end = DateTime(picked.end.year, picked.end.month, picked.end.day);
+    });
+  }
+
+  Future<void> _openDetails(GrowthRecord record) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => GrowthMeasurementDetailsScreen(record: record),
+      ),
+    );
+    if (changed == true && mounted) await _load();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.mistPink),
+    final items = _visible;
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            const _GrowthHeader(title: 'Growth history'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: _DateField(
+                label: _rangeLabel(_start, _end),
+                onTap: _pickRange,
+                showDateLabel: false,
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.magenta,
+                      ),
+                    )
+                  : items.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'No measurements in this range.',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: _kMuted,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final record = items[index];
+                        return _HistoryCard(
+                          record: record,
+                          onTap: () => _openDetails(record),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class GrowthMeasurementDetailsScreen extends StatelessWidget {
+  const GrowthMeasurementDetailsScreen({super.key, required this.record});
+
+  final GrowthRecord record;
+
+  Future<void> _edit(BuildContext context) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AddGrowthMeasurementScreen(existing: record),
+      ),
+    );
+    if (saved == true && context.mounted) Navigator.pop(context, true);
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Delete record?',
+          style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+        ),
+        content: const Text('Remove this growth measurement.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
           ),
-          child: Column(
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Image.asset(
-                  asset,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const Icon(
-                    Icons.show_chart_rounded,
-                    color: AppColors.magenta,
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.magenta),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      for (final id in record.entryIds) {
+        await UserRepository.instance.deleteBabyGrowthLog(
+          journeyId: _kJourneyId,
+          entryId: id,
+        );
+      }
+      if (context.mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_growthError(error))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          children: [
+            const _GrowthHeader(title: 'Measurement details'),
+            const SizedBox(height: 8),
+            Text(
+              _longDate(record.at),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: _kText,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _formatTime(record.at),
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: _kMuted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: SizedBox(
+                width: 280,
+                child: AspectRatio(
+                  aspectRatio: 1152 / 864,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final w = constraints.maxWidth;
+                      final h = constraints.maxHeight;
+                      return Stack(
+                        children: [
+                          Positioned.fill(
+                            child: Image.asset(
+                              _kDetailHero,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                          if (record.weightKg != null)
+                            Positioned(
+                              left: w * 418 / 1152,
+                              top: h * 476 / 864,
+                              width: w * 198 / 1152,
+                              height: h * 80 / 864,
+                              child: Center(
+                                child: Text(
+                                  _formatWeight(record.weightKg!),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: _kText,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
+            ),
+            const SizedBox(height: 8),
+            _DetailRow(
+              icon: _kWeightIcon,
+              label: 'Weight',
+              value: record.weightKg == null
+                  ? '—'
+                  : _formatWeight(record.weightKg!),
+            ),
+            const SizedBox(height: 8),
+            _DetailRow(
+              icon: _kLengthIcon,
+              label: 'Length',
+              value: record.lengthCm == null
+                  ? '—'
+                  : _formatCm(record.lengthCm!),
+            ),
+            const SizedBox(height: 8),
+            _DetailRow(
+              icon: _kHeadIcon,
+              label: 'Head circumference',
+              value: record.headCm == null ? '—' : _formatCm(record.headCm!),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: _kBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Notes',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    record.note.isEmpty ? 'No notes added.' : record.note,
+                    style: const TextStyle(
+                      height: 1.35,
+                      fontWeight: FontWeight.w600,
+                      color: _kMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              height: 50,
+              child: ElevatedButton(
+                onPressed: () => _edit(context),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.magenta,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                child: const Text(
+                  'Edit measurement',
+                  style: TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
-              Text(
-                hint,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textMuted,
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 50,
+              child: OutlinedButton(
+                onPressed: () => _delete(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.magenta,
+                  side: const BorderSide(color: _kBorder),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                child: const Text(
+                  'Delete record',
+                  style: TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _SummaryCol extends StatelessWidget {
-  const _SummaryCol({
-    required this.asset,
-    required this.label,
-    required this.value,
-  });
+class _GrowthHeader extends StatelessWidget {
+  const _GrowthHeader({required this.title, this.subtitle, this.onShare});
 
-  final String asset;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Image.asset(
-          asset,
-          width: 36,
-          height: 36,
-          errorBuilder: (_, __, ___) => const Icon(
-            Icons.show_chart_rounded,
-            color: AppColors.magenta,
-            size: 28,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textMuted,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textDark,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _VDivider extends StatelessWidget {
-  const _VDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 64,
-      margin: const EdgeInsets.symmetric(horizontal: 6),
-      color: AppColors.mistPink.withValues(alpha: 0.9),
-    );
-  }
-}
-
-class _HistoryRow extends StatelessWidget {
-  const _HistoryRow({
-    required this.asset,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.note,
-    required this.value,
-    required this.onDelete,
-  });
-
-  final String asset;
-  final Color color;
   final String title;
-  final String subtitle;
-  final String note;
-  final String value;
-  final VoidCallback onDelete;
+  final String? subtitle;
+  final VoidCallback? onShare;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.mistPink),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 0),
       child: Row(
         children: [
-          _GrowthAsset(
-            asset: asset,
-            size: 46,
-            bg: color.withValues(alpha: 0.12),
+          IconButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+            color: _kText,
           ),
-          const SizedBox(width: 10),
           Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: 20,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.textDark,
+                    color: _kText,
                   ),
                 ),
-                Text(
-                  note.isEmpty ? subtitle : '$subtitle · $note',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textMuted,
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: _kMuted,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
+          if (onShare != null)
+            IconButton(
+              tooltip: 'Share with doctor',
+              onPressed: onShare,
+              icon: const Icon(Icons.ios_share_rounded, color: _kText),
+            )
+          else
+            const SizedBox(width: 48),
+        ],
+      ),
+    );
+  }
+}
+
+class _LatestCard extends StatelessWidget {
+  const _LatestCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final String icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Column(
+        children: [
+          Image.asset(icon, width: 34, height: 34),
+          const SizedBox(height: 6),
           Text(
-            value,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: color,
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: _kMuted,
             ),
           ),
-          IconButton(
-            tooltip: 'Delete',
-            onPressed: onDelete,
-            icon: const Icon(Icons.delete_outline_rounded),
-            color: AppColors.textMuted,
+          const SizedBox(height: 4),
+          Text(
+            value,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: _kText,
+            ),
           ),
         ],
       ),
@@ -1338,40 +1245,163 @@ class _HistoryRow extends StatelessWidget {
   }
 }
 
-class _GrowthLinePainter extends CustomPainter {
-  const _GrowthLinePainter({required this.points});
+class _MetricTab extends StatelessWidget {
+  const _MetricTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final List<double> points;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.magenta : Colors.white,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: selected ? AppColors.magenta : _kBorder),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: selected ? Colors.white : _kText,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GrowthChartCard extends StatelessWidget {
+  const _GrowthChartCard({
+    required this.title,
+    required this.metric,
+    required this.records,
+  });
+
+  final String title;
+  final String metric;
+  final List<GrowthRecord> records;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 180,
+            width: double.infinity,
+            child: records.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No measurements yet',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                  )
+                : CustomPaint(
+                    painter: _GrowthChartPainter(
+                      metric: metric,
+                      records: records,
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GrowthChartPainter extends CustomPainter {
+  const _GrowthChartPainter({required this.metric, required this.records});
+
+  final String metric;
+  final List<GrowthRecord> records;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (points.isEmpty) return;
+    final values = [for (final record in records) record.valueFor(metric) ?? 0];
+    if (values.isEmpty) return;
+    var minV = values.reduce((a, b) => a < b ? a : b);
+    var maxV = values.reduce((a, b) => a > b ? a : b);
+    if ((maxV - minV).abs() < 0.2) {
+      minV -= 0.5;
+      maxV += 0.5;
+    } else {
+      final pad = (maxV - minV) * 0.25;
+      minV -= pad;
+      maxV += pad;
+    }
+    if (minV < 0) minV = 0;
 
+    const left = 34.0;
+    const bottom = 22.0;
+    final chartWidth = size.width - left;
+    final chartHeight = size.height - bottom;
     final grid = Paint()
-      ..color = AppColors.mistPink.withValues(alpha: 0.7)
+      ..color = _kBorder
       ..strokeWidth = 1;
-    for (var i = 0; i <= 3; i++) {
-      final y = size.height * i / 3;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+
+    for (var i = 0; i <= 4; i++) {
+      final value = minV + (maxV - minV) * (4 - i) / 4;
+      final y = chartHeight * i / 4;
+      canvas.drawLine(Offset(left, y), Offset(size.width, y), grid);
+      final label = metric == 'weight'
+          ? value.toStringAsFixed(1)
+          : value.toStringAsFixed(0);
+      final text = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(fontSize: 9, color: _kMuted),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      text.paint(canvas, Offset(0, y - text.height / 2));
     }
 
-    final dx = points.length == 1 ? 0.0 : size.width / (points.length - 1);
-    Offset at(int i) {
-      final x = dx * i;
-      final y = size.height * (1 - points[i].clamp(0.0, 1.0));
+    Offset pointAt(int i) {
+      final x = records.length == 1
+          ? left + chartWidth / 2
+          : left + i * chartWidth / (records.length - 1);
+      final value = values[i];
+      final y = chartHeight - ((value - minV) / (maxV - minV)) * chartHeight;
       return Offset(x, y);
     }
 
-    final path = Path()..moveTo(at(0).dx, at(0).dy);
-    for (var i = 1; i < points.length; i++) {
-      path.lineTo(at(i).dx, at(i).dy);
+    final path = Path()..moveTo(pointAt(0).dx, pointAt(0).dy);
+    for (var i = 1; i < records.length; i++) {
+      path.lineTo(pointAt(i).dx, pointAt(i).dy);
     }
-
     final fill = Path.from(path)
-      ..lineTo(at(points.length - 1).dx, size.height)
-      ..lineTo(at(0).dx, size.height)
+      ..lineTo(pointAt(records.length - 1).dx, chartHeight)
+      ..lineTo(pointAt(0).dx, chartHeight)
       ..close();
-
     canvas.drawPath(
       fill,
       Paint()
@@ -1379,425 +1409,138 @@ class _GrowthLinePainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            AppColors.magenta.withValues(alpha: 0.28),
+            AppColors.magenta.withValues(alpha: 0.22),
             AppColors.magenta.withValues(alpha: 0.02),
           ],
         ).createShader(Offset.zero & size),
     );
-
     canvas.drawPath(
       path,
       Paint()
+        ..color = AppColors.magenta
+        ..strokeWidth = 2.4
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..color = AppColors.magenta,
+        ..strokeCap = StrokeCap.round,
     );
 
-    for (var i = 0; i < points.length; i++) {
-      final p = at(i);
-      canvas.drawCircle(p, 5, Paint()..color = AppColors.white);
-      canvas.drawCircle(
-        p,
-        5,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..color = AppColors.magenta,
+    for (var i = 0; i < records.length; i++) {
+      final point = pointAt(i);
+      canvas.drawCircle(point, 4, Paint()..color = AppColors.magenta);
+      final valueText = metric == 'weight'
+          ? values[i].toStringAsFixed(1)
+          : values[i].toStringAsFixed(0);
+      final valuePainter = TextPainter(
+        text: TextSpan(
+          text: valueText,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: _kText,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      valuePainter.paint(
+        canvas,
+        Offset(point.dx - valuePainter.width / 2, point.dy - 16),
+      );
+      final datePainter = TextPainter(
+        text: TextSpan(
+          text: _shortDate(records[i].at),
+          style: const TextStyle(fontSize: 9, color: _kMuted),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      datePainter.paint(
+        canvas,
+        Offset(point.dx - datePainter.width / 2, chartHeight + 4),
       );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _GrowthLinePainter oldDelegate) {
-    return oldDelegate.points != points;
-  }
+  bool shouldRepaint(covariant _GrowthChartPainter oldDelegate) =>
+      oldDelegate.records != records || oldDelegate.metric != metric;
 }
 
-class _AddGrowthSheet extends StatefulWidget {
-  const _AddGrowthSheet({
-    required this.initialMetric,
-    required this.babyName,
-  });
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({required this.record, required this.onTap});
 
-  final String initialMetric;
-  final String babyName;
-
-  @override
-  State<_AddGrowthSheet> createState() => _AddGrowthSheetState();
-}
-
-class _AddGrowthSheetState extends State<_AddGrowthSheet> {
-  late String _metric = widget.initialMetric;
-  late DateTime _date = DateTime.now();
-  final _valueController = TextEditingController();
-  final _noteController = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _valueController.dispose();
-    _noteController.dispose();
-    super.dispose();
-  }
-
-  String get _unit => _metric == 'weight' ? 'kg' : 'cm';
-
-  String get _hint => switch (_metric) {
-        'height' => 'e.g. 62.0',
-        'head' => 'e.g. 40.5',
-        _ => 'e.g. 6.20',
-      };
-
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime.now().subtract(const Duration(days: 365 * 2)),
-      lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: AppColors.magenta,
-              onPrimary: AppColors.white,
-              surface: AppColors.white,
-              onSurface: AppColors.textDark,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-    if (picked != null) {
-      setState(() => _date = DateTime(picked.year, picked.month, picked.day));
-    }
-  }
-
-  void _save() {
-    final raw = _valueController.text.trim().replaceAll(',', '.');
-    final value = double.tryParse(raw);
-    if (value == null || value <= 0) {
-      setState(() => _error = 'Enter a valid $_unit value');
-      return;
-    }
-    if (_metric == 'weight' && (value < 1 || value > 30)) {
-      setState(() => _error = 'Weight should be between 1–30 kg');
-      return;
-    }
-    if (_metric != 'weight' && (value < 20 || value > 120)) {
-      setState(() => _error = 'Value should be between 20–120 cm');
-      return;
-    }
-
-    final when = DateTime(
-      _date.year,
-      _date.month,
-      _date.day,
-      DateTime.now().hour,
-      DateTime.now().minute,
-    );
-    Navigator.pop(context, <String, dynamic>{
-      'metric': _metric,
-      'value': value,
-      'note': _noteController.text.trim(),
-      'createdAtMs': when.millisecondsSinceEpoch,
-      'dateKey': UserRepository.dailyTaskDateKey(when),
-    });
-  }
-
-  Widget _metricChip(String id, String label, String asset) {
-    final selected = _metric == id;
-    return Expanded(
-      child: Material(
-        color: selected
-            ? AppColors.magenta.withValues(alpha: 0.14)
-            : AppColors.softPink,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: () => setState(() {
-            _metric = id;
-            _error = null;
-          }),
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selected ? AppColors.magenta : Colors.transparent,
-                width: 1.8,
-              ),
-            ),
-            child: Column(
-              children: [
-                Image.asset(
-                  asset,
-                  width: 28,
-                  height: 28,
-                  errorBuilder: (_, __, ___) => const Icon(
-                    Icons.show_chart_rounded,
-                    color: AppColors.magenta,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: selected ? AppColors.magenta : AppColors.textDark,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  final GrowthRecord record;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    final name =
-        widget.babyName.trim().isEmpty ? 'baby' : widget.babyName.trim();
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: SingleChildScrollView(
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _kBorder),
+          ),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.mistPink,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
               Row(
                 children: [
-                  Image.asset(
-                    'assets/images/growth_icon_chart.png',
-                    width: 44,
-                    height: 44,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.show_chart_rounded,
-                      color: AppColors.magenta,
-                      size: 36,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Add Measurement',
-                          style: TextStyle(
-                            fontSize: 18.5,
+                        Text(
+                          _longDate(record.at),
+                          style: const TextStyle(
                             fontWeight: FontWeight.w800,
-                            color: AppColors.textDark,
+                            color: _kText,
                           ),
                         ),
                         Text(
-                          'Quick log for $name',
+                          _formatTime(record.at),
                           style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.textMuted,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: _kMuted,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
-                    color: AppColors.skipGrey,
-                  ),
+                  const Icon(Icons.chevron_right_rounded, color: _kMuted),
                 ],
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Metric',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
-                ),
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  _metricChip(
-                    'weight',
-                    'Weight',
-                    'assets/images/growth_icon_weight.png',
+                  Expanded(
+                    child: _MiniMetric(
+                      icon: _kWeightIcon,
+                      value: record.weightKg == null
+                          ? '—'
+                          : _formatWeight(record.weightKg!),
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  _metricChip(
-                    'height',
-                    'Height',
-                    'assets/images/growth_icon_height.png',
+                  Expanded(
+                    child: _MiniMetric(
+                      icon: _kLengthIcon,
+                      value: record.lengthCm == null
+                          ? '—'
+                          : _formatCm(record.lengthCm!),
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  _metricChip(
-                    'head',
-                    'Head',
-                    'assets/images/growth_icon_head.png',
+                  Expanded(
+                    child: _MiniMetric(
+                      icon: _kHeadIcon,
+                      value: record.headCm == null
+                          ? '—'
+                          : _formatCm(record.headCm!),
+                    ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Value ($_unit)',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _valueController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                ],
-                autofocus: true,
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                },
-                decoration: InputDecoration(
-                  hintText: _hint,
-                  suffixText: _unit,
-                  suffixStyle: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.magenta,
-                  ),
-                  filled: true,
-                  fillColor: AppColors.softPink,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: const BorderSide(
-                      color: AppColors.magenta,
-                      width: 1.4,
-                    ),
-                  ),
-                  errorText: _error,
-                ),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textDark,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Material(
-                color: AppColors.softPink,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  onTap: _pickDate,
-                  borderRadius: BorderRadius.circular(16),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        Image.asset(
-                          'assets/images/feed_icon_clock.png',
-                          width: 36,
-                          height: 36,
-                          errorBuilder: (_, __, ___) => const Icon(
-                            Icons.calendar_today_outlined,
-                            color: AppColors.magenta,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            DoctorShare.date(_date),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                        ),
-                        const Text(
-                          'Change',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.magenta,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _noteController,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  labelText: 'Note (optional)',
-                  hintText: 'after checkup, morning reading…',
-                  filled: true,
-                  fillColor: AppColors.softPink,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _save,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.magenta,
-                    foregroundColor: AppColors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(28),
-                    ),
-                  ),
-                  child: const Text(
-                    'Save Measurement',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
               ),
             ],
           ),
@@ -1805,4 +1548,222 @@ class _AddGrowthSheetState extends State<_AddGrowthSheet> {
       ),
     );
   }
+}
+
+class _MiniMetric extends StatelessWidget {
+  const _MiniMetric({required this.icon, required this.value});
+
+  final String icon;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Image.asset(icon, width: 22, height: 22),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            value,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DateField extends StatelessWidget {
+  const _DateField({
+    required this.label,
+    required this.onTap,
+    this.showDateLabel = true,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool showDateLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.calendar_today_outlined,
+                size: 18,
+                color: AppColors.magenta,
+              ),
+              const SizedBox(width: 10),
+              if (showDateLabel)
+                const Text(
+                  'Date',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+                ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  textAlign: showDateLabel ? TextAlign.right : TextAlign.left,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: _kText,
+                  ),
+                ),
+              ),
+              Icon(
+                showDateLabel
+                    ? Icons.chevron_right_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                color: _kMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MeasureField extends StatelessWidget {
+  const _MeasureField({
+    required this.icon,
+    required this.label,
+    required this.controller,
+    required this.unit,
+  });
+
+  final String icon;
+  final String label;
+  final TextEditingController controller;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Image.asset(icon, width: 22, height: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: _kText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: controller,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+            ],
+            decoration: _inputDecoration('').copyWith(
+              suffixText: unit,
+              suffixStyle: const TextStyle(
+                fontWeight: FontWeight.w800,
+                color: _kMuted,
+              ),
+            ),
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: _kText,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final String icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Row(
+        children: [
+          Image.asset(icon, width: 28, height: 28),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: _kText,
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+InputDecoration _inputDecoration(String hint) {
+  return InputDecoration(
+    hintText: hint.isEmpty ? null : hint,
+    filled: true,
+    fillColor: Colors.white,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: _kBorder),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: _kBorder),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.magenta),
+    ),
+  );
 }

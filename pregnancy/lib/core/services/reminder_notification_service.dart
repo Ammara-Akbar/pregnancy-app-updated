@@ -71,7 +71,9 @@ class ReminderNotificationService {
     } catch (e, st) {
       if (_isMissingPlugin(e)) {
         _lastError = _rebuildHint;
-        debugPrint('[Reminders] init failed: native plugins not linked.\n$_rebuildHint');
+        debugPrint(
+          '[Reminders] init failed: native plugins not linked.\n$_rebuildHint',
+        );
       } else {
         _lastError = e.toString();
         debugPrint('[Reminders] init failed: $e\n$st');
@@ -95,8 +97,10 @@ class ReminderNotificationService {
 
   Future<void> _createAndroidChannel() async {
     if (!Platform.isAndroid) return;
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     await android?.createNotificationChannel(
       const AndroidNotificationChannel(
         _channelId,
@@ -123,8 +127,10 @@ class ReminderNotificationService {
   Future<bool> _askOsPermissions() async {
     if (kIsWeb) return false;
     if (Platform.isAndroid) {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       final notifications =
           await android?.requestNotificationsPermission() ?? true;
       final exact = await android?.requestExactAlarmsPermission() ?? true;
@@ -139,9 +145,12 @@ class ReminderNotificationService {
       return true;
     }
     if (Platform.isIOS) {
-      final ios = _plugin.resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin>();
-      final granted = await ios?.requestPermissions(
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
+      final granted =
+          await ios?.requestPermissions(
             alert: true,
             badge: true,
             sound: true,
@@ -159,24 +168,24 @@ class ReminderNotificationService {
   }
 
   NotificationDetails get _details => NotificationDetails(
-        android: AndroidNotificationDetails(
-          _channelId,
-          _channelName,
-          channelDescription: _channelDesc,
-          importance: Importance.high,
-          priority: Priority.high,
-          playSound: true,
-          enableVibration: true,
-          icon: '@mipmap/ic_launcher',
-          channelShowBadge: true,
-          visibility: NotificationVisibility.public,
-        ),
-        iOS: const DarwinNotificationDetails(
-          presentAlert: true,
-          presentBadge: true,
-          presentSound: true,
-        ),
-      );
+    android: AndroidNotificationDetails(
+      _channelId,
+      _channelName,
+      channelDescription: _channelDesc,
+      importance: Importance.high,
+      priority: Priority.high,
+      playSound: true,
+      enableVibration: true,
+      icon: '@mipmap/ic_launcher',
+      channelShowBadge: true,
+      visibility: NotificationVisibility.public,
+    ),
+    iOS: const DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+    ),
+  );
 
   /// Shows a phone alert right away, for example when an offer request arrives.
   Future<bool> showInstant({
@@ -244,17 +253,21 @@ class ReminderNotificationService {
   }) {
     if (settings == null || journeyId != 'new_mother') return true;
     final s = source.toLowerCase();
-    final feeding = s.contains('feed') ||
+    final feeding =
+        s.contains('feed') ||
         s.contains('diaper') ||
         s.contains('sleep') ||
         s.contains('baby');
-    final recovery = s.contains('water') ||
+    final recovery =
+        s.contains('water') ||
         s.contains('vitamin') ||
         s.contains('exercise') ||
         s.contains('workout') ||
         s.contains('recovery');
     final appointment =
-        s.contains('checkup') || s.contains('appointment') || s.contains('visit');
+        s.contains('checkup') ||
+        s.contains('appointment') ||
+        s.contains('visit');
     final habitLike = feeding || recovery;
     if (habitLike && settings['habitReminders'] == false) return false;
     if (feeding && settings['feedingReminders'] == false) return false;
@@ -292,8 +305,7 @@ class ReminderNotificationService {
         return 0;
       }
       // Pregnancy / bride: master habit switch cancels all habit schedules.
-      if (journeyId != 'new_mother' &&
-          settings['habitReminders'] == false) {
+      if (journeyId != 'new_mother' && settings['habitReminders'] == false) {
         debugPrint('[Reminders] habit reminders disabled in App Settings');
         if (alsoShowSmokeTest) {
           await showTestNotification(
@@ -355,6 +367,44 @@ class ReminderNotificationService {
 
       // Date-specific checkup: one-shot on selected day (+ morning-of alert).
       final dateMs = (r['dateMs'] as num?)?.toInt() ?? 0;
+      if (source == 'vaccines' && dateMs > 0) {
+        final day = DateTime.fromMillisecondsSinceEpoch(dateMs);
+        final appointment = DateTime(
+          day.year,
+          day.month,
+          day.day,
+          hour.clamp(0, 23),
+          minute.clamp(0, 59),
+        );
+        final now = DateTime.now();
+        if (appointment.isAfter(now)) {
+          final ok = await _scheduleOneShot(
+            id: _stableId('$source:$id:at'),
+            when: appointment,
+            title: title,
+            body: body,
+            payload: '$source|$id|at',
+          );
+          if (ok) scheduled++;
+        }
+        final beforeDays = (r['remindBeforeDays'] as num?)?.toInt() ?? 0;
+        if (beforeDays > 0) {
+          final earlier = appointment.subtract(Duration(days: beforeDays));
+          if (earlier.isAfter(now)) {
+            final ok = await _scheduleOneShot(
+              id: _stableId('$source:$id:before'),
+              when: earlier,
+              title: title,
+              body: beforeDays == 1
+                  ? '$title is tomorrow at ${_clock(hour, minute)}.'
+                  : '$title is in $beforeDays days.',
+              payload: '$source|$id|before',
+            );
+            if (ok) scheduled++;
+          }
+        }
+        continue;
+      }
       final oneShot = r['oneShot'] == true || source == 'checkups';
       if (oneShot && dateMs > 0) {
         final day = DateTime.fromMillisecondsSinceEpoch(dateMs);
@@ -392,15 +442,21 @@ class ReminderNotificationService {
             id: _stableId('$source:$id:morning'),
             when: morning,
             title: 'Checkup today',
-            body: '$title is today at ${_clock(hour, minute)}. You’ve got this.',
+            body:
+                '$title is today at ${_clock(hour, minute)}. You’ve got this.',
             payload: '$source|$id|morning',
           );
           if (ok) scheduled++;
         }
 
         // Day-before reminder at 18:00
-        final eve = DateTime(day.year, day.month, day.day, 18, 0)
-            .subtract(const Duration(days: 1));
+        final eve = DateTime(
+          day.year,
+          day.month,
+          day.day,
+          18,
+          0,
+        ).subtract(const Duration(days: 1));
         if (eve.isAfter(now)) {
           final ok = await _scheduleOneShot(
             id: _stableId('$source:$id:eve'),
@@ -487,16 +543,16 @@ class ReminderNotificationService {
         : <String, dynamic>{};
     final endHour =
         (reminder['endHour'] as num?)?.toInt() ??
-            (settings['endHour'] as num?)?.toInt() ??
-            22;
+        (settings['endHour'] as num?)?.toInt() ??
+        22;
     final endMinute =
         (reminder['endMinute'] as num?)?.toInt() ??
-            (settings['endMinute'] as num?)?.toInt() ??
-            0;
+        (settings['endMinute'] as num?)?.toInt() ??
+        0;
     final frequency =
         reminder['frequency']?.toString() ??
-            settings['frequency']?.toString() ??
-            '1 Hour';
+        settings['frequency']?.toString() ??
+        '1 Hour';
     final intervalMin = switch (frequency) {
       '30 Minutes' => 30,
       '2 Hours' => 120,

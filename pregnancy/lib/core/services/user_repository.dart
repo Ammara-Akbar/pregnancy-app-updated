@@ -2433,6 +2433,8 @@ class UserRepository {
           'reminderMinute': (e['reminderMinute'] as num?)?.toInt(),
         if (e['guideId'] != null && e['guideId'].toString().trim().isNotEmpty)
           'guideId': e['guideId'].toString(),
+        if (e['completedAtMs'] != null)
+          'completedAtMs': (e['completedAtMs'] as num?)?.toInt(),
         'prepDone': prep,
       };
     }
@@ -2636,6 +2638,27 @@ class UserRepository {
         if (e['dateMs'] != null) 'dateMs': (e['dateMs'] as num?)?.toInt(),
         if (e['hour'] != null) 'hour': (e['hour'] as num?)?.toInt(),
         if (e['minute'] != null) 'minute': (e['minute'] as num?)?.toInt(),
+      };
+    }
+
+    if (toolType == 'baby_illness_log') {
+      return <String, dynamic>{
+        'id': id,
+        'title': title.isEmpty ? 'Symptom' : title,
+        'note': (e['note'] ?? e['observation'] ?? '').toString(),
+        'done': e['done'] != false,
+        'kind': (e['kind'] ?? 'baby_illness').toString(),
+        'symptom': (e['symptom'] ?? title).toString(),
+        if (e['dateKey'] != null) 'dateKey': e['dateKey'].toString(),
+        if (e['dateMs'] != null) 'dateMs': (e['dateMs'] as num?)?.toInt(),
+        if (e['hour'] != null) 'hour': (e['hour'] as num?)?.toInt(),
+        if (e['minute'] != null) 'minute': (e['minute'] as num?)?.toInt(),
+        if (e['onsetDateMs'] != null)
+          'onsetDateMs': (e['onsetDateMs'] as num?)?.toInt(),
+        if (e['onsetHour'] != null)
+          'onsetHour': (e['onsetHour'] as num?)?.toInt(),
+        if (e['onsetMinute'] != null)
+          'onsetMinute': (e['onsetMinute'] as num?)?.toInt(),
       };
     }
 
@@ -3806,6 +3829,40 @@ class UserRepository {
       }
     } catch (_) {}
 
+    if (journeyId == 'new_mother') {
+      try {
+        final schedule = await getBabyVaccineSchedule(journeyId: journeyId);
+        for (final item in ((schedule['items'] as List?) ?? const [])) {
+          if (item is! Map) continue;
+          final vaccine = Map<String, dynamic>.from(item);
+          if (vaccine['status']?.toString() == 'completed') continue;
+          if (vaccine['reminderEnabled'] != true) continue;
+          final id = vaccine['id']?.toString() ?? '';
+          final dateMs = (vaccine['dateMs'] as num?)?.toInt() ?? 0;
+          if (id.isEmpty || dateMs <= 0) continue;
+          final hour = (vaccine['hour'] as num?)?.toInt() ?? 9;
+          final minute = (vaccine['minute'] as num?)?.toInt() ?? 0;
+          items.add({
+            'id': id,
+            'source': 'vaccines',
+            'sourceLabel': 'Vaccine',
+            'title': vaccine['name']?.toString() ?? 'Vaccine reminder',
+            'subtitle': 'Vaccine reminder',
+            'hour': hour,
+            'minute': minute,
+            'dateMs': dateMs,
+            'oneShot': true,
+            'remindBeforeDays':
+                (vaccine['remindBeforeDays'] as num?)?.toInt() ?? 1,
+            'enabled': true,
+            'days': const <int>[],
+            'createdAtMs': dateMs,
+            'raw': vaccine,
+          });
+        }
+      } catch (_) {}
+    }
+
     final waterRaw = results[7];
     if (waterRaw is Map) {
       final water = Map<String, dynamic>.from(waterRaw);
@@ -4693,6 +4750,18 @@ class UserRepository {
   String _localMedicineTakenKey(String journeyId, String dateKey) =>
       'medicine_taken_${_cacheUid}_${journeyId}_$dateKey';
 
+  String _localMedicineSkippedKey(String journeyId, String dateKey) =>
+      'medicine_skipped_${_cacheUid}_${journeyId}_$dateKey';
+
+  DocumentReference<Map<String, dynamic>> _medicineSkippedRef(
+    String uid,
+    String journeyId,
+    String dateKey,
+  ) => _journeyRef(
+    uid,
+    journeyId,
+  ).collection('medicine').doc('skipped_$dateKey');
+
   Map<String, dynamic> _normalizeMedicineReminder(Map<String, dynamic> raw) {
     return <String, dynamic>{
       'id':
@@ -4707,7 +4776,32 @@ class UserRepository {
       'withFood': raw['withFood'] == true,
       'enabled': raw['enabled'] != false,
       'category': raw['category']?.toString() ?? 'other',
+      'icon': _normalizeMedicineIcon(raw['icon']),
+      'frequency': (raw['frequency']?.toString().trim().isNotEmpty == true)
+          ? raw['frequency'].toString()
+          : 'Daily',
+      if (raw['startDateMs'] != null)
+        'startDateMs': (raw['startDateMs'] as num?)?.toInt(),
+      if (raw['endDateMs'] != null)
+        'endDateMs': (raw['endDateMs'] as num?)?.toInt(),
     };
+  }
+
+  static const _medicineIcons = <String>{
+    'capsule',
+    'tablet',
+    'bottle',
+    'syrup',
+    'drops',
+    'injection',
+    'cream',
+    'supplements',
+    'other',
+  };
+
+  String _normalizeMedicineIcon(dynamic raw) {
+    final id = raw?.toString().trim().toLowerCase() ?? '';
+    return _medicineIcons.contains(id) ? id : 'capsule';
   }
 
   Future<List<Map<String, dynamic>>> getMedicineReminders({
@@ -4815,6 +4909,54 @@ class UserRepository {
       'journeyId': journeyId,
       'date': key,
       'taken': map,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<Map<String, bool>> getMedicineSkipped({
+    required String journeyId,
+    String? dateKey,
+  }) async {
+    final key = dateKey ?? dailyTaskDateKey();
+    final local = await _readLocalBoolMap(
+      _localMedicineSkippedKey(journeyId, key),
+    );
+    final uid = _uid;
+    if (uid == null) return local;
+
+    try {
+      final snap = await _medicineSkippedRef(uid, journeyId, key).get();
+      if (!snap.exists || snap.data() == null) return local;
+      final remote = _parseTaskMap(snap.data()!['skipped']);
+      if (remote.isEmpty && local.isNotEmpty) return local;
+      await _writeLocalBoolMap(
+        _localMedicineSkippedKey(journeyId, key),
+        remote,
+      );
+      return remote;
+    } catch (_) {
+      return local;
+    }
+  }
+
+  Future<void> setMedicineSkipped({
+    required String journeyId,
+    required String medicineId,
+    required bool skipped,
+    String? dateKey,
+  }) async {
+    final key = dateKey ?? dailyTaskDateKey();
+    final map = await getMedicineSkipped(journeyId: journeyId, dateKey: key);
+    map[medicineId] = skipped;
+    await _writeLocalBoolMap(_localMedicineSkippedKey(journeyId, key), map);
+
+    final uid = _uid;
+    if (uid == null) return;
+
+    await _medicineSkippedRef(uid, journeyId, key).set({
+      'journeyId': journeyId,
+      'date': key,
+      'skipped': map,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
@@ -7449,6 +7591,9 @@ class UserRepository {
       'missed' => 'missed',
       _ => 'upcoming',
     };
+    final dateMs = (raw['dateMs'] as num?)?.toInt();
+    final hour = (raw['hour'] as num?)?.toInt();
+    final minute = (raw['minute'] as num?)?.toInt();
     return <String, dynamic>{
       'id': id,
       'name': (raw['name'] ?? 'Vaccine').toString().trim(),
@@ -7458,6 +7603,15 @@ class UserRepository {
       'status': status,
       'completedAtMs': (raw['completedAtMs'] as num?)?.toInt(),
       'note': (raw['note'] ?? '').toString().trim(),
+      'clinic': (raw['clinic'] ?? '').toString().trim(),
+      'dose': (raw['dose'] ?? '').toString().trim(),
+      'custom': raw['custom'] == true,
+      'reminderEnabled': raw['reminderEnabled'] == true,
+      'remindBeforeDays': ((raw['remindBeforeDays'] as num?)?.toInt() ?? 1)
+          .clamp(0, 14),
+      'dateMs': ?dateMs,
+      'hour': ?hour,
+      'minute': ?minute,
     };
   }
 
@@ -7492,7 +7646,44 @@ class UserRepository {
         }
       }
     }
-    return <String, dynamic>{'items': _mergeVaccineSchedule(items)};
+    items.sort((a, b) {
+      final aMs = (a['dateMs'] as num?)?.toInt() ?? 0;
+      final bMs = (b['dateMs'] as num?)?.toInt() ?? 0;
+      if (aMs != bMs) return aMs.compareTo(bMs);
+      return ((a['dueDay'] as num?)?.toInt() ?? 0).compareTo(
+        (b['dueDay'] as num?)?.toInt() ?? 0,
+      );
+    });
+    return <String, dynamic>{'items': items};
+  }
+
+  Future<void> saveBabyVaccineItems({
+    required String journeyId,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    final data = _normalizeVaccineDoc({'items': items});
+    await _writeLocalBabyVaccineLogs(journeyId, data);
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _babyVaccineLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'items': data['items'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> deleteBabyVaccineItem({
+    required String journeyId,
+    required String vaccineId,
+  }) async {
+    final current = await getBabyVaccineSchedule(journeyId: journeyId);
+    final next = <Map<String, dynamic>>[
+      for (final e in ((current['items'] as List?) ?? const []))
+        if (e is Map && e['id']?.toString() != vaccineId)
+          Map<String, dynamic>.from(e),
+    ];
+    await saveBabyVaccineItems(journeyId: journeyId, items: next);
   }
 
   Future<Map<String, dynamic>> _readLocalBabyVaccineLogs(
@@ -7501,7 +7692,7 @@ class UserRepository {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_localBabyVaccineLogsKey(journeyId));
     if (raw == null || raw.isEmpty) {
-      return _normalizeVaccineDoc(const {});
+      return <String, dynamic>{'items': _mergeVaccineSchedule(const [])};
     }
     try {
       final decoded = jsonDecode(raw);
@@ -7568,16 +7759,7 @@ class UserRepository {
                 })
               : _normalizeVaccineItem(Map<String, dynamic>.from(e)),
     ];
-    final data = _normalizeVaccineDoc({'items': next});
-    await _writeLocalBabyVaccineLogs(journeyId, data);
-
-    final uid = _uid;
-    if (uid == null) return;
-    await _babyVaccineLogsRef(uid, journeyId).set({
-      'journeyId': journeyId,
-      'items': data['items'],
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    await saveBabyVaccineItems(journeyId: journeyId, items: next);
   }
 
   // ── Baby tummy time sessions ──────────────────────────────────────────────
@@ -7944,6 +8126,30 @@ class UserRepository {
     }, SetOptions(merge: true));
   }
 
+  Future<void> updateBabyTempLog({
+    required String journeyId,
+    required Map<String, dynamic> entry,
+  }) async {
+    final current = await getBabyTempLogs(journeyId: journeyId);
+    final normalized = _normalizeTempEntry(entry);
+    final id = normalized['id']?.toString();
+    final next = <Map<String, dynamic>>[
+      normalized,
+      for (final e in ((current['entries'] as List?) ?? const []))
+        if (e is Map && e['id']?.toString() != id) Map<String, dynamic>.from(e),
+    ];
+    final data = _normalizeTempDoc({'entries': next});
+    await _writeLocalBabyTempLogs(journeyId, data);
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _babyTempLogsRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'entries': data['entries'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
   Future<void> deleteBabyTempLog({
     required String journeyId,
     required String entryId,
@@ -7999,10 +8205,14 @@ class UserRepository {
     Map<String, dynamic> raw, {
     required String dateKey,
   }) {
+    final hour = (raw['hour'] as num?)?.toInt();
+    final minute = (raw['minute'] as num?)?.toInt();
     return <String, dynamic>{
       'date': raw['date']?.toString() ?? dateKey,
       'weightKg': (raw['weightKg'] as num?)?.toDouble() ?? 0,
       'note': raw['note']?.toString() ?? '',
+      if (hour != null) 'hour': hour.clamp(0, 23),
+      if (minute != null) 'minute': minute.clamp(0, 59),
     };
   }
 
@@ -8177,6 +8387,8 @@ class UserRepository {
     required double weightKg,
     String? dateKey,
     String note = '',
+    int? hour,
+    int? minute,
   }) async {
     final uid = _uid;
     if (uid == null) throw StateError('No signed-in user');
@@ -8186,6 +8398,8 @@ class UserRepository {
       'date': key,
       'weightKg': weightKg,
       'note': note,
+      'hour': ?hour,
+      'minute': ?minute,
     }, dateKey: key);
 
     await _writeLocalWeightLog(journeyId, key, cleaned);

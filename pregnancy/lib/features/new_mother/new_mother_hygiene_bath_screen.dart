@@ -237,7 +237,7 @@ class _NewMotherHygieneBathScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFFE5E6),
+      backgroundColor: const Color(0xFFFFF5F7),
       body: SafeArea(
         child: Column(
           children: [

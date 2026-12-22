@@ -6,19 +6,90 @@ import '../../core/services/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
-import 'pregnant_tool_log_history_screen.dart';
 
-abstract final class _WtPeach {
-  static const bgTop = AppColors.softPink;
-  static const cream = AppColors.softPink;
-  static const magenta = AppColors.magenta;
-  static const coral = AppColors.magenta;
-  static const ink = AppColors.textDark;
-  static const muted = AppColors.textMuted;
-  static const white = AppColors.white;
-  static const border = AppColors.ringPink;
-  static const teal = AppColors.iconHealth;
-  static const warn = AppColors.iconMedicine;
+const _kBg = Color(0xFFFFF5F7);
+const _kBorder = Color(0xFFF0D5DE);
+const _kText = Color(0xFF2C2430);
+const _kMuted = Color(0xFF8A7A84);
+const _kHero = 'assets/images/weight_tracker_header.png';
+const _kScale = 'assets/images/weight_scale_icon.png';
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+double _kgToLb(double kg) => kg / 0.45359237;
+double _lbToKg(double lb) => lb * 0.45359237;
+
+String _formatWeight(double kg, String unit) {
+  final value = unit == 'lb' ? _kgToLb(kg) : kg;
+  return '${value.toStringAsFixed(1)} $unit';
+}
+
+DateTime? _dateFromKey(String? key) {
+  final parts = key?.split('-') ?? const <String>[];
+  if (parts.length != 3) return null;
+  final y = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  final d = int.tryParse(parts[2]);
+  if (y == null || m == null || d == null) return null;
+  return DateTime(y, m, d);
+}
+
+String _formatTime(Map<String, dynamic> log) {
+  final hour = (log['hour'] as num?)?.toInt();
+  final minute = (log['minute'] as num?)?.toInt();
+  if (hour == null || minute == null) return '';
+  final h = hour % 12 == 0 ? 12 : hour % 12;
+  final m = minute.toString().padLeft(2, '0');
+  final period = hour >= 12 ? 'PM' : 'AM';
+  return '$h:$m $period';
+}
+
+String _dayWord(DateTime d) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  if (day == today) return 'Today';
+  if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
+  return '${_months[d.month - 1]} ${d.day}';
+}
+
+String _shortDate(DateTime d) => '${_months[d.month - 1]} ${d.day}';
+
+String _longDate(DateTime d) => '${_months[d.month - 1]} ${d.day}, ${d.year}';
+
+String _recordWhen(Map<String, dynamic> log) {
+  final date = _dateFromKey(log['date']?.toString());
+  if (date == null) return log['date']?.toString() ?? '';
+  final time = _formatTime(log);
+  final word = _dayWord(date);
+  if (word == 'Today' || word == 'Yesterday') {
+    return time.isEmpty ? word : '$word, $time';
+  }
+  final day = '${_months[date.month - 1]} ${date.day}, ${date.year}';
+  return time.isEmpty ? day : '$day, $time';
+}
+
+String _rangeLabel(DateTime start, DateTime end) {
+  if (start.year == end.year && start.month == end.month) {
+    return '${_months[start.month - 1]} ${start.day} – ${end.day}, ${end.year}';
+  }
+  if (start.year == end.year) {
+    return '${_shortDate(start)} – ${_shortDate(end)}, ${end.year}';
+  }
+  return '${_longDate(start)} – ${_longDate(end)}';
 }
 
 class PregnantWeightTrackerScreen extends StatefulWidget {
@@ -34,88 +105,24 @@ class PregnantWeightTrackerScreen extends StatefulWidget {
 class _PregnantWeightTrackerScreenState
     extends State<PregnantWeightTrackerScreen> {
   bool _loading = true;
-  bool _saving = false;
-
-  double _startingWeight = 0;
-  double _goalMin = 5.0;
-  double _goalMax = 11.5;
   List<Map<String, dynamic>> _logs = [];
-
-  /// Draft for today's quick update (±0.1).
-  double _draftWeight = 60.0;
+  String _unit = 'kg';
+  late DateTime _weekEnd;
 
   String get _journeyId =>
       widget.journeyId ?? UserPreferences.instance.journeyId ?? 'pregnant';
 
   bool get _isPregnantJourney => _journeyId == 'pregnant';
 
-  int get _weeks => UserPreferences.instance.currentPregnancyWeek;
-
-  String get _todayKey => UserRepository.dailyTaskDateKey();
-
-  Map<String, dynamic>? get _todayLog {
-    for (final log in _logs.reversed) {
-      if (log['date']?.toString() == _todayKey) return log;
-    }
-    return null;
-  }
-
-  Map<String, dynamic>? get _latestLog => _logs.isEmpty ? null : _logs.last;
-
-  double? get _currentWeight {
-    final w = (_latestLog?['weightKg'] as num?)?.toDouble();
-    if (w != null && w > 0) return w;
-    if (_startingWeight > 0) return _startingWeight;
-    return null;
-  }
-
-  double get _gain {
-    final current = _currentWeight;
-    if (current == null || _startingWeight <= 0) return 0;
-    return current - _startingWeight;
-  }
-
-  bool get _isHealthy {
-    if (_startingWeight <= 0 || _currentWeight == null) return false;
-    return _gain >= _goalMin && _gain <= _goalMax;
-  }
-
-  bool get _loggedToday => _todayLog != null;
-
-  bool get _draftDirty {
-    final saved = (_todayLog?['weightKg'] as num?)?.toDouble();
-    if (saved != null) return (saved - _draftWeight).abs() > 0.001;
-    return true;
-  }
-
-  String get _changeSinceLast {
-    if (_logs.length < 2) return '';
-    final latest = (_logs.last['weightKg'] as num).toDouble();
-    final prev = (_logs[_logs.length - 2]['weightKg'] as num).toDouble();
-    final delta = latest - prev;
-    final sign = delta >= 0 ? '+' : '';
-    return '$sign${delta.toStringAsFixed(1)} kg since last log';
-  }
-
-  String get _statusTitle {
-    if (_currentWeight == null) return 'Let’s get started';
-    if (_startingWeight <= 0) return 'Tap “Set start” to track change';
-    if (_isHealthy) return 'Within your target range';
-    if (_gain < _goalMin) return 'Below your target range';
-    return 'Above your target range';
-  }
+  DateTime get _weekStart => _weekEnd.subtract(const Duration(days: 6));
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _weekEnd = DateTime(now.year, now.month, now.day);
     UserPreferences.instance.setJourneyId(_journeyId);
     _load();
-  }
-
-  void _syncDraftFromData() {
-    final today = (_todayLog?['weightKg'] as num?)?.toDouble();
-    final latest = _currentWeight;
-    _draftWeight = (today ?? latest ?? 60.0).clamp(20.0, 250.0);
   }
 
   Future<void> _load() async {
@@ -126,18 +133,15 @@ class _PregnantWeightTrackerScreenState
       );
       final logs = await UserRepository.instance.getWeightLogs(
         journeyId: _journeyId,
+        limit: 180,
       );
       if (!mounted) return;
       setState(() {
-        _startingWeight =
-            (settings['startingWeightKg'] as num?)?.toDouble() ?? 0;
-        _goalMin = (settings['goalMinGainKg'] as num?)?.toDouble() ?? 5.0;
-        _goalMax = (settings['goalMaxGainKg'] as num?)?.toDouble() ?? 11.5;
+        _unit = settings['unit']?.toString() == 'lb' ? 'lb' : 'kg';
         _logs = [
           for (final log in logs)
             if (((log['weightKg'] as num?)?.toDouble() ?? 0) > 0) log,
         ];
-        _syncDraftFromData();
         _loading = false;
       });
     } catch (_) {
@@ -146,422 +150,761 @@ class _PregnantWeightTrackerScreenState
     }
   }
 
-  String _prettyDate(String dateKey) {
-    final parts = dateKey.split('-');
-    if (parts.length != 3) return dateKey;
-    final d = DateTime(
-      int.parse(parts[0]),
-      int.parse(parts[1]),
-      int.parse(parts[2]),
-    );
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
+  List<Map<String, dynamic>> get _weekLogs {
+    return [
+      for (final log in _logs)
+        if (_inRange(log, _weekStart, _weekEnd)) log,
     ];
-    if (dateKey == _todayKey) return 'Today';
-    final yesterday = UserRepository.dailyTaskDateKey(
-      DateTime.now().subtract(const Duration(days: 1)),
-    );
-    if (dateKey == yesterday) return 'Yesterday';
-    return '${months[d.month - 1]} ${d.day}';
   }
 
-  DoctorReport _doctorReport() {
-    if (_logs.isEmpty) {
-      return DoctorReport(
-        title: 'Pregnancy Weight Tracking Log',
-        clinicalFocus: 'Weight self-monitoring',
-        pregnancyWeek: UserPreferences.instance.currentPregnancyWeek,
-        sections: const [
-          DoctorSection(
-            title: 'Data',
-            paragraphs: [
-              'No weight entries were saved when this report was generated.',
-            ],
-          ),
-        ],
-      );
-    }
-    final latest = (_latestLog?['weightKg'] as num?)?.toDouble();
-    return DoctorReport(
-      title: 'Pregnancy Weight Tracking Log',
-      clinicalFocus: 'Weight self-monitoring',
-      pregnancyWeek: UserPreferences.instance.currentPregnancyWeek,
-      summary: [
-        if (_startingWeight > 0)
-          DoctorKv(
-            'Baseline weight',
-            '${_startingWeight.toStringAsFixed(1)} kg',
-          ),
-        if (latest != null)
-          DoctorKv('Latest weight', '${latest.toStringAsFixed(1)} kg'),
-        if (latest != null && _startingWeight > 0)
-          DoctorKv(
-            'Change from baseline',
-            '${(latest - _startingWeight) >= 0 ? '+' : ''}'
-                '${(latest - _startingWeight).toStringAsFixed(1)} kg',
-          ),
-        DoctorKv(
-          'App goal gain range',
-          '${_goalMin.toStringAsFixed(1)}–${_goalMax.toStringAsFixed(1)} kg',
+  Map<String, dynamic>? get _latest => _logs.isEmpty ? null : _logs.last;
+
+  Future<void> _openLog({Map<String, dynamic>? existing}) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => LogWeightScreen(
+          journeyId: _journeyId,
+          unit: _unit,
+          existing: existing,
+          latestKg: (_latest?['weightKg'] as num?)?.toDouble(),
         ),
-        DoctorKv('Logged days', '${_logs.length}'),
-      ],
-      sections: [
-        DoctorSection(
-          title: 'Entries (oldest → newest)',
-          tableHeaders: const ['Date', 'Weight (kg)', 'Note'],
-          tableRows: [
-            for (final log in _logs)
-              [
-                log['date']?.toString() ?? '—',
-                ((log['weightKg'] as num?)?.toDouble())?.toStringAsFixed(1) ??
-                    '—',
-                (log['note']?.toString().trim().isNotEmpty ?? false)
-                    ? log['note'].toString().trim()
-                    : '—',
-              ],
-          ],
-        ),
-      ],
+      ),
     );
+    if (saved == true && mounted) await _load();
   }
 
-  Future<void> _shareWithDoctor() {
-    return DoctorShare.present(
-      context,
-      subject: 'Weight log for my care team',
-      report: _doctorReport(),
+  Future<void> _openDetails(Map<String, dynamic> log) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            WeightDetailsScreen(journeyId: _journeyId, unit: _unit, log: log),
+      ),
     );
-  }
-
-  PregnantToolLogItem _toHistoryItem(Map<String, dynamic> log) {
-    final dateKey = log['date']?.toString() ?? '';
-    final parts = dateKey.split('-');
-    var at = DateTime.now();
-    if (parts.length == 3) {
-      final y = int.tryParse(parts[0]);
-      final m = int.tryParse(parts[1]);
-      final d = int.tryParse(parts[2]);
-      if (y != null && m != null && d != null) {
-        at = DateTime(y, m, d);
-      }
-    }
-    final kg = (log['weightKg'] as num?)?.toDouble() ?? 0;
-    final note = log['note']?.toString().trim() ?? '';
-    final gain = _startingWeight > 0 ? kg - _startingWeight : null;
-    return PregnantToolLogItem(
-      id: dateKey.isEmpty ? 'wt_${at.millisecondsSinceEpoch}' : dateKey,
-      at: at,
-      title: '${kg.toStringAsFixed(1)} kg',
-      subtitle: note.isEmpty ? _prettyDate(dateKey) : note,
-      badge: gain == null
-          ? null
-          : '${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} kg',
-      badgeColor: _WtPeach.teal,
-      details: [
-        (label: 'Date', value: _prettyDate(dateKey)),
-        (label: 'Weight', value: '${kg.toStringAsFixed(1)} kg'),
-        if (_startingWeight > 0)
-          (
-            label: 'From start',
-            value:
-                '${gain! >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} kg (start ${_startingWeight.toStringAsFixed(1)})',
-          ),
-        if (note.isNotEmpty) (label: 'Note', value: note),
-      ],
-      raw: log,
-    );
+    if (changed == true && mounted) await _load();
   }
 
   Future<void> _openHistory() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PregnantToolLogHistoryScreen(
-          title: 'Weight History',
-          accent: _WtPeach.magenta,
-          background: _WtPeach.cream,
-          ink: _WtPeach.ink,
-          muted: _WtPeach.muted,
-          border: _WtPeach.border,
-          surface: _WtPeach.white,
-          emptyMessage: 'No weight logs saved yet.',
-          loadLogs: () async {
-            final logs = await UserRepository.instance.getWeightLogs(
-              journeyId: _journeyId,
-              limit: 180,
-            );
-            return [for (final log in logs) _toHistoryItem(log)];
-          },
-          onDelete: (item) => UserRepository.instance.deleteWeightLog(
-            journeyId: _journeyId,
-            dateKey: item.id,
-          ),
-          doctorReport: (items) {
-            if (items.isEmpty) return _doctorReport();
-            return DoctorReport(
-              title: 'Weight Log',
-              clinicalFocus: 'Patient-reported pregnancy weight tracking',
-              pregnancyWeek: UserPreferences.instance.currentPregnancyWeek,
-              summary: [
-                DoctorKv('Logs included', '${items.length}'),
-                DoctorKv('Latest', items.first.title),
-              ],
-              sections: [
-                DoctorSection(
-                  title: 'Weight entries',
-                  tableHeaders: const ['Date', 'Weight (kg)', 'Note'],
-                  tableRows: [
-                    for (final item in items)
-                      [
-                        DoctorShare.date(item.at),
-                        item.title.replaceAll(' kg', ''),
-                        (item.raw?['note']?.toString().trim().isNotEmpty ??
-                                false)
-                            ? item.raw!['note'].toString().trim()
-                            : '—',
-                      ],
-                  ],
-                ),
-              ],
-            );
-          },
+        builder: (_) => WeightHistoryScreen(
+          journeyId: _journeyId,
+          unit: _unit,
+          initialWeekEnd: _weekEnd,
         ),
       ),
     );
     if (mounted) await _load();
   }
 
-  void _nudgeDraft(double delta) {
-    HapticFeedback.selectionClick();
+  void _shiftWeek(int days) {
+    final next = _weekEnd.add(Duration(days: days));
+    final today = DateTime.now();
+    final todayDay = DateTime(today.year, today.month, today.day);
+    if (next.isAfter(todayDay)) return;
+    setState(() => _weekEnd = next);
+  }
+
+  DoctorReport _doctorReport() {
+    return DoctorReport(
+      title: 'Weight tracking log',
+      clinicalFocus: 'Weight self-monitoring',
+      pregnancyWeek: _isPregnantJourney
+          ? UserPreferences.instance.currentPregnancyWeek
+          : null,
+      summary: [
+        if (_latest != null)
+          DoctorKv(
+            'Latest weight',
+            _formatWeight((_latest!['weightKg'] as num).toDouble(), _unit),
+          ),
+        DoctorKv('Logged days', '${_logs.length}'),
+      ],
+      sections: [
+        if (_logs.isEmpty)
+          const DoctorSection(
+            title: 'Data',
+            paragraphs: ['No weight entries were saved.'],
+          )
+        else
+          DoctorSection(
+            title: 'Entries',
+            tableHeaders: const ['Date', 'Weight', 'Note'],
+            tableRows: [
+              for (final log in _logs)
+                [
+                  log['date']?.toString() ?? '—',
+                  _formatWeight((log['weightKg'] as num).toDouble(), _unit),
+                  (log['note']?.toString().trim().isNotEmpty ?? false)
+                      ? log['note'].toString().trim()
+                      : '—',
+                ],
+            ],
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final latest = _latest;
+    final weekLogs = _weekLogs;
+    final recent = weekLogs.reversed.take(4).toList();
+    final body = _loading
+        ? const Center(
+            child: CircularProgressIndicator(color: AppColors.magenta),
+          )
+        : RefreshIndicator(
+            color: AppColors.magenta,
+            onRefresh: _load,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              children: [
+                _WeightHeader(
+                  title: 'Weight tracker',
+                  subtitle:
+                      'Record your weight during pregnancy and motherhood for your health records.',
+                  onShare: () => DoctorShare.present(
+                    context,
+                    subject: 'Weight log for my care team',
+                    report: _doctorReport(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _RangeBar(
+                  label: _rangeLabel(_weekStart, _weekEnd),
+                  onPrev: () => _shiftWeek(-7),
+                  onNext: () => _shiftWeek(7),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Latest recorded weight',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: _kMuted),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            latest == null
+                                ? '— $_unit'
+                                : _formatWeight(
+                                    (latest['weightKg'] as num).toDouble(),
+                                    _unit,
+                                  ),
+                            style: const TextStyle(
+                              fontSize: 34,
+                              fontWeight: FontWeight.w800,
+                              color: _kText,
+                              height: 1,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            latest == null
+                                ? 'No weight recorded yet'
+                                : 'Last recorded: ${_recordWhen(latest)}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _kMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Image.asset(
+                      _kScale,
+                      width: 78,
+                      height: 78,
+                      fit: BoxFit.contain,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _ChartCard(logs: weekLogs, unit: _unit),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Recent records',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: _kText,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _openHistory,
+                      child: const Text(
+                        'View history',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.magenta,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (recent.isEmpty)
+                  const _EmptyCard('No weight records in this week.')
+                else
+                  for (final log in recent) ...[
+                    _WeightRecordTile(
+                      log: log,
+                      unit: _unit,
+                      onTap: () => _openDetails(log),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    onPressed: () => _openLog(),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text(
+                      'Log weight',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.magenta,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark.copyWith(
+        statusBarColor: Colors.transparent,
+      ),
+      child: Scaffold(
+        backgroundColor: _kBg,
+        body: SafeArea(
+          child: _isPregnantJourney
+              ? PregnantDatesGate(
+                  message:
+                      'Weight tracking shows your records by week. Add your date to unlock it.',
+                  child: body,
+                )
+              : body,
+        ),
+      ),
+    );
+  }
+}
+
+bool _inRange(Map<String, dynamic> log, DateTime start, DateTime end) {
+  final date = _dateFromKey(log['date']?.toString());
+  if (date == null) return false;
+  return !date.isBefore(start) && !date.isAfter(end);
+}
+
+class LogWeightScreen extends StatefulWidget {
+  const LogWeightScreen({
+    super.key,
+    required this.journeyId,
+    this.unit = 'kg',
+    this.existing,
+    this.latestKg,
+  });
+
+  final String journeyId;
+  final String unit;
+  final Map<String, dynamic>? existing;
+  final double? latestKg;
+
+  @override
+  State<LogWeightScreen> createState() => _LogWeightScreenState();
+}
+
+class _LogWeightScreenState extends State<LogWeightScreen> {
+  late DateTime _date;
+  late TimeOfDay _time;
+  late String _unit;
+  late final TextEditingController _weightCtrl;
+  late final TextEditingController _notesCtrl;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    final parsed = _dateFromKey(existing?['date']?.toString());
+    final now = DateTime.now();
+    _date = parsed ?? DateTime(now.year, now.month, now.day);
+    _time = TimeOfDay(
+      hour: (existing?['hour'] as num?)?.toInt() ?? now.hour,
+      minute: (existing?['minute'] as num?)?.toInt() ?? now.minute,
+    );
+    _unit = widget.unit == 'lb' ? 'lb' : 'kg';
+    final kg =
+        (existing?['weightKg'] as num?)?.toDouble() ?? widget.latestKg ?? 60;
+    final shown = _unit == 'lb' ? _kgToLb(kg) : kg;
+    _weightCtrl = TextEditingController(text: shown.toStringAsFixed(1));
+    _notesCtrl = TextEditingController(
+      text: existing?['note']?.toString() ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _weightCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _date = DateTime(picked.year, picked.month, picked.day));
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(context: context, initialTime: _time);
+    if (picked == null || !mounted) return;
+    setState(() => _time = picked);
+  }
+
+  void _setUnit(String unit) {
+    if (unit == _unit) return;
+    final current = double.tryParse(
+      _weightCtrl.text.trim().replaceAll(',', '.'),
+    );
     setState(() {
-      _draftWeight = (_draftWeight + delta).clamp(20.0, 250.0);
-      _draftWeight = double.parse(_draftWeight.toStringAsFixed(1));
+      if (current != null) {
+        final kg = _unit == 'lb' ? _lbToKg(current) : current;
+        final shown = unit == 'lb' ? _kgToLb(kg) : kg;
+        _weightCtrl.text = shown.toStringAsFixed(1);
+      }
+      _unit = unit;
     });
   }
 
-  Future<void> _typeDraftWeight() async {
-    final ctrl = TextEditingController(text: _draftWeight.toStringAsFixed(1));
-    final saved = await showDialog<double>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: _WtPeach.cream,
-        title: const Text(
-          'Enter weight',
-          style: TextStyle(color: _WtPeach.ink, fontWeight: FontWeight.w800),
-        ),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            suffixText: 'kg',
-            filled: true,
-            fillColor: _WtPeach.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final v = double.tryParse(ctrl.text.trim().replaceAll(',', '.'));
-              if (v == null || v < 20 || v > 250) return;
-              Navigator.pop(context, double.parse(v.toStringAsFixed(1)));
-            },
-            style: FilledButton.styleFrom(backgroundColor: _WtPeach.coral),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    );
-    if (saved == null || !mounted) return;
-    setState(() => _draftWeight = saved);
-  }
-
-  Future<void> _saveDraftAsToday() async {
-    if (_saving) return;
-    await _persistWeight(
-      weightKg: _draftWeight,
-      date: DateTime.now(),
-      note: _todayLog?['note']?.toString() ?? '',
-    );
-  }
-
-  Future<void> _persistWeight({
-    required double weightKg,
-    required DateTime date,
-    String note = '',
-  }) async {
-    if (weightKg <= 0) return;
-    final key = UserRepository.dailyTaskDateKey(date);
-    setState(() => _saving = true);
-    try {
-      if (_startingWeight <= 0) {
-        await UserRepository.instance.saveWeightSettings(
-          journeyId: _journeyId,
-          settings: {
-            'startingWeightKg': weightKg,
-            'goalMinGainKg': _goalMin,
-            'goalMaxGainKg': _goalMax,
-            'unit': 'kg',
-          },
-        );
-      }
-      await UserRepository.instance.saveWeightLog(
-        journeyId: _journeyId,
-        weightKg: weightKg,
-        dateKey: key,
-        note: note,
-      );
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: _WtPeach.ink,
-          content: Text('Saved ${weightKg.toStringAsFixed(1)} kg'),
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
+  Future<void> _save() async {
+    final raw = double.tryParse(_weightCtrl.text.trim().replaceAll(',', '.'));
+    if (raw == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Enter a weight')));
+      return;
     }
-  }
-
-  Future<void> _openLogSheet({Map<String, dynamic>? existing}) async {
-    if (_saving) return;
-
-    var initialDate = DateTime.now();
-    final existingDate = existing?['date']?.toString();
-    if (existingDate != null && existingDate.length >= 10) {
-      final p = existingDate.split('-');
-      if (p.length == 3) {
-        initialDate = DateTime(
-          int.parse(p[0]),
-          int.parse(p[1]),
-          int.parse(p[2]),
-        );
-      }
-    }
-
-    final initialWeight = existing != null
-        ? ((existing['weightKg'] as num?)?.toDouble() ?? _draftWeight)
-        : _draftWeight;
-
-    final result = await showModalBottomSheet<_WeightLogDraft>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: _WtPeach.cream,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (context) {
-        return _WeightLogSheet(
-          title: existing == null ? 'Log weight' : 'Edit entry',
-          initialDate: initialDate,
-          initialWeight: initialWeight,
-          initialNote: existing?['note']?.toString() ?? '',
-          prettyDate: _prettyDate,
-        );
-      },
-    );
-
-    if (result == null || !mounted) return;
-    await _persistWeight(
-      weightKg: result.weightKg,
-      date: result.date,
-      note: result.note,
-    );
-  }
-
-  Future<void> _editSettings() async {
-    final result = await showModalBottomSheet<_WeightSettingsDraft>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: _WtPeach.cream,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (context) {
-        return _WeightSettingsSheet(
-          startingWeight: _startingWeight > 0
-              ? _startingWeight
-              : (_currentWeight ?? 60),
-          goalMin: _goalMin,
-          goalMax: _goalMax,
-          isPregnant: _isPregnantJourney,
-        );
-      },
-    );
-
-    if (result == null || !mounted) return;
-    if (result.startingWeight <= 0 || result.goalMax < result.goalMin) {
+    final kg = _unit == 'lb' ? _lbToKg(raw) : raw;
+    if (kg < 20 || kg > 250) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Check starting weight and range')),
+        const SnackBar(content: Text('Enter a weight between 20 and 250 kg')),
       );
       return;
     }
-
+    setState(() => _saving = true);
     try {
-      await UserRepository.instance.saveWeightSettings(
-        journeyId: _journeyId,
-        settings: {
-          'startingWeightKg': result.startingWeight,
-          'goalMinGainKg': result.goalMin,
-          'goalMaxGainKg': result.goalMax,
-          'unit': 'kg',
-        },
+      final oldKey = widget.existing?['date']?.toString();
+      final newKey = UserRepository.dailyTaskDateKey(_date);
+      await UserRepository.instance.saveWeightLog(
+        journeyId: widget.journeyId,
+        weightKg: double.parse(kg.toStringAsFixed(1)),
+        dateKey: newKey,
+        note: _notesCtrl.text.trim(),
+        hour: _time.hour,
+        minute: _time.minute,
       );
-      await _load();
+      if (oldKey != null && oldKey.isNotEmpty && oldKey != newKey) {
+        await UserRepository.instance.deleteWeightLog(
+          journeyId: widget.journeyId,
+          dateKey: oldKey,
+        );
+      }
+      try {
+        final settings = await UserRepository.instance.getWeightSettings(
+          journeyId: widget.journeyId,
+        );
+        await UserRepository.instance.saveWeightSettings(
+          journeyId: widget.journeyId,
+          settings: {...settings, 'unit': _unit},
+        );
+      } catch (_) {}
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Settings saved'),
-        ),
-      );
+      Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
-      );
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_weightError(error))));
     }
   }
 
-  Future<void> _deleteLog(String dateKey) async {
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.existing != null;
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _WeightHeader(
+              title: editing ? 'Edit weight' : 'Log weight',
+              subtitle:
+                  'Add a weight record to keep your pregnancy and motherhood health records up to date.',
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                children: [
+                  const Text(
+                    'Date',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _PickerField(
+                    icon: Icons.calendar_today_outlined,
+                    label: _longDate(_date),
+                    onTap: _pickDate,
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Time',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _PickerField(
+                    icon: Icons.schedule,
+                    label: _time.format(context),
+                    onTap: _pickTime,
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Weight',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: _kBorder),
+                    ),
+                    child: TextField(
+                      controller: _weightCtrl,
+                      textAlign: TextAlign.center,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      style: const TextStyle(
+                        fontSize: 40,
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
+                      ),
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _UnitChip(
+                          label: 'kg',
+                          selected: _unit == 'kg',
+                          onTap: () => _setUnit('kg'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _UnitChip(
+                          label: 'lb',
+                          selected: _unit == 'lb',
+                          onTap: () => _setUnit('lb'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Notes (optional)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _notesCtrl,
+                    maxLength: 300,
+                    maxLines: 4,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText:
+                          'Add notes, e.g., how you’re feeling, or any relevant details for your healthcare provider.',
+                      filled: true,
+                      fillColor: Colors.white,
+                      counterText: '${_notesCtrl.text.characters.length}/300',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: _kBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: _kBorder),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: AppColors.magenta),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: _saving ? null : _save,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.magenta,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: Text(
+                        _saving ? 'Saving…' : 'Save weight',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class WeightHistoryScreen extends StatefulWidget {
+  const WeightHistoryScreen({
+    super.key,
+    required this.journeyId,
+    required this.unit,
+    required this.initialWeekEnd,
+  });
+
+  final String journeyId;
+  final String unit;
+  final DateTime initialWeekEnd;
+
+  @override
+  State<WeightHistoryScreen> createState() => _WeightHistoryScreenState();
+}
+
+class _WeightHistoryScreenState extends State<WeightHistoryScreen> {
+  String _range = 'Week';
+  bool _loading = true;
+  List<Map<String, dynamic>> _logs = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final logs = await UserRepository.instance.getWeightLogs(
+        journeyId: widget.journeyId,
+        limit: 180,
+      );
+      if (!mounted) return;
+      setState(() {
+        _logs = [
+          for (final log in logs)
+            if (((log['weightKg'] as num?)?.toDouble() ?? 0) > 0) log,
+        ];
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    final end = widget.initialWeekEnd;
+    if (_range == 'Week') {
+      final start = end.subtract(const Duration(days: 6));
+      return [
+        for (final log in _logs)
+          if (_inRange(log, start, end)) log,
+      ];
+    }
+    if (_range == 'Month') {
+      return [
+        for (final log in _logs)
+          if (_dateFromKey(log['date']?.toString())?.year == end.year &&
+              _dateFromKey(log['date']?.toString())?.month == end.month)
+            log,
+      ];
+    }
+    return _logs;
+  }
+
+  Future<void> _openDetails(Map<String, dynamic> log) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => WeightDetailsScreen(
+          journeyId: widget.journeyId,
+          unit: widget.unit,
+          log: log,
+        ),
+      ),
+    );
+    if (changed == true && mounted) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _visible.reversed.toList();
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            const _WeightHeader(
+              title: 'Weight history',
+              subtitle: 'View your recorded weights over time.',
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Row(
+                children: [
+                  for (final label in const ['Week', 'Month', 'All']) ...[
+                    Expanded(
+                      child: _UnitChip(
+                        label: label,
+                        selected: _range == label,
+                        onTap: () => setState(() => _range = label),
+                      ),
+                    ),
+                    if (label != 'All') const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.magenta,
+                      ),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      children: [
+                        _ChartCard(logs: _visible, unit: widget.unit),
+                        const SizedBox(height: 18),
+                        const Text(
+                          'Previous measurements',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: _kText,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        if (items.isEmpty)
+                          const _EmptyCard('No weight records in this range.')
+                        else
+                          for (final log in items) ...[
+                            _WeightRecordTile(
+                              log: log,
+                              unit: widget.unit,
+                              onTap: () => _openDetails(log),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class WeightDetailsScreen extends StatelessWidget {
+  const WeightDetailsScreen({
+    super.key,
+    required this.journeyId,
+    required this.unit,
+    required this.log,
+  });
+
+  final String journeyId;
+  final String unit;
+  final Map<String, dynamic> log;
+
+  Future<void> _edit(BuildContext context) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            LogWeightScreen(journeyId: journeyId, unit: unit, existing: log),
+      ),
+    );
+    if (saved == true && context.mounted) Navigator.pop(context, true);
+  }
+
+  Future<void> _delete(BuildContext context) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: _WtPeach.cream,
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text(
-          'Delete this entry?',
-          style: TextStyle(color: _WtPeach.ink),
+          'Delete record?',
+          style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
         ),
-        content: Text(
-          'Remove ${_prettyDate(dateKey)} from your history.',
-          style: const TextStyle(color: _WtPeach.muted),
-        ),
+        content: const Text('Remove this weight record from your history.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -569,1175 +912,331 @@ class _PregnantWeightTrackerScreenState
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: _WtPeach.coral),
+            style: TextButton.styleFrom(foregroundColor: AppColors.magenta),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !context.mounted) return;
     try {
       await UserRepository.instance.deleteWeightLog(
-        journeyId: _journeyId,
-        dateKey: dateKey,
+        journeyId: journeyId,
+        dateKey: log['date']?.toString() ?? '',
       );
-      await _load();
+      if (context.mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
-      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_weightError(error))));
     }
   }
 
-  List<double> get _chartWeights {
-    if (_logs.isEmpty) return const [];
-    final recent = _logs.length > 8 ? _logs.sublist(_logs.length - 8) : _logs;
-    return [for (final log in recent) (log['weightKg'] as num).toDouble()];
-  }
-
-  List<String> get _chartLabels {
-    if (_logs.isEmpty) return const [];
-    final recent = _logs.length > 8 ? _logs.sublist(_logs.length - 8) : _logs;
-    return [
-      for (final log in recent) _prettyDate(log['date']?.toString() ?? ''),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
-    final current = _currentWeight;
-    final gain = _gain;
-    final recent = _logs.reversed.take(3).toList();
-    final empty = current == null;
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark.copyWith(
-        statusBarColor: Colors.transparent,
-      ),
-      child: Scaffold(
-        backgroundColor: _WtPeach.bgTop,
-        appBar: AppBar(
-          backgroundColor: _WtPeach.bgTop,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          surfaceTintColor: Colors.transparent,
-          foregroundColor: _WtPeach.ink,
-          centerTitle: true,
-          title: const Text(
-            'Weight Tracker',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'History',
-              onPressed: _loading ? null : _openHistory,
-              icon: const Icon(Icons.history_rounded),
+    final kg = (log['weightKg'] as num?)?.toDouble() ?? 0;
+    final date = _dateFromKey(log['date']?.toString());
+    final time = _formatTime(log);
+    final note = log['note']?.toString().trim() ?? '';
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          children: [
+            const _WeightHeader(
+              title: 'Weight details',
+              subtitle: 'View, edit, or delete this weight record.',
             ),
-            DoctorShare.appBarIcon(
-              onPressed: _loading ? null : _shareWithDoctor,
-              color: _WtPeach.ink,
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: _kBorder),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    padding: const EdgeInsets.all(8),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFFFF0F5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Image.asset(_kScale, fit: BoxFit.contain),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _formatWeight(kg, unit),
+                    style: const TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 16,
+                        color: _kMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        date == null ? '—' : _longDate(date),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: _kMuted,
+                        ),
+                      ),
+                      if (time.isNotEmpty) ...[
+                        const SizedBox(width: 14),
+                        const Icon(Icons.schedule, size: 16, color: _kMuted),
+                        const SizedBox(width: 6),
+                        Text(
+                          time,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: _kMuted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-            IconButton(
-              tooltip: 'Goals & starting weight',
-              onPressed: _loading ? null : _editSettings,
-              icon: const Icon(Icons.tune_rounded),
+            const SizedBox(height: 14),
+            const Text(
+              'Notes',
+              style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF0F5),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text(
+                note.isEmpty ? 'No notes added.' : note,
+                style: const TextStyle(
+                  height: 1.35,
+                  fontWeight: FontWeight.w600,
+                  color: _kText,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              height: 50,
+              child: ElevatedButton.icon(
+                onPressed: () => _edit(context),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text(
+                  'Edit record',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.magenta,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 50,
+              child: OutlinedButton.icon(
+                onPressed: () => _delete(context),
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: const Text(
+                  'Delete record',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.magenta,
+                  side: const BorderSide(color: _kBorder),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
-        body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [_WtPeach.bgTop, _WtPeach.cream, _WtPeach.cream],
-              stops: [0, 0.2, 1],
-            ),
-          ),
-          child: PregnantDatesGate(
-            message:
-                'Weight tracking shows trimester tips by week. Add your date to unlock it.',
-            child: _loading
-                ? const Center(
-                    child: CircularProgressIndicator(color: _WtPeach.magenta),
-                  )
-                : SafeArea(
-                    top: false,
-                    child: RefreshIndicator(
-                      color: _WtPeach.coral,
-                      onRefresh: _load,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                          parent: BouncingScrollPhysics(),
-                        ),
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-                        children: [
-                          Text(
-                            _isPregnantJourney
-                                ? 'Week $_weeks · log once, then you’re done'
-                                : 'One quick log for today',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              height: 1.35,
-                              fontWeight: FontWeight.w500,
-                              color: _WtPeach.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-
-                          // One job: save today's weight
-                          Container(
-                            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-                            decoration: BoxDecoration(
-                              color: _WtPeach.white,
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(color: _WtPeach.border),
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    const Expanded(
-                                      child: Text(
-                                        'Today',
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w800,
-                                          color: _WtPeach.ink,
-                                        ),
-                                      ),
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: _loggedToday
-                                            ? _WtPeach.teal.withValues(
-                                                alpha: 0.14,
-                                              )
-                                            : AppColors.blush,
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Text(
-                                        _loggedToday ? 'Saved' : 'Not saved',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: _loggedToday
-                                              ? _WtPeach.teal
-                                              : _WtPeach.warn,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    _RoundBtn(
-                                      icon: Icons.remove_rounded,
-                                      onTap: _saving
-                                          ? null
-                                          : () => _nudgeDraft(-0.5),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    InkWell(
-                                      onTap: _saving ? null : _typeDraftWeight,
-                                      borderRadius: BorderRadius.circular(16),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 6,
-                                        ),
-                                        child: Column(
-                                          children: [
-                                            Text(
-                                              _draftWeight.toStringAsFixed(1),
-                                              style: const TextStyle(
-                                                fontSize: 52,
-                                                fontWeight: FontWeight.w800,
-                                                color: _WtPeach.ink,
-                                                height: 1,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            const Text(
-                                              'kg · tap to type',
-                                              style: TextStyle(
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w600,
-                                                color: _WtPeach.muted,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    _RoundBtn(
-                                      icon: Icons.add_rounded,
-                                      filled: true,
-                                      onTap: _saving
-                                          ? null
-                                          : () => _nudgeDraft(0.5),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    TextButton(
-                                      onPressed: _saving
-                                          ? null
-                                          : () => _nudgeDraft(-0.1),
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: _WtPeach.muted,
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                      child: const Text(
-                                        '−0.1',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 16),
-                                    TextButton(
-                                      onPressed: _saving
-                                          ? null
-                                          : () => _nudgeDraft(0.1),
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: _WtPeach.muted,
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                      child: const Text(
-                                        '+0.1',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (_changeSinceLast.isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _changeSinceLast,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: _WtPeach.coral,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 14),
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 54,
-                                  child: FilledButton(
-                                    onPressed:
-                                        _saving ||
-                                            (!_draftDirty && _loggedToday)
-                                        ? null
-                                        : _saveDraftAsToday,
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: _WtPeach.coral,
-                                      foregroundColor: _WtPeach.white,
-                                      disabledBackgroundColor: _WtPeach.coral
-                                          .withValues(alpha: 0.35),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                    ),
-                                    child: _saving
-                                        ? const SizedBox(
-                                            width: 22,
-                                            height: 22,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2.4,
-                                              color: _WtPeach.white,
-                                            ),
-                                          )
-                                        : Text(
-                                            empty
-                                                ? 'Save weight'
-                                                : (_loggedToday && !_draftDirty
-                                                      ? 'Saved for today'
-                                                      : (_loggedToday
-                                                            ? 'Update today'
-                                                            : 'Save for today')),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 16,
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          if (!empty) ...[
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _MiniStat(
-                                    label: 'Since start',
-                                    value: _startingWeight <= 0
-                                        ? 'Set start'
-                                        : '${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} kg',
-                                    onTap: _startingWeight <= 0
-                                        ? _editSettings
-                                        : null,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _MiniStat(
-                                    label: 'Latest',
-                                    value: '${current!.toStringAsFixed(1)} kg',
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (_startingWeight > 0) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                _statusTitle,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: _isHealthy
-                                      ? _WtPeach.teal
-                                      : _WtPeach.muted,
-                                ),
-                              ),
-                            ],
-                            if (_chartWeights.length >= 2) ...[
-                              const SizedBox(height: 14),
-                              Container(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  14,
-                                  16,
-                                  12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: _WtPeach.white,
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(color: _WtPeach.border),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'Trend',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w800,
-                                        color: _WtPeach.ink,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    SizedBox(
-                                      height: 120,
-                                      width: double.infinity,
-                                      child: CustomPaint(
-                                        painter: _WeightChartPainter(
-                                          weights: _chartWeights,
-                                          labels: _chartLabels,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
-
-                          const SizedBox(height: 16),
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Recent',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                    color: _WtPeach.ink,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: _openHistory,
-                                style: TextButton.styleFrom(
-                                  foregroundColor: _WtPeach.coral,
-                                ),
-                                child: const Text(
-                                  'View all',
-                                  style: TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: _saving
-                                    ? null
-                                    : () => _openLogSheet(),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: _WtPeach.coral,
-                                ),
-                                child: const Text(
-                                  'Past day',
-                                  style: TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (recent.isEmpty)
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: _WtPeach.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: _WtPeach.border),
-                              ),
-                              child: const Text(
-                                'No logs yet — save today’s weight above.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: _WtPeach.muted,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            )
-                          else ...[
-                            for (final log in recent) ...[
-                              Dismissible(
-                                key: ValueKey(log['date']?.toString() ?? ''),
-                                direction: DismissDirection.endToStart,
-                                confirmDismiss: (_) async {
-                                  await _deleteLog(
-                                    log['date']?.toString() ?? '',
-                                  );
-                                  return false;
-                                },
-                                background: Container(
-                                  alignment: Alignment.centerRight,
-                                  padding: const EdgeInsets.only(right: 18),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.mistPink,
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: AppColors.magenta,
-                                  ),
-                                ),
-                                child: Material(
-                                  color: _WtPeach.white,
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(14),
-                                    onTap: () => _openLogSheet(existing: log),
-                                    child: Container(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        14,
-                                        12,
-                                        12,
-                                        12,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: _WtPeach.border,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 44,
-                                            height: 44,
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: _WtPeach.bgTop,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                            ),
-                                            child: Text(
-                                              ((log['weightKg'] as num?)
-                                                          ?.toDouble() ??
-                                                      0)
-                                                  .toStringAsFixed(1),
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                                color: _WtPeach.coral,
-                                                fontSize: 13,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  _prettyDate(
-                                                    log['date']?.toString() ??
-                                                        '',
-                                                  ),
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.w800,
-                                                    color: _WtPeach.ink,
-                                                  ),
-                                                ),
-                                                if ((log['note']?.toString() ??
-                                                        '')
-                                                    .isNotEmpty) ...[
-                                                  const SizedBox(height: 2),
-                                                  Text(
-                                                    log['note'].toString(),
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      fontSize: 12,
-                                                      color: _WtPeach.muted,
-                                                    ),
-                                                  ),
-                                                ] else
-                                                  const Text(
-                                                    'Tap to edit',
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: _WtPeach.muted,
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ),
-                                          IconButton(
-                                            tooltip: 'Delete log',
-                                            onPressed: () => _deleteLog(
-                                              log['date']?.toString() ?? '',
-                                            ),
-                                            icon: const Icon(
-                                              Icons.delete_outline_rounded,
-                                              color: _WtPeach.muted,
-                                              size: 20,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                            ],
-                          ],
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Weight guidance is educational. Your clinician’s advice comes first — especially with sudden swelling or rapid gain.',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.35,
-                              color: _WtPeach.muted,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-          ),
-        ),
       ),
     );
   }
 }
 
-class _MiniStat extends StatelessWidget {
-  const _MiniStat({required this.label, required this.value, this.onTap});
-
-  final String label;
-  final String value;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final child = Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-      decoration: BoxDecoration(
-        color: _WtPeach.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _WtPeach.border),
-      ),
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: _WtPeach.muted,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
-              color: _WtPeach.ink,
-            ),
-          ),
-        ],
-      ),
-    );
-    if (onTap == null) return child;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: child,
-      ),
-    );
-  }
-}
-
-class _RoundBtn extends StatelessWidget {
-  const _RoundBtn({
-    required this.icon,
-    required this.onTap,
-    this.filled = false,
-  });
-
-  final IconData icon;
-  final VoidCallback? onTap;
-  final bool filled;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: filled ? _WtPeach.coral : _WtPeach.bgTop,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Icon(
-            icon,
-            color: filled ? _WtPeach.white : _WtPeach.coral,
-            size: 26,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _WeightLogDraft {
-  const _WeightLogDraft({
-    required this.date,
-    required this.weightKg,
-    required this.note,
-  });
-
-  final DateTime date;
-  final double weightKg;
-  final String note;
-}
-
-class _WeightSettingsDraft {
-  const _WeightSettingsDraft({
-    required this.startingWeight,
-    required this.goalMin,
-    required this.goalMax,
-  });
-
-  final double startingWeight;
-  final double goalMin;
-  final double goalMax;
-}
-
-class _WeightLogSheet extends StatefulWidget {
-  const _WeightLogSheet({
+class _WeightHeader extends StatelessWidget {
+  const _WeightHeader({
     required this.title,
-    required this.initialDate,
-    required this.initialWeight,
-    required this.initialNote,
-    required this.prettyDate,
+    required this.subtitle,
+    this.onShare,
   });
 
   final String title;
-  final DateTime initialDate;
-  final double initialWeight;
-  final String initialNote;
-  final String Function(String dateKey) prettyDate;
-
-  @override
-  State<_WeightLogSheet> createState() => _WeightLogSheetState();
-}
-
-class _WeightLogSheetState extends State<_WeightLogSheet> {
-  late DateTime _date;
-  late double _weight;
-  late final TextEditingController _noteCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _date = widget.initialDate;
-    _weight = double.parse(widget.initialWeight.toStringAsFixed(1));
-    _noteCtrl = TextEditingController(text: widget.initialNote);
-  }
-
-  @override
-  void dispose() {
-    _noteCtrl.dispose();
-    super.dispose();
-  }
-
-  void _nudge(double delta) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _weight = (_weight + delta).clamp(20.0, 250.0);
-      _weight = double.parse(_weight.toStringAsFixed(1));
-    });
-  }
-
-  void _save() {
-    Navigator.pop(
-      context,
-      _WeightLogDraft(
-        date: _date,
-        weightKg: _weight,
-        note: _noteCtrl.text.trim(),
-      ),
-    );
-  }
+  final String subtitle;
+  final VoidCallback? onShare;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        20 + MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: _WtPeach.border,
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
+          IconButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+            color: _kText,
           ),
-          const SizedBox(height: 14),
-          Text(
-            widget.title,
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: _WtPeach.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Use + / − or pick another day',
-            style: TextStyle(fontSize: 12.5, color: _WtPeach.muted),
-          ),
-          const SizedBox(height: 14),
-          Material(
-            color: _WtPeach.bgTop,
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () async {
-                final picked = await showDatePicker(
-                  context: context,
-                  initialDate: _date,
-                  firstDate: DateTime.now().subtract(const Duration(days: 365)),
-                  lastDate: DateTime.now(),
-                  builder: (context, child) {
-                    return Theme(
-                      data: Theme.of(context).copyWith(
-                        colorScheme: const ColorScheme.light(
-                          primary: _WtPeach.coral,
-                          onPrimary: _WtPeach.white,
-                          surface: _WtPeach.cream,
-                          onSurface: _WtPeach.ink,
-                        ),
-                      ),
-                      child: child!,
-                    );
-                  },
-                );
-                if (picked != null) {
-                  setState(() {
-                    _date = DateTime(picked.year, picked.month, picked.day);
-                  });
-                }
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.event_rounded, color: _WtPeach.coral),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'Date',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
                     ),
-                    Text(
-                      widget.prettyDate(UserRepository.dailyTaskDateKey(_date)),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: _WtPeach.coral,
-                      ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      height: 1.3,
+                      fontWeight: FontWeight.w600,
+                      color: _kMuted,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _RoundBtn(icon: Icons.remove_rounded, onTap: () => _nudge(-0.1)),
-              const SizedBox(width: 20),
-              Text(
-                '${_weight.toStringAsFixed(1)} kg',
-                style: const TextStyle(
-                  fontSize: 34,
-                  fontWeight: FontWeight.w800,
-                  color: _WtPeach.ink,
-                ),
-              ),
-              const SizedBox(width: 20),
-              _RoundBtn(
-                icon: Icons.add_rounded,
-                filled: true,
-                onTap: () => _nudge(0.1),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _noteCtrl,
-            maxLines: 2,
-            decoration: InputDecoration(
-              labelText: 'Note (optional)',
-              hintText: 'Morning, after meal…',
-              filled: true,
-              fillColor: _WtPeach.bgTop,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: _WtPeach.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: _WtPeach.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: _WtPeach.coral),
-              ),
+          if (onShare != null)
+            IconButton(
+              tooltip: 'Share with doctor',
+              onPressed: onShare,
+              icon: const Icon(Icons.ios_share_rounded, color: _kText),
             ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: FilledButton(
-              onPressed: _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: _WtPeach.coral,
-                foregroundColor: _WtPeach.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: const Text(
-                'Save',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ),
+          Image.asset(_kHero, width: 86, height: 78, fit: BoxFit.contain),
         ],
       ),
     );
   }
 }
 
-class _WeightSettingsSheet extends StatefulWidget {
-  const _WeightSettingsSheet({
-    required this.startingWeight,
-    required this.goalMin,
-    required this.goalMax,
-    required this.isPregnant,
-  });
-
-  final double startingWeight;
-  final double goalMin;
-  final double goalMax;
-  final bool isPregnant;
-
-  @override
-  State<_WeightSettingsSheet> createState() => _WeightSettingsSheetState();
-}
-
-class _WeightSettingsSheetState extends State<_WeightSettingsSheet> {
-  late double _start;
-  late double _min;
-  late double _max;
-
-  static const _presets = [
-    ('Typical', 5.0, 11.5),
-    ('Lower', 3.0, 9.0),
-    ('Higher', 7.0, 16.0),
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _start = double.parse(widget.startingWeight.toStringAsFixed(1));
-    _min = double.parse(widget.goalMin.toStringAsFixed(1));
-    _max = double.parse(widget.goalMax.toStringAsFixed(1));
-  }
-
-  void _nudgeStart(double d) {
-    setState(() {
-      _start = (_start + d).clamp(20.0, 250.0);
-      _start = double.parse(_start.toStringAsFixed(1));
-    });
-  }
-
-  void _nudgeMin(double d) {
-    setState(() {
-      _min = (_min + d).clamp(0.0, 40.0);
-      _min = double.parse(_min.toStringAsFixed(1));
-      if (_max < _min) _max = _min;
-    });
-  }
-
-  void _nudgeMax(double d) {
-    setState(() {
-      _max = (_max + d).clamp(_min, 50.0);
-      _max = double.parse(_max.toStringAsFixed(1));
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        20 + MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: _WtPeach.border,
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'Goals & starting weight',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: _WtPeach.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            widget.isPregnant
-                ? 'Set your pre-pregnancy or early weight, plus a healthy change range. Confirm ranges with your clinician.'
-                : 'Starting weight is your baseline. Range is your target change.',
-            style: const TextStyle(
-              fontSize: 12.5,
-              height: 1.35,
-              color: _WtPeach.muted,
-            ),
-          ),
-          if (widget.isPregnant) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final p in _presets)
-                  ActionChip(
-                    label: Text(
-                      '${p.$1} ${p.$2.toStringAsFixed(0)}–${p.$3.toStringAsFixed(0)}',
-                    ),
-                    onPressed: () => setState(() {
-                      _min = p.$2;
-                      _max = p.$3;
-                    }),
-                    backgroundColor: _WtPeach.bgTop,
-                    labelStyle: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                      color: _WtPeach.ink,
-                    ),
-                    side: const BorderSide(color: _WtPeach.border),
-                  ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 18),
-          _StepperRow(
-            label: 'Starting weight',
-            valueLabel: '${_start.toStringAsFixed(1)} kg',
-            onMinus: () => _nudgeStart(-0.1),
-            onPlus: () => _nudgeStart(0.1),
-          ),
-          const SizedBox(height: 12),
-          _StepperRow(
-            label: 'Target change (min)',
-            valueLabel: '${_min.toStringAsFixed(1)} kg',
-            onMinus: () => _nudgeMin(-0.5),
-            onPlus: () => _nudgeMin(0.5),
-          ),
-          const SizedBox(height: 12),
-          _StepperRow(
-            label: 'Target change (max)',
-            valueLabel: '${_max.toStringAsFixed(1)} kg',
-            onMinus: () => _nudgeMax(-0.5),
-            onPlus: () => _nudgeMax(0.5),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: FilledButton(
-              onPressed: () {
-                Navigator.pop(
-                  context,
-                  _WeightSettingsDraft(
-                    startingWeight: _start,
-                    goalMin: _min,
-                    goalMax: _max,
-                  ),
-                );
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: _WtPeach.coral,
-                foregroundColor: _WtPeach.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: const Text(
-                'Save settings',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StepperRow extends StatelessWidget {
-  const _StepperRow({
+class _RangeBar extends StatelessWidget {
+  const _RangeBar({
     required this.label,
-    required this.valueLabel,
-    required this.onMinus,
-    required this.onPlus,
+    required this.onPrev,
+    required this.onNext,
   });
 
   final String label;
-  final String valueLabel;
-  final VoidCallback onMinus;
-  final VoidCallback onPlus;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
-        color: _WtPeach.bgTop,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _WtPeach.border),
+        border: Border.all(color: _kBorder),
       ),
       child: Row(
         children: [
+          IconButton(
+            onPressed: onPrev,
+            icon: const Icon(Icons.chevron_left_rounded),
+            color: _kText,
+          ),
+          const Icon(
+            Icons.calendar_today_outlined,
+            size: 16,
+            color: AppColors.magenta,
+          ),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: _WtPeach.muted,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  valueLabel,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: _WtPeach.ink,
-                  ),
-                ),
-              ],
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                color: _kText,
+              ),
             ),
           ),
           IconButton(
-            onPressed: onMinus,
-            icon: const Icon(Icons.remove_circle_outline),
-            color: _WtPeach.coral,
+            onPressed: onNext,
+            icon: const Icon(Icons.chevron_right_rounded),
+            color: _kText,
           ),
-          IconButton(
-            onPressed: onPlus,
-            icon: const Icon(Icons.add_circle_outline),
-            color: _WtPeach.coral,
+        ],
+      ),
+    );
+  }
+}
+
+class _ChartCard extends StatelessWidget {
+  const _ChartCard({required this.logs, required this.unit});
+
+  final List<Map<String, dynamic>> logs;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Weight ($unit)',
+            style: const TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 168,
+            width: double.infinity,
+            child: logs.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No readings in this range',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                  )
+                : CustomPaint(
+                    painter: _WeightChartPainter(logs: logs, unit: unit),
+                  ),
           ),
         ],
       ),
@@ -1746,64 +1245,92 @@ class _StepperRow extends StatelessWidget {
 }
 
 class _WeightChartPainter extends CustomPainter {
-  const _WeightChartPainter({required this.weights, required this.labels});
+  const _WeightChartPainter({required this.logs, required this.unit});
 
-  final List<double> weights;
-  final List<String> labels;
+  final List<Map<String, dynamic>> logs;
+  final String unit;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (weights.isEmpty) return;
+    final values = [
+      for (final log in logs)
+        unit == 'lb'
+            ? _kgToLb((log['weightKg'] as num).toDouble())
+            : (log['weightKg'] as num).toDouble(),
+    ];
+    if (values.isEmpty) return;
+
+    const left = 34.0;
+    const bottom = 22.0;
+    final chartWidth = size.width - left;
+    final chartHeight = size.height - bottom;
+    final minW = values.reduce((a, b) => a < b ? a : b);
+    final maxW = values.reduce((a, b) => a > b ? a : b);
+    final span = (maxW - minW).abs() < 0.4 ? 1.0 : (maxW - minW);
+    final padMin = minW - span * 0.25;
+    final padMax = maxW + span * 0.25;
+    final range = (padMax - padMin).clamp(0.8, 400.0);
 
     final grid = Paint()
-      ..color = _WtPeach.border
+      ..color = _kBorder
       ..strokeWidth = 1;
     final line = Paint()
-      ..color = _WtPeach.coral
-      ..strokeWidth = 2.5
+      ..color = AppColors.magenta
+      ..strokeWidth = 2.4
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final dot = Paint()..color = _WtPeach.coral;
-
-    const left = 4.0;
-    final chartBottom = size.height - 22;
+      ..strokeCap = StrokeCap.round;
+    final dot = Paint()..color = AppColors.magenta;
 
     for (var i = 0; i < 4; i++) {
-      final y = i * chartBottom / 3;
+      final y = chartHeight * i / 3;
       canvas.drawLine(Offset(left, y), Offset(size.width, y), grid);
+      final label = (padMax - range * i / 3).toStringAsFixed(1);
+      final text = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(fontSize: 9, color: _kMuted),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      text.paint(canvas, Offset(0, y - text.height / 2));
     }
 
-    final minW = weights.reduce((a, b) => a < b ? a : b);
-    final maxW = weights.reduce((a, b) => a > b ? a : b);
-    final span = (maxW - minW).abs() < 0.5 ? 2.0 : (maxW - minW);
-    final padMin = minW - span * 0.2;
-    final padMax = maxW + span * 0.2;
-    final range = (padMax - padMin).clamp(1.0, 200.0);
-
     final path = Path();
-    final count = weights.length;
-    for (var i = 0; i < count; i++) {
-      final x = count == 1
-          ? size.width / 2
-          : left + i * (size.width - left) / (count - 1);
-      final normalized = ((weights[i] - padMin) / range).clamp(0.0, 1.0);
-      final y = chartBottom - normalized * (chartBottom - 8);
+    for (var i = 0; i < values.length; i++) {
+      final x = values.length == 1
+          ? left + chartWidth / 2
+          : left + i * chartWidth / (values.length - 1);
+      final normalized = ((values[i] - padMin) / range).clamp(0.0, 1.0);
+      final y = chartHeight - normalized * (chartHeight - 10) - 4;
       if (i == 0) {
         path.moveTo(x, y);
       } else {
         path.lineTo(x, y);
       }
       canvas.drawCircle(Offset(x, y), 4, dot);
-      if (i < labels.length) {
-        final text = TextPainter(
+      final valueText = TextPainter(
+        text: TextSpan(
+          text: values[i].toStringAsFixed(1),
+          style: const TextStyle(
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+            color: _kText,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      valueText.paint(canvas, Offset(x - valueText.width / 2, y - 16));
+
+      final date = _dateFromKey(logs[i]['date']?.toString());
+      if (date != null) {
+        final label = TextPainter(
           text: TextSpan(
-            text: labels[i],
-            style: const TextStyle(fontSize: 9, color: _WtPeach.muted),
+            text: _shortDate(date),
+            style: const TextStyle(fontSize: 9, color: _kMuted),
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        text.paint(canvas, Offset(x - text.width / 2, chartBottom + 6));
+        label.paint(canvas, Offset(x - label.width / 2, chartHeight + 4));
       }
     }
     canvas.drawPath(path, line);
@@ -1811,5 +1338,194 @@ class _WeightChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WeightChartPainter oldDelegate) =>
-      oldDelegate.weights != weights || oldDelegate.labels != labels;
+      oldDelegate.logs != logs || oldDelegate.unit != unit;
+}
+
+class _WeightRecordTile extends StatelessWidget {
+  const _WeightRecordTile({
+    required this.log,
+    required this.unit,
+    required this.onTap,
+  });
+
+  final Map<String, dynamic> log;
+  final String unit;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final kg = (log['weightKg'] as num?)?.toDouble() ?? 0;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF0F5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Image.asset(_kScale, fit: BoxFit.contain),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _formatWeight(kg, unit),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _recordWhen(log),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: _kMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: _kMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PickerField extends StatelessWidget {
+  const _PickerField({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: AppColors.magenta),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: _kText,
+                  ),
+                ),
+              ),
+              const Icon(Icons.keyboard_arrow_down_rounded, color: _kMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UnitChip extends StatelessWidget {
+  const _UnitChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.magenta : Colors.white,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          height: 42,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: selected ? AppColors.magenta : _kBorder),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: selected ? Colors.white : _kText,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontWeight: FontWeight.w600, color: _kMuted),
+      ),
+    );
+  }
+}
+
+String _weightError(Object error) {
+  try {
+    return UserRepository.instance.messageFor(error);
+  } catch (_) {
+    return 'Could not update weight records.';
+  }
 }
