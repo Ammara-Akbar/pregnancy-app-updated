@@ -7,14 +7,14 @@ import 'pregnant_daily_plan_data.dart';
 import 'pregnant_needs_dates_gate.dart';
 
 abstract final class _VitPeach {
-  static const bgTop = Color(0xFFFFE8DC);
-  static const bgMid = Color(0xFFFFD2C2);
-  static const bgDeep = Color(0xFFF5B8A8);
+  static const bgTop = Color(0xFFFFF5F7);
+  static const bgMid = Color(0xFFF0D5DE);
+  static const bgDeep = Color(0xFFF8E4EC);
   static const magenta = Color(0xFFC24D7F);
-  static const coral = Color(0xFFE06A45);
-  static const ink = Color(0xFF4A2A24);
-  static const inkSoft = Color(0xFF6B3A2E);
-  static const cream = Color(0xFFFFF9F5);
+  static const coral = Color(0xFFD4783A);
+  static const ink = Color(0xFF2C2430);
+  static const inkSoft = Color(0xFF8A7A84);
+  static const cream = Colors.white;
   static const white = Colors.white;
   static const teal = Color(0xFF2F8F8A);
 }
@@ -73,7 +73,8 @@ const _nutrients = <_Nutrient>[
     benefit:
         'Covers many pregnancy needs in one daily tablet when food alone is hard.',
     foodSources: 'Your clinician-approved prenatal brand',
-    tip: 'Take with food if it upsets your stomach. Iron-containing prenatals are often easier at night.',
+    tip:
+        'Take with food if it upsets your stomach. Iron-containing prenatals are often easier at night.',
     priority: _Priority.essential,
     trimesters: {0, 1, 2},
     whyNow: 'Daily anchor for the whole pregnancy.',
@@ -86,7 +87,8 @@ const _nutrients = <_Nutrient>[
     benefit:
         'Supports early neural tube development (brain and spine). Critical before and in early pregnancy.',
     foodSources: 'Leafy greens, lentils, chickpeas, fortified cereals, oranges',
-    tip: 'Many prenatals include folic acid. If you had a prior NTD pregnancy, ask about a higher prescribed dose.',
+    tip:
+        'Many prenatals include folic acid. If you had a prior NTD pregnancy, ask about a higher prescribed dose.',
     priority: _Priority.essential,
     trimesters: {0, 1, 2},
     whyNow: 'Highest priority in the 1st trimester.',
@@ -99,7 +101,8 @@ const _nutrients = <_Nutrient>[
     benefit:
         'Builds extra blood volume and helps prevent pregnancy anemia and fatigue.',
     foodSources: 'Lean meat, beans, spinach, fortified cereals, dried fruit',
-    tip: 'Pair plant iron with vitamin C foods. Tea/coffee with meals can reduce absorption. Do not self-start high-dose iron.',
+    tip:
+        'Pair plant iron with vitamin C foods. Tea/coffee with meals can reduce absorption. Do not self-start high-dose iron.',
     priority: _Priority.essential,
     trimesters: {0, 1, 2},
     whyNow: 'Needs often rise in the 2nd and 3rd trimesters.',
@@ -109,9 +112,12 @@ const _nutrients = <_Nutrient>[
     name: 'Calcium',
     emoji: '🦴',
     dailyAmount: '~1,000 mg*',
-    benefit: 'Supports baby’s bones and teeth while protecting your bone stores.',
-    foodSources: 'Milk, yogurt, cheese, tofu, ragi, sesame, fortified plant milks',
-    tip: 'If your prenatal has little calcium, food or a separate dose (as advised) may help — space from iron if recommended.',
+    benefit:
+        'Supports baby’s bones and teeth while protecting your bone stores.',
+    foodSources:
+        'Milk, yogurt, cheese, tofu, ragi, sesame, fortified plant milks',
+    tip:
+        'If your prenatal has little calcium, food or a separate dose (as advised) may help — space from iron if recommended.',
     priority: _Priority.helpful,
     trimesters: {0, 1, 2},
     whyNow: 'Especially useful as baby’s skeleton mineralizes later.',
@@ -123,7 +129,8 @@ const _nutrients = <_Nutrient>[
     dailyAmount: '600 IU+*',
     benefit: 'Helps calcium absorption and supports immune and bone health.',
     foodSources: 'Sunlight, fortified milk, eggs, fatty fish (low-mercury)',
-    tip: 'Many women are low in vitamin D — ask if your bloodwork suggests a prescribed dose.',
+    tip:
+        'Many women are low in vitamin D — ask if your bloodwork suggests a prescribed dose.',
     priority: _Priority.essential,
     trimesters: {0, 1, 2},
   ),
@@ -133,8 +140,10 @@ const _nutrients = <_Nutrient>[
     emoji: '🐟',
     dailyAmount: '200–300 mg DHA*',
     benefit: 'Supports baby’s brain and eye development.',
-    foodSources: 'Low-mercury fish (e.g. salmon), walnuts, chia, pregnancy-safe algae DHA',
-    tip: 'Choose pregnancy-safe fish oil / algae DHA — avoid high-mercury fish.',
+    foodSources:
+        'Low-mercury fish (e.g. salmon), walnuts, chia, pregnancy-safe algae DHA',
+    tip:
+        'Choose pregnancy-safe fish oil / algae DHA — avoid high-mercury fish.',
     priority: _Priority.helpful,
     trimesters: {0, 1, 2},
     whyNow: 'Often emphasized from mid-pregnancy onward.',
@@ -157,7 +166,8 @@ const _nutrients = <_Nutrient>[
     dailyAmount: '~450 mg*',
     benefit: 'Supports brain and spinal cord development.',
     foodSources: 'Eggs, lean meat, beans, quinoa',
-    tip: 'Often under-covered by prenatals — food first, supplement only if your clinician suggests.',
+    tip:
+        'Often under-covered by prenatals — food first, supplement only if your clinician suggests.',
     priority: _Priority.helpful,
     trimesters: {0, 1, 2},
   ),
@@ -166,9 +176,11 @@ const _nutrients = <_Nutrient>[
     name: 'Vitamin B6',
     emoji: '🍃',
     dailyAmount: 'Only if prescribed',
-    benefit: 'Sometimes used (with clinician guidance) to ease pregnancy nausea.',
+    benefit:
+        'Sometimes used (with clinician guidance) to ease pregnancy nausea.',
     foodSources: 'Chickpeas, potatoes, bananas, fortified cereals',
-    tip: 'Do not exceed labeled doses. Ask before combining with other nausea medicines.',
+    tip:
+        'Do not exceed labeled doses. Ask before combining with other nausea medicines.',
     priority: _Priority.askDoctor,
     trimesters: {0},
     whyNow: 'Most relevant when morning sickness is strong.',
@@ -270,10 +282,10 @@ class _PregnantVitaminsScreenState extends State<PregnantVitaminsScreen> {
         .where((n) => n.trimesters.contains(_trimesterIndex))
         .toList();
     int rank(_Priority p) => switch (p) {
-          _Priority.essential => 0,
-          _Priority.helpful => 1,
-          _Priority.askDoctor => 2,
-        };
+      _Priority.essential => 0,
+      _Priority.helpful => 1,
+      _Priority.askDoctor => 2,
+    };
     list.sort((a, b) => rank(a.priority).compareTo(rank(b.priority)));
     return list;
   }
@@ -307,7 +319,10 @@ class _PregnantVitaminsScreenState extends State<PregnantVitaminsScreen> {
       );
       if (!mounted) return;
 
-      final selected = plan.entries.where((e) => e.value).map((e) => e.key).toSet();
+      final selected = plan.entries
+          .where((e) => e.value)
+          .map((e) => e.key)
+          .toSet();
       // Seed a starter plan once so tracking is useful out of the box.
       if (selected.isEmpty) {
         for (final id in ['prenatal', 'folate', 'iron']) {
@@ -425,16 +440,16 @@ class _PregnantVitaminsScreenState extends State<PregnantVitaminsScreen> {
   }
 
   Color _priorityColor(_Priority p) => switch (p) {
-        _Priority.essential => _VitPeach.magenta,
-        _Priority.helpful => _VitPeach.teal,
-        _Priority.askDoctor => _VitPeach.coral,
-      };
+    _Priority.essential => _VitPeach.magenta,
+    _Priority.helpful => _VitPeach.teal,
+    _Priority.askDoctor => _VitPeach.coral,
+  };
 
   String _priorityLabel(_Priority p) => switch (p) {
-        _Priority.essential => 'Usually essential',
-        _Priority.helpful => 'Often helpful',
-        _Priority.askDoctor => 'Ask your doctor',
-      };
+    _Priority.essential => 'Usually essential',
+    _Priority.helpful => 'Often helpful',
+    _Priority.askDoctor => 'Ask your doctor',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -473,149 +488,156 @@ class _PregnantVitaminsScreenState extends State<PregnantVitaminsScreen> {
                 child: CircularProgressIndicator(color: _VitPeach.magenta),
               )
             : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 6, 20, 36),
-              children: [
-                _HeroCard(
-                  weeks: _weeks,
-                  trimesterLabel: _guides[_currentTrimesterIndex].label,
-                  taken: _takenCount,
-                  total: checklist.length,
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    for (var i = 0; i < _guides.length; i++) ...[
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => setState(() => _trimesterIndex = i),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 10,
-                              horizontal: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _trimesterIndex == i
-                                  ? _VitPeach.magenta
-                                  : _VitPeach.white.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 36),
+                children: [
+                  _HeroCard(
+                    weeks: _weeks,
+                    trimesterLabel: _guides[_currentTrimesterIndex].label,
+                    taken: _takenCount,
+                    total: checklist.length,
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      for (var i = 0; i < _guides.length; i++) ...[
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => setState(() => _trimesterIndex = i),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 10,
+                                horizontal: 4,
+                              ),
+                              decoration: BoxDecoration(
                                 color: _trimesterIndex == i
                                     ? _VitPeach.magenta
-                                    : _VitPeach.bgMid,
+                                    : _VitPeach.white.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _trimesterIndex == i
+                                      ? _VitPeach.magenta
+                                      : _VitPeach.bgMid,
+                                ),
                               ),
-                            ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  _guides[i].label.replaceAll(' Trimester', ''),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: _trimesterIndex == i
-                                        ? _VitPeach.white
-                                        : _VitPeach.ink,
-                                  ),
-                                ),
-                                Text(
-                                  _guides[i]
-                                      .weekRange
-                                      .replaceAll('Weeks ', 'W '),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: _trimesterIndex == i
-                                        ? _VitPeach.white.withValues(alpha: 0.9)
-                                        : _VitPeach.inkSoft,
-                                  ),
-                                ),
-                                if (i == _currentTrimesterIndex) ...[
-                                  const SizedBox(height: 4),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
+                              child: Column(
+                                children: [
+                                  Text(
+                                    _guides[i].label.replaceAll(
+                                      ' Trimester',
+                                      '',
                                     ),
-                                    decoration: BoxDecoration(
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
                                       color: _trimesterIndex == i
                                           ? _VitPeach.white
-                                              .withValues(alpha: 0.22)
-                                          : const Color(0xFFFFE0EC),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      'Yours',
-                                      style: TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w800,
-                                        color: _trimesterIndex == i
-                                            ? _VitPeach.white
-                                            : _VitPeach.magenta,
-                                      ),
+                                          : _VitPeach.ink,
                                     ),
                                   ),
+                                  Text(
+                                    _guides[i].weekRange.replaceAll(
+                                      'Weeks ',
+                                      'W ',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: _trimesterIndex == i
+                                          ? _VitPeach.white.withValues(
+                                              alpha: 0.9,
+                                            )
+                                          : _VitPeach.inkSoft,
+                                    ),
+                                  ),
+                                  if (i == _currentTrimesterIndex) ...[
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _trimesterIndex == i
+                                            ? _VitPeach.white.withValues(
+                                                alpha: 0.22,
+                                              )
+                                            : const Color(0xFFFFF0F5),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'Yours',
+                                        style: TextStyle(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w800,
+                                          color: _trimesterIndex == i
+                                              ? _VitPeach.white
+                                              : _VitPeach.magenta,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      if (i < _guides.length - 1) const SizedBox(width: 8),
+                        if (i < _guides.length - 1) const SizedBox(width: 8),
+                      ],
                     ],
-                  ],
-                ),
-                const SizedBox(height: 14),
-                _FocusCard(guide: guide),
-                const SizedBox(height: 14),
-                _SectionTitle(
-                  title: 'Today’s checklist',
-                  subtitle:
-                      'Tap to mark taken. Add nutrients below to customize.',
-                ),
-                const SizedBox(height: 8),
-                for (final n in checklist)
-                  _ChecklistTile(
-                    nutrient: n,
-                    taken: _takenToday.contains(n.id),
-                    onToggle: () => _toggleTaken(n),
                   ),
-                const SizedBox(height: 16),
-                _SectionTitle(
-                  title: 'Doctor-guided nutrients',
-                  subtitle:
-                      'Typical pregnancy recommendations for ${guide.label.toLowerCase()}. Doses marked * are common targets — confirm yours.',
-                ),
-                const SizedBox(height: 8),
-                for (final n in nutrients)
-                  _NutrientCard(
-                    nutrient: n,
-                    expanded: _expandedId == n.id,
-                    inPlan: _inPlan.contains(n.id),
-                    priorityColor: _priorityColor(n.priority),
-                    priorityLabel: _priorityLabel(n.priority),
-                    onExpand: () => setState(() {
-                      _expandedId = _expandedId == n.id ? null : n.id;
-                    }),
-                    onTogglePlan: () => _toggleInPlan(n),
+                  const SizedBox(height: 14),
+                  _FocusCard(guide: guide),
+                  const SizedBox(height: 14),
+                  _SectionTitle(
+                    title: 'Today’s checklist',
+                    subtitle:
+                        'Tap to mark taken. Add nutrients below to customize.',
                   ),
-                const SizedBox(height: 12),
-                _SafetyCard(
-                  doctorNotes: guide.doctorNotes,
-                  avoidItems: _avoidItems,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Educational guide only — not a prescription. Always follow your obstetrician / midwife for personal doses, labs, and brand choices.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: _VitPeach.inkSoft.withValues(alpha: 0.95),
-                    fontWeight: FontWeight.w500,
+                  const SizedBox(height: 8),
+                  for (final n in checklist)
+                    _ChecklistTile(
+                      nutrient: n,
+                      taken: _takenToday.contains(n.id),
+                      onToggle: () => _toggleTaken(n),
+                    ),
+                  const SizedBox(height: 16),
+                  _SectionTitle(
+                    title: 'Doctor-guided nutrients',
+                    subtitle:
+                        'Typical pregnancy recommendations for ${guide.label.toLowerCase()}. Doses marked * are common targets — confirm yours.',
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(height: 8),
+                  for (final n in nutrients)
+                    _NutrientCard(
+                      nutrient: n,
+                      expanded: _expandedId == n.id,
+                      inPlan: _inPlan.contains(n.id),
+                      priorityColor: _priorityColor(n.priority),
+                      priorityLabel: _priorityLabel(n.priority),
+                      onExpand: () => setState(() {
+                        _expandedId = _expandedId == n.id ? null : n.id;
+                      }),
+                      onTogglePlan: () => _toggleInPlan(n),
+                    ),
+                  const SizedBox(height: 12),
+                  _SafetyCard(
+                    doctorNotes: guide.doctorNotes,
+                    avoidItems: _avoidItems,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Educational guide only — not a prescription. Always follow your obstetrician / midwife for personal doses, labs, and brand choices.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: _VitPeach.inkSoft.withValues(alpha: 0.95),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -640,19 +662,12 @@ class _HeroCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            _VitPeach.bgMid,
-            _VitPeach.bgDeep,
-            Color(0xFFE8A090),
-          ],
-        ),
+        color: _VitPeach.white,
         borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: _VitPeach.bgMid),
         boxShadow: [
           BoxShadow(
-            color: _VitPeach.coral.withValues(alpha: 0.16),
+            color: _VitPeach.magenta.withValues(alpha: 0.08),
             blurRadius: 16,
             offset: const Offset(0, 8),
           ),
@@ -663,8 +678,8 @@ class _HeroCard extends StatelessWidget {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
+              children: [
+                const Text(
                   'Safe daily nourishment',
                   style: TextStyle(
                     fontSize: 18,
@@ -687,7 +702,7 @@ class _HeroCard extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: progress,
                     minHeight: 8,
-                    backgroundColor: _VitPeach.white.withValues(alpha: 0.45),
+                    backgroundColor: _VitPeach.bgDeep,
                     color: _VitPeach.magenta,
                   ),
                 ),
@@ -711,11 +726,11 @@ class _HeroCard extends StatelessWidget {
             width: 88,
             height: 88,
             fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => Container(
+            errorBuilder: (_, _, _) => Container(
               width: 72,
               height: 72,
               decoration: BoxDecoration(
-                color: _VitPeach.cream.withValues(alpha: 0.9),
+                color: _VitPeach.bgDeep,
                 borderRadius: BorderRadius.circular(18),
               ),
               child: const Center(
@@ -747,7 +762,7 @@ class _FocusCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-                children: [
+            children: [
               Container(
                 width: 36,
                 height: 36,
@@ -763,10 +778,10 @@ class _FocusCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
                       guide.focusTitle,
                       style: const TextStyle(
                         fontSize: 15,
@@ -774,19 +789,19 @@ class _FocusCard extends StatelessWidget {
                         color: _VitPeach.ink,
                       ),
                     ),
-                        Text(
+                    Text(
                       guide.weekRange,
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: _VitPeach.inkSoft,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+            ],
+          ),
           const SizedBox(height: 10),
           Text(
             guide.focusBody,
@@ -860,8 +875,8 @@ class _ChecklistTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: taken
                     ? _VitPeach.magenta.withValues(alpha: 0.35)
@@ -874,8 +889,8 @@ class _ChecklistTile extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
                         nutrient.name,
                         style: TextStyle(
@@ -891,15 +906,13 @@ class _ChecklistTile extends StatelessWidget {
                           fontSize: 12,
                           color: _VitPeach.inkSoft,
                           fontWeight: FontWeight.w600,
-                    ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
                 Icon(
-                  taken
-                      ? Icons.check_circle_rounded
-                      : Icons.circle_outlined,
+                  taken ? Icons.check_circle_rounded : Icons.circle_outlined,
                   color: taken ? _VitPeach.magenta : _VitPeach.inkSoft,
                 ),
               ],
@@ -938,7 +951,9 @@ class _NutrientCard extends StatelessWidget {
         color: _VitPeach.cream,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: expanded ? priorityColor.withValues(alpha: 0.45) : _VitPeach.bgMid,
+          color: expanded
+              ? priorityColor.withValues(alpha: 0.45)
+              : _VitPeach.bgMid,
         ),
       ),
       child: InkWell(
@@ -1085,10 +1100,7 @@ class _NutrientCard extends StatelessWidget {
 }
 
 class _SafetyCard extends StatelessWidget {
-  const _SafetyCard({
-    required this.doctorNotes,
-    required this.avoidItems,
-  });
+  const _SafetyCard({required this.doctorNotes, required this.avoidItems});
 
   final List<String> doctorNotes;
   final List<String> avoidItems;
@@ -1123,7 +1135,11 @@ class _SafetyCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           for (final note in doctorNotes) ...[
-            _SafeLine(icon: Icons.check_circle_outline, text: note, color: _VitPeach.teal),
+            _SafeLine(
+              icon: Icons.check_circle_outline,
+              text: note,
+              color: _VitPeach.teal,
+            ),
             const SizedBox(height: 8),
           ],
           const SizedBox(height: 4),

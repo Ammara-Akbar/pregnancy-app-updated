@@ -3863,6 +3863,29 @@ class UserRepository {
       } catch (_) {}
     }
 
+    if (journeyId == 'pregnant') {
+      try {
+        final kick = await getKickCounterSettings(journeyId: journeyId);
+        if (kick['reminderEnabled'] == true) {
+          final hour = (kick['reminderHour'] as num?)?.toInt() ?? 21;
+          final minute = (kick['reminderMinute'] as num?)?.toInt() ?? 0;
+          items.add({
+            'id': 'kick_counter_daily',
+            'source': 'kicks',
+            'sourceLabel': 'Kick counter',
+            'title': 'Time to count kicks',
+            'subtitle': 'Kick counter reminder',
+            'hour': hour,
+            'minute': minute,
+            'enabled': true,
+            'days': const [1, 2, 3, 4, 5, 6, 7],
+            'createdAtMs': 1,
+            'raw': kick,
+          });
+        }
+      } catch (_) {}
+    }
+
     final waterRaw = results[7];
     if (waterRaw is Map) {
       final water = Map<String, dynamic>.from(waterRaw);
@@ -3912,6 +3935,39 @@ class UserRepository {
         'createdAtMs': createdAtMs,
         'raw': r,
       });
+    }
+
+    if (journeyId == 'pregnant') {
+      try {
+        final bag = await getHospitalBagChecklist(journeyId: journeyId);
+        final reminder = bag['reminder'];
+        if (reminder is Map && reminder['enabled'] == true) {
+          final hour = (reminder['hour'] as num?)?.toInt() ?? 10;
+          final minute = (reminder['minute'] as num?)?.toInt() ?? 0;
+          final dateMs = (reminder['dateMs'] as num?)?.toInt() ?? 0;
+          final type = reminder['type']?.toString() ?? 'weekly';
+          final day = dateMs > 0
+              ? DateTime.fromMillisecondsSinceEpoch(dateMs)
+              : DateTime.now();
+          items.add({
+            'id': 'hospital_bag_reminder',
+            'source': 'hospital_bag',
+            'sourceLabel': 'Hospital bag',
+            'title': 'Hospital bag reminder',
+            'subtitle': 'Hospital bag · ${_formatReminderClock(hour, minute)}',
+            'hour': hour,
+            'minute': minute,
+            'enabled': true,
+            'days': type == 'weekly' || type == 'custom'
+                ? [day.weekday]
+                : const [1, 2, 3, 4, 5, 6, 7],
+            'createdAtMs': dateMs,
+            'dateMs': dateMs,
+            'oneShot': type == 'once',
+            'raw': reminder,
+          });
+        }
+      } catch (_) {}
     }
 
     items.sort((a, b) {
@@ -5567,6 +5623,7 @@ class UserRepository {
       'kicks': kicks,
       'durationSeconds': durationSeconds,
       'reachedTen': kicks >= 10,
+      'note': (raw['note'] ?? '').toString().trim(),
     };
   }
 
@@ -5760,6 +5817,81 @@ class UserRepository {
       out.add(day);
     }
     return out;
+  }
+
+  String _localKickSettingsKey(String journeyId) =>
+      'kick_counter_settings_${_cacheUid}_$journeyId';
+
+  Map<String, dynamic> _normalizeKickSettings(Map<String, dynamic> raw) {
+    return <String, dynamic>{
+      'targetKicks': ((raw['targetKicks'] as num?)?.toInt() ?? 10).clamp(1, 50),
+      'reminderEnabled': raw['reminderEnabled'] == true,
+      'reminderHour': ((raw['reminderHour'] as num?)?.toInt() ?? 21).clamp(
+        0,
+        23,
+      ),
+      'reminderMinute': ((raw['reminderMinute'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        59,
+      ),
+    };
+  }
+
+  Future<Map<String, dynamic>> getKickCounterSettings({
+    required String journeyId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final localRaw = prefs.getString(_localKickSettingsKey(journeyId));
+    var local = _normalizeKickSettings(const {});
+    if (localRaw != null && localRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(localRaw);
+        if (decoded is Map) {
+          local = _normalizeKickSettings(Map<String, dynamic>.from(decoded));
+        }
+      } catch (_) {}
+    }
+
+    final uid = _uid;
+    if (uid == null) return local;
+    try {
+      final snap = await _journeyRef(
+        uid,
+        journeyId,
+      ).collection('kickCounter').doc('settings').get();
+      if (!snap.exists || snap.data() == null) return local;
+      final remote = _normalizeKickSettings(snap.data()!);
+      await prefs.setString(
+        _localKickSettingsKey(journeyId),
+        jsonEncode(remote),
+      );
+      return remote;
+    } catch (_) {
+      return local;
+    }
+  }
+
+  Future<void> saveKickCounterSettings({
+    required String journeyId,
+    required Map<String, dynamic> settings,
+  }) async {
+    final cleaned = _normalizeKickSettings(settings);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _localKickSettingsKey(journeyId),
+      jsonEncode(cleaned),
+    );
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _journeyRef(
+      uid,
+      journeyId,
+    ).collection('kickCounter').doc('settings').set({
+      'journeyId': journeyId,
+      ...cleaned,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   // ── Contraction timer ─────────────────────────────────────────────────────
@@ -6013,17 +6145,48 @@ class UserRepository {
             : 'custom_${DateTime.now().millisecondsSinceEpoch}';
         final label = map['label']?.toString().trim() ?? '';
         if (label.isEmpty) continue;
+        final side = map['side']?.toString() ?? 'mom';
         custom.add({
           'id': id,
           'label': label,
-          'side': map['side']?.toString() == 'baby' ? 'baby' : 'mom',
+          'side': side == 'baby' || side == 'partner' || side == 'documents'
+              ? side
+              : 'mom',
           'categoryId': map['categoryId']?.toString() ?? 'extras',
           'packed': map['packed'] == true,
         });
       }
     }
 
-    return {'packed': packed, 'customItems': custom.take(80).toList()};
+    final reminderRaw = raw['reminder'];
+    Map<String, dynamic>? reminder;
+    if (reminderRaw is Map) {
+      final map = Map<String, dynamic>.from(reminderRaw);
+      final topics = <String>[];
+      final topicsRaw = map['topics'];
+      if (topicsRaw is List) {
+        for (final topic in topicsRaw) {
+          final value = topic?.toString().trim() ?? '';
+          if (value.isNotEmpty) topics.add(value);
+        }
+      }
+      final type = map['type']?.toString() ?? 'weekly';
+      reminder = {
+        'type': type == 'once' || type == 'custom' ? type : 'weekly',
+        'dateMs': (map['dateMs'] as num?)?.toInt() ?? 0,
+        'hour': ((map['hour'] as num?)?.toInt() ?? 10).clamp(0, 23),
+        'minute': ((map['minute'] as num?)?.toInt() ?? 0).clamp(0, 59),
+        'enabled': map['enabled'] != false,
+        'topics': topics,
+      };
+    }
+
+    return {
+      'packed': packed,
+      'customItems': custom.take(80).toList(),
+      'notes': raw['notes']?.toString() ?? '',
+      'reminder': ?reminder,
+    };
   }
 
   Future<Map<String, dynamic>> _readLocalHospitalBag(String journeyId) async {
@@ -6071,10 +6234,15 @@ class UserRepository {
     required String journeyId,
     required Map<String, bool> packed,
     required List<Map<String, dynamic>> customItems,
+    String? notes,
+    Map<String, dynamic>? reminder,
   }) async {
+    final current = await getHospitalBagChecklist(journeyId: journeyId);
     final cleaned = _normalizeHospitalBag({
       'packed': packed,
       'customItems': customItems,
+      'notes': notes ?? current['notes'],
+      'reminder': reminder ?? current['reminder'],
     });
     await _writeLocalHospitalBag(journeyId, cleaned);
 
@@ -6246,6 +6414,9 @@ class UserRepository {
       ),
       'transverseSignals': ((raw['transverseSignals'] as num?)?.toInt() ?? 0)
           .clamp(0, 10),
+      'note': (raw['note'] ?? '').toString().trim(),
+      if (raw['updatedAtMs'] is num)
+        'updatedAtMs': (raw['updatedAtMs'] as num).toInt(),
     };
   }
 
@@ -6275,7 +6446,29 @@ class UserRepository {
       draft = Map<String, dynamic>.from(draftRaw);
     }
 
-    return <String, dynamic>{'assessments': trimmed, 'draft': ?draft};
+    List<String> ids(dynamic rawIds) {
+      if (rawIds is! List) return <String>[];
+      return [
+        for (final id in rawIds)
+          if (id != null && id.toString().trim().isNotEmpty) id.toString(),
+      ];
+    }
+
+    return <String, dynamic>{
+      'assessments': trimmed,
+      'draft': ?draft,
+      'savedGuides': ids(raw['savedGuides']),
+      'savedExercises': ids(raw['savedExercises']),
+      'tipsSaved': raw['tipsSaved'] == true,
+    };
+  }
+
+  Map<String, dynamic> _babyPositionSavedFields(Map<String, dynamic> current) {
+    return <String, dynamic>{
+      'savedGuides': current['savedGuides'] ?? const <String>[],
+      'savedExercises': current['savedExercises'] ?? const <String>[],
+      'tipsSaved': current['tipsSaved'] == true,
+    };
   }
 
   Future<Map<String, dynamic>> _readLocalBabyPosition(String journeyId) async {
@@ -6323,13 +6516,16 @@ class UserRepository {
     required String journeyId,
     required List<int?> answers,
     required int questionIndex,
+    String note = '',
   }) async {
     final current = await getBabyPositionAssessments(journeyId: journeyId);
     final data = <String, dynamic>{
       'assessments': current['assessments'] ?? const [],
+      ..._babyPositionSavedFields(current),
       'draft': {
         'answers': answers,
         'questionIndex': questionIndex.clamp(0, 50),
+        'note': note.trim(),
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       },
     };
@@ -6348,6 +6544,7 @@ class UserRepository {
     final current = await getBabyPositionAssessments(journeyId: journeyId);
     final data = <String, dynamic>{
       'assessments': current['assessments'] ?? const [],
+      ..._babyPositionSavedFields(current),
     };
     await _writeLocalBabyPosition(journeyId, data);
 
@@ -6370,7 +6567,52 @@ class UserRepository {
         (e) => Map<String, dynamic>.from(e),
       ),
     ];
-    final data = _normalizeBabyPositionDoc({'assessments': next});
+    final data = _normalizeBabyPositionDoc({
+      'assessments': next,
+      ..._babyPositionSavedFields(current),
+    });
+    await _writeLocalBabyPosition(journeyId, data);
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _babyPositionRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'assessments': data['assessments'],
+      'draft': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> updateBabyPositionAssessment({
+    required String journeyId,
+    required Map<String, dynamic> assessment,
+  }) async {
+    final normalized = _normalizeBabyPositionAssessment(assessment);
+    final id = normalized['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+
+    final current = await getBabyPositionAssessments(journeyId: journeyId);
+    final existing = ((current['assessments'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    var found = false;
+    final next = <Map<String, dynamic>>[
+      for (final item in existing)
+        if ((item['id']?.toString() ?? '') == id)
+          () {
+            found = true;
+            return normalized;
+          }()
+        else
+          item,
+    ];
+    if (!found) next.insert(0, normalized);
+
+    final data = _normalizeBabyPositionDoc({
+      'assessments': next,
+      ..._babyPositionSavedFields(current),
+    });
     await _writeLocalBabyPosition(journeyId, data);
 
     final uid = _uid;
@@ -6404,6 +6646,7 @@ class UserRepository {
     final data = _normalizeBabyPositionDoc({
       'assessments': next,
       if (current['draft'] != null) 'draft': current['draft'],
+      ..._babyPositionSavedFields(current),
     });
     await _writeLocalBabyPosition(journeyId, data);
 
@@ -6412,6 +6655,32 @@ class UserRepository {
     await _babyPositionRef(uid, journeyId).set({
       'journeyId': journeyId,
       'assessments': data['assessments'],
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> saveBabyPositionLibrary({
+    required String journeyId,
+    List<String>? savedGuides,
+    List<String>? savedExercises,
+    bool? tipsSaved,
+  }) async {
+    final current = await getBabyPositionAssessments(journeyId: journeyId);
+    final data = _normalizeBabyPositionDoc({
+      ...current,
+      if (savedGuides != null) 'savedGuides': savedGuides,
+      if (savedExercises != null) 'savedExercises': savedExercises,
+      if (tipsSaved != null) 'tipsSaved': tipsSaved,
+    });
+    await _writeLocalBabyPosition(journeyId, data);
+
+    final uid = _uid;
+    if (uid == null) return;
+    await _babyPositionRef(uid, journeyId).set({
+      'journeyId': journeyId,
+      'savedGuides': data['savedGuides'],
+      'savedExercises': data['savedExercises'],
+      'tipsSaved': data['tipsSaved'],
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }

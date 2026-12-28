@@ -3,29 +3,79 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/preferences/user_preferences.dart';
+import '../../core/services/reminder_notification_service.dart';
 import '../../core/services/user_repository.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/doctor_share.dart';
-import 'pregnant_kick_awareness_screen.dart';
 import 'pregnant_needs_dates_gate.dart';
 
-abstract final class _K {
-  static const bg = Color(0xFFFFF9F5);
-  static const line = Color(0xFFFFD2C2);
-  static const ink = Color(0xFF4A2A24);
-  static const muted = Color(0xFF8A6A62);
-  static const magenta = Color(0xFFC24D7F);
-  static const teal = Color(0xFF2F8F8A);
-  static const white = Colors.white;
+const _kBg = Color(0xFFFFF5F7);
+const _kBorder = Color(0xFFF0D5DE);
+const _kText = Color(0xFF2C2430);
+const _kMuted = Color(0xFF8A7A84);
+const _kHero = 'assets/images/kick_hero_mom.png';
+const _kFoot = 'assets/images/kick_icon_foot.png';
+const _kCheck = 'assets/images/kick_icon_check.png';
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _longDate(DateTime d) => '${_months[d.month - 1]} ${d.day}, ${d.year}';
+
+String _formatTime(DateTime at) {
+  final h = at.hour % 12 == 0 ? 12 : at.hour % 12;
+  final m = at.minute.toString().padLeft(2, '0');
+  final period = at.hour >= 12 ? 'PM' : 'AM';
+  return '$h:$m $period';
 }
 
-class _KickSession {
-  const _KickSession({
+String _clock(int totalSeconds) {
+  final safe = totalSeconds.clamp(0, 99 * 3600);
+  final m = (safe ~/ 60).toString().padLeft(2, '0');
+  final s = (safe % 60).toString().padLeft(2, '0');
+  return '$m:$s';
+}
+
+String _durationLabel(int seconds) {
+  if (seconds < 60) return '$seconds sec';
+  final minutes = (seconds / 60).round().clamp(1, 24 * 60);
+  return '$minutes min';
+}
+
+String _durationWords(int seconds) {
+  if (seconds < 60) return '$seconds seconds';
+  final minutes = (seconds / 60).round().clamp(1, 24 * 60);
+  return minutes == 1 ? '1 minute' : '$minutes minutes';
+}
+
+String _kickError(Object error) {
+  try {
+    return UserRepository.instance.messageFor(error);
+  } catch (_) {
+    return 'Could not update kick counter.';
+  }
+}
+
+class KickSession {
+  const KickSession({
     required this.id,
     required this.startedAt,
     required this.endedAt,
     required this.kicks,
     required this.durationSeconds,
+    required this.note,
   });
 
   final String id;
@@ -33,63 +83,169 @@ class _KickSession {
   final DateTime endedAt;
   final int kicks;
   final int durationSeconds;
-
-  bool get reachedTen => kicks >= 10;
+  final String note;
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'startedAtMs': startedAt.millisecondsSinceEpoch,
-        'endedAtMs': endedAt.millisecondsSinceEpoch,
-        'kicks': kicks,
-        'durationSeconds': durationSeconds,
-        'reachedTen': reachedTen,
-      };
+    'id': id,
+    'startedAtMs': startedAt.millisecondsSinceEpoch,
+    'endedAtMs': endedAt.millisecondsSinceEpoch,
+    'kicks': kicks,
+    'durationSeconds': durationSeconds,
+    'reachedTen': kicks >= 10,
+    'note': note,
+  };
 
-  factory _KickSession.fromMap(Map<String, dynamic> map) {
-    final startedAtMs = (map['startedAtMs'] as num?)?.toInt() ??
+  factory KickSession.fromMap(Map<String, dynamic> map) {
+    final startedAtMs =
+        (map['startedAtMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final endedAtMs = (map['endedAtMs'] as num?)?.toInt() ?? startedAtMs;
-    return _KickSession(
+    return KickSession(
       id: map['id']?.toString() ?? 'kick_$startedAtMs',
       startedAt: DateTime.fromMillisecondsSinceEpoch(startedAtMs),
       endedAt: DateTime.fromMillisecondsSinceEpoch(endedAtMs),
-      kicks: ((map['kicks'] as num?)?.toInt() ?? 0).clamp(0, 500),
-      durationSeconds:
-          ((map['durationSeconds'] as num?)?.toInt() ?? 0).clamp(0, 86400),
+      kicks: (map['kicks'] as num?)?.toInt() ?? 0,
+      durationSeconds: (map['durationSeconds'] as num?)?.toInt() ?? 0,
+      note: map['note']?.toString() ?? '',
+    );
+  }
+
+  KickSession copyWith({int? kicks, String? note}) {
+    return KickSession(
+      id: id,
+      startedAt: startedAt,
+      endedAt: endedAt,
+      kicks: kicks ?? this.kicks,
+      durationSeconds: durationSeconds,
+      note: note ?? this.note,
     );
   }
 }
 
-List<_KickSession> _parseKickSessions(Map<String, dynamic> day) {
-  return ((day['sessions'] as List?) ?? const [])
-      .whereType<Map>()
-      .map((e) => _KickSession.fromMap(Map<String, dynamic>.from(e)))
-      .toList();
+class KickSettings {
+  const KickSettings({
+    required this.targetKicks,
+    required this.reminderEnabled,
+    required this.reminderHour,
+    required this.reminderMinute,
+  });
+
+  final int targetKicks;
+  final bool reminderEnabled;
+  final int reminderHour;
+  final int reminderMinute;
+
+  TimeOfDay get reminderTime =>
+      TimeOfDay(hour: reminderHour, minute: reminderMinute);
+
+  Map<String, dynamic> toMap() => {
+    'targetKicks': targetKicks,
+    'reminderEnabled': reminderEnabled,
+    'reminderHour': reminderHour,
+    'reminderMinute': reminderMinute,
+  };
+
+  factory KickSettings.fromMap(Map<String, dynamic> map) {
+    return KickSettings(
+      targetKicks: ((map['targetKicks'] as num?)?.toInt() ?? 10).clamp(1, 50),
+      reminderEnabled: map['reminderEnabled'] == true,
+      reminderHour: ((map['reminderHour'] as num?)?.toInt() ?? 21).clamp(0, 23),
+      reminderMinute: ((map['reminderMinute'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        59,
+      ),
+    );
+  }
+
+  KickSettings copyWith({
+    int? targetKicks,
+    bool? reminderEnabled,
+    int? reminderHour,
+    int? reminderMinute,
+  }) {
+    return KickSettings(
+      targetKicks: targetKicks ?? this.targetKicks,
+      reminderEnabled: reminderEnabled ?? this.reminderEnabled,
+      reminderHour: reminderHour ?? this.reminderHour,
+      reminderMinute: reminderMinute ?? this.reminderMinute,
+    );
+  }
 }
 
-String _kickClock(int totalSeconds) {
-  final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
-  final s = (totalSeconds % 60).toString().padLeft(2, '0');
-  return '$m:$s';
+Future<KickSettings> _loadSettings(String journeyId) async {
+  try {
+    final data = await UserRepository.instance.getKickCounterSettings(
+      journeyId: journeyId,
+    );
+    return KickSettings.fromMap(data);
+  } catch (_) {
+    return KickSettings.fromMap(const {});
+  }
 }
 
-String _kickTimeOfDay(DateTime t) {
-  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
-  final m = t.minute.toString().padLeft(2, '0');
-  final p = t.hour >= 12 ? 'PM' : 'AM';
-  return '$h:$m $p';
+Future<void> _saveSettings(String journeyId, KickSettings settings) async {
+  await UserRepository.instance.saveKickCounterSettings(
+    journeyId: journeyId,
+    settings: settings.toMap(),
+  );
+  try {
+    await ReminderNotificationService.instance.syncFromRepository(
+      journeyId: journeyId,
+    );
+  } catch (_) {}
 }
 
-bool _sameDay(DateTime a, DateTime b) =>
-    a.year == b.year && a.month == b.month && a.day == b.day;
+Future<Map<String, dynamic>> _loadDay(String journeyId, [DateTime? day]) async {
+  try {
+    return await UserRepository.instance.getKickCounterDay(
+      journeyId: journeyId,
+      dateKey: day == null ? null : UserRepository.dailyTaskDateKey(day),
+    );
+  } catch (_) {
+    return <String, dynamic>{'sessions': const [], 'activeSession': null};
+  }
+}
 
-DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+List<KickSession> _sessionsOf(Map<String, dynamic> day) {
+  return [
+    for (final item in ((day['sessions'] as List?) ?? const []))
+      if (item is Map) KickSession.fromMap(Map<String, dynamic>.from(item)),
+  ];
+}
+
+Future<List<KickSession>> _loadHistory(String journeyId, int days) async {
+  try {
+    final history = await UserRepository.instance.getKickCounterHistory(
+      journeyId: journeyId,
+      days: days,
+    );
+    final sessions = <KickSession>[];
+    for (final day in history) {
+      sessions.addAll(_sessionsOf(day));
+    }
+    sessions.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    return sessions;
+  } catch (_) {
+    return const [];
+  }
+}
+
+Future<void> _persistDay({
+  required String journeyId,
+  required DateTime day,
+  required List<KickSession> sessions,
+  Map<String, dynamic>? activeSession,
+}) {
+  return UserRepository.instance.saveKickCounterDay(
+    journeyId: journeyId,
+    dateKey: UserRepository.dailyTaskDateKey(day),
+    sessions: [for (final s in sessions) s.toMap()],
+    activeSession: activeSession,
+  );
+}
 
 class PregnantKickCounterScreen extends StatefulWidget {
-  const PregnantKickCounterScreen({
-    super.key,
-    this.journeyId = 'pregnant',
-  });
+  const PregnantKickCounterScreen({super.key, this.journeyId = 'pregnant'});
 
   final String journeyId;
 
@@ -99,31 +255,10 @@ class PregnantKickCounterScreen extends StatefulWidget {
 }
 
 class _PregnantKickCounterScreenState extends State<PregnantKickCounterScreen> {
-  static const _goal = 10;
-
   bool _loading = true;
-  bool _saving = false;
-  int _kicks = 0;
-  int _elapsed = 0;
-  DateTime? _startedAt;
-  Timer? _timer;
-  Timer? _saveDebounce;
-  List<_KickSession> _todaySessions = [];
-
-  bool get _active => _startedAt != null || _kicks > 0;
-
-  DateTime get _todayDate {
-    final n = DateTime.now();
-    return DateTime(n.year, n.month, n.day);
-  }
-
-  int get _weeks {
-    try {
-      return UserPreferences.instance.weeksPregnant;
-    } catch (_) {
-      return 20;
-    }
-  }
+  List<KickSession> _today = const [];
+  Map<String, dynamic>? _active;
+  KickSettings _settings = KickSettings.fromMap(const {});
 
   @override
   void initState() {
@@ -131,223 +266,82 @@ class _PregnantKickCounterScreenState extends State<PregnantKickCounterScreen> {
     _load();
   }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _saveDebounce?.cancel();
-    if (_active) unawaited(_persistActive());
-    super.dispose();
-  }
-
   Future<void> _load() async {
-    try {
-      final day = await UserRepository.instance.getKickCounterDay(
-        journeyId: widget.journeyId,
-      );
-      final sessions = _parseKickSessions(day);
-      final active = day['activeSession'];
-      var kicks = 0;
-      var elapsed = 0;
-      DateTime? startedAt;
-      if (active is Map) {
-        kicks = ((active['kicks'] as num?)?.toInt() ?? 0).clamp(0, 500);
-        elapsed =
-            ((active['elapsedSeconds'] as num?)?.toInt() ?? 0).clamp(0, 86400);
-        final ms = (active['startedAtMs'] as num?)?.toInt();
-        if (ms != null) startedAt = DateTime.fromMillisecondsSinceEpoch(ms);
-      }
-      if (!mounted) return;
-      setState(() {
-        _todaySessions = sessions;
-        _kicks = kicks;
-        _elapsed = elapsed;
-        _startedAt = startedAt;
-        _loading = false;
-      });
-      if (startedAt != null) _ensureTimer();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-    }
-  }
-
-  void _ensureTimer() {
-    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || !_active) return;
-      setState(() => _elapsed++);
-      _scheduleSave();
+    final day = await _loadDay(widget.journeyId);
+    final settings = await _loadSettings(widget.journeyId);
+    if (!mounted) return;
+    final active = day['activeSession'];
+    setState(() {
+      _today = _sessionsOf(day);
+      _active = active is Map ? Map<String, dynamic>.from(active) : null;
+      _settings = settings;
+      _loading = false;
     });
   }
 
-  void _scheduleSave() {
-    _saveDebounce?.cancel();
-    _saveDebounce = Timer(const Duration(seconds: 3), () {
-      unawaited(_persistActive());
-    });
+  int get _totalKicks => _today.fold<int>(0, (sum, s) => sum + s.kicks);
+
+  String get _lastSession {
+    if (_today.isEmpty) return '—';
+    return _durationLabel(_today.first.durationSeconds);
   }
 
-  Future<void> _persistActive() async {
-    await UserRepository.instance.saveKickCounterDay(
-      journeyId: widget.journeyId,
-      sessions: [for (final s in _todaySessions) s.toMap()],
-      activeSession: _active
-          ? {
-              'startedAtMs':
-                  (_startedAt ?? DateTime.now()).millisecondsSinceEpoch,
-              'kicks': _kicks,
-              'elapsedSeconds': _elapsed,
-            }
-          : null,
+  Future<void> _openCounting() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _CountingScreen(
+          journeyId: widget.journeyId,
+          targetKicks: _settings.targetKicks,
+          active: _active,
+        ),
+      ),
     );
+    await _load();
   }
 
   Future<void> _openHistory() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => _KickHistoryScreen(journeyId: widget.journeyId),
+        builder: (_) => _HistoryScreen(journeyId: widget.journeyId),
       ),
     );
-    if (mounted) await _load();
+    await _load();
   }
 
-  Future<void> _tapKick() async {
-    HapticFeedback.lightImpact();
-    _startedAt ??= DateTime.now();
-    _ensureTimer();
-    setState(() => _kicks++);
-    _scheduleSave();
-  }
-
-  Future<void> _undo() async {
-    if (_kicks <= 0) return;
-    setState(() => _kicks--);
-    if (_kicks == 0) {
-      _timer?.cancel();
-      _timer = null;
-      _startedAt = null;
-      _elapsed = 0;
-    }
-    _scheduleSave();
-  }
-
-  Future<void> _reset() async {
-    if (!_active) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Reset count?'),
-        content: const Text('This clears the current count only.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Reset', style: TextStyle(color: _K.magenta)),
-          ),
-        ],
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            _SettingsScreen(journeyId: widget.journeyId, settings: _settings),
       ),
     );
-    if (ok != true) return;
-    _timer?.cancel();
-    _timer = null;
-    setState(() {
-      _kicks = 0;
-      _elapsed = 0;
-      _startedAt = null;
-    });
-    await _persistActive();
+    await _load();
   }
 
-  Future<void> _saveSession() async {
-    if (_kicks <= 0 || _saving) return;
-    final started =
-        _startedAt ?? DateTime.now().subtract(Duration(seconds: _elapsed));
-    final ended = DateTime.now();
-    final session = _KickSession(
-      id: 'kick_${ended.millisecondsSinceEpoch}',
-      startedAt: started,
-      endedAt: ended,
-      kicks: _kicks,
-      durationSeconds: _elapsed > 0 ? _elapsed : 1,
-    );
-
-    setState(() => _saving = true);
-    _timer?.cancel();
-    _timer = null;
-    _saveDebounce?.cancel();
-
-    try {
-      await UserRepository.instance.addKickCounterSession(
-        journeyId: widget.journeyId,
-        session: session.toMap(),
-      );
-      if (!mounted) return;
-      setState(() {
-        _todaySessions = [session, ..._todaySessions];
-        _kicks = 0;
-        _elapsed = 0;
-        _startedAt = null;
-        _saving = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            session.reachedTen
-                ? 'Saved · 10 in ${_kickClock(session.durationSeconds)}'
-                : 'Saved · ${session.kicks} kicks',
-          ),
-          behavior: SnackBarBehavior.floating,
+  DoctorReport _doctorReport() {
+    return DoctorReport(
+      title: 'Kick counter',
+      sections: [
+        DoctorSection(
+          title: 'Today',
+          paragraphs: [
+            'Sessions: ${_today.length}',
+            'Total kicks: $_totalKicks',
+            'Daily target: ${_settings.targetKicks}',
+          ],
+          tableHeaders: const ['Time', 'Kicks', 'Duration', 'Note'],
+          tableRows: [
+            for (final s in _today)
+              [
+                _formatTime(s.startedAt),
+                '${s.kicks}',
+                _durationLabel(s.durationSeconds),
+                s.note.isEmpty ? '—' : s.note,
+              ],
+          ],
         ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(e))),
-      );
-    }
-  }
-
-  Future<void> _deleteSession(_KickSession session) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete session?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete', style: TextStyle(color: _K.magenta)),
-          ),
-        ],
-      ),
+      ],
     );
-    if (ok != true) return;
-
-    final next = _todaySessions.where((s) => s.id != session.id).toList();
-    setState(() => _todaySessions = next);
-    try {
-      await UserRepository.instance.saveKickCounterDay(
-        journeyId: widget.journeyId,
-        dateKey: UserRepository.dailyTaskDateKey(_todayDate),
-        sessions: [for (final s in next) s.toMap()],
-        activeSession: _active
-            ? {
-                'startedAtMs':
-                    (_startedAt ?? DateTime.now()).millisecondsSinceEpoch,
-                'kicks': _kicks,
-                'elapsedSeconds': _elapsed,
-              }
-            : null,
-      );
-    } catch (_) {
-      await _load();
-    }
   }
 
   @override
@@ -356,287 +350,610 @@ class _PregnantKickCounterScreenState extends State<PregnantKickCounterScreen> {
       message:
           'Kick counting works best once your pregnancy week is set. Add your date to continue.',
       child: Scaffold(
-        backgroundColor: _K.bg,
-      appBar: AppBar(
-          backgroundColor: _K.bg,
-        elevation: 0,
-          foregroundColor: _K.ink,
-          title: const Text(
-            'Kick counter',
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-          ),
-        centerTitle: true,
-          actions: [
-            if (_active)
-              IconButton(
-                tooltip: 'Reset',
-                onPressed: _reset,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            IconButton(
-              tooltip: 'History',
-              onPressed: _loading ? null : _openHistory,
-              icon: const Icon(Icons.history_rounded),
-            ),
-            IconButton(
-              tooltip: 'Learn more',
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => PregnantKickAwarenessScreen(
-                      weeksPregnant: _weeks,
+        backgroundColor: _kBg,
+        body: SafeArea(
+          child: _loading
+              ? const Center(
+                  child: CircularProgressIndicator(color: AppColors.magenta),
+                )
+              : RefreshIndicator(
+                  color: AppColors.magenta,
+                  onRefresh: _load,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
                     ),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                    children: [
+                      _Header(
+                        title: 'Kick Counter',
+                        onShare: () => DoctorShare.present(
+                          context,
+                          subject: 'Kick counter for my care team',
+                          report: _doctorReport(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _HeroCard(),
+                      const SizedBox(height: 14),
+                      _StatsCard(
+                        sessions: _today.length,
+                        kicks: _totalKicks,
+                        lastSession: _lastSession,
+                      ),
+                      const SizedBox(height: 16),
+                      _PrimaryButton(
+                        label: _active == null
+                            ? 'Start Kick Count'
+                            : 'Resume Kick Count',
+                        icon: Icons.play_arrow_rounded,
+                        onTap: _openCounting,
+                      ),
+                      const SizedBox(height: 12),
+                      _LinkRow(
+                        asset: _kFoot,
+                        title: 'Kick History',
+                        onTap: _openHistory,
+                      ),
+                      const SizedBox(height: 10),
+                      _LinkRow(
+                        icon: Icons.track_changes_rounded,
+                        title: 'Settings & Target',
+                        onTap: _openSettings,
+                      ),
+                    ],
                   ),
-                );
-              },
-              icon: const Icon(Icons.info_outline_rounded),
-            ),
-          ],
+                ),
         ),
-        body: _loading
-            ? const Center(
-                child: CircularProgressIndicator(color: _K.magenta),
-              )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-          children: [
-            const Text(
-                    'Tap once for each kick, roll, or flutter. Aim for 10.',
-              textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 1.4,
-                      fontWeight: FontWeight.w500,
-                      color: _K.muted,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-            Center(
-                    child: GestureDetector(
-                      onTap: _saving ? null : _tapKick,
-                      child: SizedBox(
+      ),
+    );
+  }
+}
+
+class _CountingScreen extends StatefulWidget {
+  const _CountingScreen({
+    required this.journeyId,
+    required this.targetKicks,
+    this.active,
+  });
+
+  final String journeyId;
+  final int targetKicks;
+  final Map<String, dynamic>? active;
+
+  @override
+  State<_CountingScreen> createState() => _CountingScreenState();
+}
+
+class _CountingScreenState extends State<_CountingScreen> {
+  late DateTime _startedAt;
+  late int _kicks;
+  late int _elapsed;
+  bool _paused = false;
+  bool _finishing = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    final active = widget.active;
+    if (active != null) {
+      _startedAt = DateTime.fromMillisecondsSinceEpoch(
+        (active['startedAtMs'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
+      );
+      _kicks = (active['kicks'] as num?)?.toInt() ?? 0;
+      _elapsed = (active['elapsedSeconds'] as num?)?.toInt() ?? 0;
+    } else {
+      _startedAt = DateTime.now();
+      _kicks = 0;
+      _elapsed = 0;
+    }
+    _startTimer();
+    _persistActive();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _paused || _finishing) return;
+      setState(() => _elapsed += 1);
+      if (_elapsed % 5 == 0) _persistActive();
+    });
+  }
+
+  Future<void> _persistActive() async {
+    try {
+      final day = await _loadDay(widget.journeyId);
+      await _persistDay(
+        journeyId: widget.journeyId,
+        day: DateTime.now(),
+        sessions: _sessionsOf(day),
+        activeSession: {
+          'startedAtMs': _startedAt.millisecondsSinceEpoch,
+          'kicks': _kicks,
+          'elapsedSeconds': _elapsed,
+        },
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _clearActive() async {
+    try {
+      final day = await _loadDay(widget.journeyId);
+      await _persistDay(
+        journeyId: widget.journeyId,
+        day: DateTime.now(),
+        sessions: _sessionsOf(day),
+      );
+    } catch (_) {}
+  }
+
+  void _addKick() {
+    if (_paused || _finishing) return;
+    HapticFeedback.lightImpact();
+    setState(() => _kicks += 1);
+    _persistActive();
+    if (_kicks >= widget.targetKicks) {
+      _finish();
+    }
+  }
+
+  Future<void> _finish() async {
+    if (_finishing) return;
+    if (_kicks <= 0) {
+      await _clearActive();
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    setState(() => _finishing = true);
+    _timer?.cancel();
+    final endedAt = DateTime.now();
+    final session = KickSession(
+      id: 'kick_${_startedAt.millisecondsSinceEpoch}',
+      startedAt: _startedAt,
+      endedAt: endedAt,
+      kicks: _kicks,
+      durationSeconds: _elapsed < 1 ? 1 : _elapsed,
+      note: '',
+    );
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) =>
+            _CompleteScreen(journeyId: widget.journeyId, session: session),
+      ),
+    );
+    if (!mounted) return;
+    if (saved == true) {
+      await _clearActive();
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    setState(() => _finishing = false);
+    if (!_paused) _startTimer();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_kicks / widget.targetKicks).clamp(0.0, 1.0);
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _persistActive();
+      },
+      child: Scaffold(
+        backgroundColor: _kBg,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            child: Column(
+              children: [
+                const _Header(title: 'Kick Counter'),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: 220,
+                  height: 220,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox(
                         width: 220,
                         height: 220,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            SizedBox(
-                              width: 220,
-                              height: 220,
-                              child: CircularProgressIndicator(
-                                value: (_kicks / _goal).clamp(0.0, 1.0),
-                                strokeWidth: 10,
-                                backgroundColor: _K.line,
-                                color: _kicks >= _goal ? _K.teal : _K.magenta,
-                              ),
+                        child: CircularProgressIndicator(
+                          value: progress,
+                          strokeWidth: 12,
+                          backgroundColor: const Color(0xFFF8D5E2),
+                          color: AppColors.magenta,
+                          strokeCap: StrokeCap.round,
+                        ),
+                      ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Image.asset(_kFoot, width: 36, height: 36),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Counting Kicks',
+                            style: TextStyle(
+                              color: _kMuted,
+                              fontWeight: FontWeight.w600,
                             ),
-                            Container(
-                              width: 180,
-                              height: 180,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                                color: _K.white,
-                                border: Border.all(color: _K.line, width: 1.5),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: _K.magenta.withValues(alpha: 0.12),
-                                    blurRadius: 18,
-                                    offset: const Offset(0, 8),
-                                  ),
-                                ],
+                          ),
+                          Text(
+                            '$_kicks',
+                            style: const TextStyle(
+                              fontSize: 52,
+                              height: 1.05,
+                              fontWeight: FontWeight.w800,
+                              color: _kText,
+                            ),
+                          ),
+                          Text(
+                            'of ${widget.targetKicks} kicks',
+                            style: const TextStyle(color: _kMuted),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: _kBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.schedule_rounded,
+                        size: 18,
+                        color: AppColors.magenta,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Session Time   ${_clock(_elapsed)}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: _kText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                GestureDetector(
+                  onTap: _addKick,
+                  child: Container(
+                    width: 148,
+                    height: 148,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white,
+                      border: Border.all(color: _kBorder, width: 2),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x22C24D7F),
+                          blurRadius: 18,
+                          offset: Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Image.asset(_kFoot, width: 78, height: 78),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Tap when you feel a kick',
+                  style: TextStyle(color: _kMuted, fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                Row(
                   children: [
-                    Text(
-                      '$_kicks',
-                                    style: TextStyle(
-                                      fontSize: 64,
-                                      fontWeight: FontWeight.w900,
-                                      height: 1,
-                                      color:
-                                          _kicks >= _goal ? _K.teal : _K.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'of $_goal',
-                      style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                      color: _K.muted,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    _active ? 'Tap to count' : 'Tap to start',
-                      style: TextStyle(
-                        fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: _K.magenta.withValues(alpha: 0.9),
-                                    ),
-                                  ),
-                                ],
+                    Expanded(
+                      child: _OutlineButton(
+                        label: _paused ? 'Resume' : 'Pause',
+                        icon: _paused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                        onTap: () {
+                          setState(() => _paused = !_paused);
+                          _persistActive();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _OutlineButton(
+                        label: 'End',
+                        icon: Icons.stop_rounded,
+                        onTap: _finish,
                       ),
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    _active ? _kickClock(_elapsed) : '00:00',
-              textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1,
-                      color: _K.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-            Text(
-                    _kicks >= _goal
-                        ? 'Goal reached — save to keep in today’s sessions'
-                        : _active
-                            ? '${_goal - _kicks} more to go'
-                            : 'Timer starts on first tap',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: _K.muted,
-              ),
-            ),
-            const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _kicks > 0 && !_saving ? _undo : null,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _K.ink,
-                            side: const BorderSide(color: _K.line),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: const Text(
-                            'Undo',
-                            style: TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: FilledButton(
-                          onPressed:
-                              _kicks > 0 && !_saving ? _saveSession : null,
-                style: FilledButton.styleFrom(
-                            backgroundColor: _K.magenta,
-                            foregroundColor: _K.white,
-                            disabledBackgroundColor:
-                                _K.magenta.withValues(alpha: 0.35),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: Text(
-                            _saving ? 'Saving…' : 'Save',
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompleteScreen extends StatefulWidget {
+  const _CompleteScreen({required this.journeyId, required this.session});
+
+  final String journeyId;
+  final KickSession session;
+
+  @override
+  State<_CompleteScreen> createState() => _CompleteScreenState();
+}
+
+class _CompleteScreenState extends State<_CompleteScreen> {
+  late KickSession _session;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.session;
+  }
+
+  Future<void> _addNote() async {
+    final note = await showDialog<String>(
+      context: context,
+      builder: (context) => _NoteDialog(
+        title: 'Add Note',
+        initial: _session.note,
+        hint: 'How did the kicks feel?',
+      ),
+    );
+    if (note == null || !mounted) return;
+    setState(() => _session = _session.copyWith(note: note));
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await UserRepository.instance.addKickCounterSession(
+        journeyId: widget.journeyId,
+        session: _session.toMap(),
+        dateKey: UserRepository.dailyTaskDateKey(_session.startedAt),
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_kickError(error))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+            children: [
+              const _Header(title: 'Kick Counter', close: true),
+              const SizedBox(height: 18),
+              Image.asset(_kCheck, width: 84, height: 84),
+              const SizedBox(height: 14),
+              const Text(
+                'Session Complete',
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: _kText,
                 ),
               ),
+              const SizedBox(height: 6),
+              Text(
+                'You counted ${_session.kicks} kicks\nin ${_durationWords(_session.durationSeconds)}.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: _kMuted, height: 1.35),
+              ),
+              const SizedBox(height: 18),
+              _InfoCard(
+                rows: [
+                  _InfoRow(
+                    icon: Icons.calendar_today_outlined,
+                    label: 'Date',
+                    value: _longDate(_session.startedAt),
+                  ),
+                  _InfoRow(
+                    icon: Icons.schedule_rounded,
+                    label: 'Duration',
+                    value: _durationWords(_session.durationSeconds),
+                  ),
+                  _InfoRow(
+                    asset: _kFoot,
+                    label: 'Total Kicks',
+                    value: '${_session.kicks}',
+                  ),
+                  if (_session.note.isNotEmpty)
+                    _InfoRow(
+                      icon: Icons.notes_rounded,
+                      label: 'Note',
+                      value: _session.note,
+                    ),
+                ],
+              ),
+              const Spacer(),
+              _PrimaryButton(
+                label: _saving ? 'Saving...' : 'Save Session',
+                onTap: _saving ? null : _save,
+              ),
+              const SizedBox(height: 10),
+              _OutlineButton(
+                label: 'Add Note',
+                icon: Icons.edit_outlined,
+                onTap: _addNote,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryScreen extends StatefulWidget {
+  const _HistoryScreen({required this.journeyId});
+
+  final String journeyId;
+
+  @override
+  State<_HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends State<_HistoryScreen> {
+  String _range = 'week';
+  bool _loading = true;
+  List<KickSession> _sessions = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  int get _days => switch (_range) {
+    'month' => 31,
+    'all' => 180,
+    _ => 7,
+  };
+
+  Future<void> _load() async {
+    final sessions = await _loadHistory(widget.journeyId, _days);
+    if (!mounted) return;
+    setState(() {
+      _sessions = sessions;
+      _loading = false;
+    });
+  }
+
+  Future<void> _open(KickSession session) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            _DetailsScreen(journeyId: widget.journeyId, session: session),
+      ),
+    );
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final kicks = _sessions.fold<int>(0, (sum, s) => sum + s.kicks);
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: _Header(title: 'Kick History'),
             ),
-                    ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Row(
+                children: [
+                  _RangeChip(
+                    label: 'This Week',
+                    selected: _range == 'week',
+                    onTap: () {
+                      setState(() {
+                        _range = 'week';
+                        _loading = true;
+                      });
+                      _load();
+                    },
                   ),
-                  const SizedBox(height: 18),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: _K.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: _K.line),
-                    ),
-                    child: const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'When to call your doctor',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: _K.ink,
-                          ),
-                        ),
-                        SizedBox(height: 6),
-                        Text(
-                          'If baby moves much less than usual, or you can’t feel '
-                          '10 movements in about 2 hours after resting and a snack, '
-                          'contact your care team the same day.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.4,
-                            fontWeight: FontWeight.w500,
-                            color: _K.muted,
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(width: 8),
+                  _RangeChip(
+                    label: 'This Month',
+                    selected: _range == 'month',
+                    onTap: () {
+                      setState(() {
+                        _range = 'month';
+                        _loading = true;
+                      });
+                      _load();
+                    },
                   ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    "Today's sessions",
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: _K.ink,
-                    ),
+                  const SizedBox(width: 8),
+                  _RangeChip(
+                    label: 'All',
+                    selected: _range == 'all',
+                    onTap: () {
+                      setState(() {
+                        _range = 'all';
+                        _loading = true;
+                      });
+                      _load();
+                    },
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Open History to review other days and share a PDF with your doctor.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: _K.muted.withValues(alpha: 0.95),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_todaySessions.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: _K.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: _K.line),
-                      ),
-                      child: const Text(
-                        'No sessions saved today yet. Count kicks, then tap Save.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: _K.muted,
-                        ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.magenta,
                       ),
                     )
-                  else
-                    for (final s in _todaySessions) ...[
-                      _HistoryRow(
-                        timeLabel: _kickTimeOfDay(s.startedAt),
-                        kicks: s.kicks,
-                        durationLabel: _kickClock(s.durationSeconds),
-                        reachedTen: s.reachedTen,
-                        onDelete: () => _deleteSession(s),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                      children: [
+                        _SummaryCard(
+                          sessions: _sessions.length,
+                          kicks: kicks,
+                          bars: _weekBars(_sessions),
+                        ),
+                        const SizedBox(height: 12),
+                        if (_sessions.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 28),
+                            child: Text(
+                              'No kick sessions yet.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: _kMuted),
+                            ),
+                          )
+                        else
+                          for (final session in _sessions) ...[
+                            _SessionTile(
+                              session: session,
+                              onTap: () => _open(session),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                      ],
+                    ),
+            ),
           ],
         ),
       ),
@@ -644,160 +961,77 @@ class _PregnantKickCounterScreenState extends State<PregnantKickCounterScreen> {
   }
 }
 
-class _KickHistoryScreen extends StatefulWidget {
-  const _KickHistoryScreen({required this.journeyId});
-
-  final String journeyId;
-
-  @override
-  State<_KickHistoryScreen> createState() => _KickHistoryScreenState();
+List<int> _weekBars(List<KickSession> sessions) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final start = today.subtract(Duration(days: today.weekday - 1));
+  final bars = List<int>.filled(7, 0);
+  for (final session in sessions) {
+    final day = DateTime(
+      session.startedAt.year,
+      session.startedAt.month,
+      session.startedAt.day,
+    );
+    final index = day.difference(start).inDays;
+    if (index >= 0 && index < 7) bars[index] += session.kicks;
+  }
+  return bars;
 }
 
-class _KickHistoryScreenState extends State<_KickHistoryScreen> {
-  bool _loading = true;
-  bool _historyLoading = false;
-  bool _saving = false;
-  late DateTime _selectedDay;
-  List<_KickSession> _sessions = [];
-  List<({DateTime day, List<_KickSession> sessions})> _recentDays = [];
+class _DetailsScreen extends StatefulWidget {
+  const _DetailsScreen({required this.journeyId, required this.session});
 
-  DateTime get _todayDate {
-    final n = DateTime.now();
-    return DateTime(n.year, n.month, n.day);
-  }
+  final String journeyId;
+  final KickSession session;
 
-  bool get _selectedIsToday => _sameDay(_selectedDay, _todayDate);
+  @override
+  State<_DetailsScreen> createState() => _DetailsScreenState();
+}
 
-  int get _weeks {
-    try {
-      return UserPreferences.instance.weeksPregnant;
-    } catch (_) {
-      return 20;
-    }
-  }
-
-  List<DateTime> get _dayChoices {
-    final days = <DateTime>[_todayDate];
-    for (final d in _recentDays) {
-      if (!days.any((x) => _sameDay(x, d.day))) days.add(d.day);
-    }
-    if (!days.any((x) => _sameDay(x, _selectedDay))) {
-      days.add(_selectedDay);
-    }
-    days.sort((a, b) => b.compareTo(a));
-    return days.take(14).toList();
-  }
+class _DetailsScreenState extends State<_DetailsScreen> {
+  late KickSession _session;
 
   @override
   void initState() {
     super.initState();
-    _selectedDay = _todayDate;
-    _load();
+    _session = widget.session;
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      await Future.wait([
-        _loadHistoryDay(_selectedDay),
-        _loadRecentDays(),
-      ]);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _loadHistoryDay(DateTime day) async {
-    setState(() => _historyLoading = true);
-    try {
-      final key = UserRepository.dailyTaskDateKey(day);
-      final data = await UserRepository.instance.getKickCounterDay(
-        journeyId: widget.journeyId,
-        dateKey: key,
-      );
-      if (!mounted) return;
-      setState(() {
-        _sessions = _parseKickSessions(data);
-        _historyLoading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _sessions = [];
-        _historyLoading = false;
-      });
-    }
-  }
-
-  Future<void> _loadRecentDays() async {
-    try {
-      final days = await UserRepository.instance.getKickCounterHistory(
-        journeyId: widget.journeyId,
-        days: 14,
-      );
-      final parsed = <({DateTime day, List<_KickSession> sessions})>[];
-      for (final d in days) {
-        final key = d['date']?.toString() ?? '';
-        final parts = key.split('-');
-        if (parts.length != 3) continue;
-        final y = int.tryParse(parts[0]);
-        final m = int.tryParse(parts[1]);
-        final day = int.tryParse(parts[2]);
-        if (y == null || m == null || day == null) continue;
-        parsed.add((
-          day: DateTime(y, m, day),
-          sessions: _parseKickSessions(d),
-        ));
-      }
-      if (!mounted) return;
-      setState(() => _recentDays = parsed);
-    } catch (_) {}
-  }
-
-  String _dayLabel(DateTime d) {
-    if (_sameDay(d, _todayDate)) return 'Today';
-    final yday = _todayDate.subtract(const Duration(days: 1));
-    if (_sameDay(d, yday)) return 'Yesterday';
-    return DoctorShare.date(d);
-  }
-
-  String _chipLabel(DateTime d) {
-    if (_sameDay(d, _todayDate)) return 'Today';
-    final yday = _todayDate.subtract(const Duration(days: 1));
-    if (_sameDay(d, yday)) return 'Yest';
-    return '${d.month}/${d.day}';
-  }
-
-  void _selectDay(DateTime day) {
-    setState(() => _selectedDay = _dateOnly(day));
-    unawaited(_loadHistoryDay(_selectedDay));
-  }
-
-  Future<void> _pickDay() async {
-    final picked = await showDatePicker(
+  Future<void> _edit() async {
+    final note = await showDialog<String>(
       context: context,
-      initialDate: _selectedDay.isAfter(_todayDate) ? _todayDate : _selectedDay,
-      firstDate: _todayDate.subtract(const Duration(days: 365)),
-      lastDate: _todayDate,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: _K.magenta,
-              onPrimary: _K.white,
-              surface: _K.bg,
-              onSurface: _K.ink,
-            ),
-          ),
-          child: child!,
-        );
-      },
+      builder: (context) => _NoteDialog(
+        title: 'Edit note',
+        initial: _session.note,
+        hint: 'Add a note',
+      ),
     );
-    if (picked == null || !mounted) return;
-    _selectDay(picked);
+    if (note == null) return;
+    final updated = _session.copyWith(note: note);
+    try {
+      final day = await _loadDay(widget.journeyId, _session.startedAt);
+      final sessions = [
+        for (final item in _sessionsOf(day))
+          if (item.id == updated.id) updated else item,
+      ];
+      await _persistDay(
+        journeyId: widget.journeyId,
+        day: _session.startedAt,
+        sessions: sessions,
+        activeSession: day['activeSession'] is Map
+            ? Map<String, dynamic>.from(day['activeSession'] as Map)
+            : null,
+      );
+      if (mounted) setState(() => _session = updated);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_kickError(error))));
+    }
   }
 
-  Future<void> _deleteSession(_KickSession session) async {
+  Future<void> _delete() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -809,493 +1043,931 @@ class _KickHistoryScreenState extends State<_KickHistoryScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete', style: TextStyle(color: _K.magenta)),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: AppColors.magenta),
+            ),
           ),
         ],
       ),
     );
     if (ok != true) return;
+    try {
+      final day = await _loadDay(widget.journeyId, _session.startedAt);
+      final sessions = _sessionsOf(
+        day,
+      ).where((item) => item.id != _session.id).toList();
+      await _persistDay(
+        journeyId: widget.journeyId,
+        day: _session.startedAt,
+        sessions: sessions,
+        activeSession: day['activeSession'] is Map
+            ? Map<String, dynamic>.from(day['activeSession'] as Map)
+            : null,
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_kickError(error))));
+    }
+  }
 
-    final next = _sessions.where((s) => s.id != session.id).toList();
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+            children: [
+              const _Header(title: 'Session Details'),
+              const SizedBox(height: 18),
+              Image.asset(_kFoot, width: 72, height: 72),
+              const SizedBox(height: 8),
+              Text(
+                '${_session.kicks} Kicks',
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  color: _kText,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _InfoCard(
+                rows: [
+                  _InfoRow(
+                    icon: Icons.calendar_today_outlined,
+                    label: 'Date',
+                    value: _longDate(_session.startedAt),
+                  ),
+                  _InfoRow(
+                    icon: Icons.schedule_rounded,
+                    label: 'Duration',
+                    value: _durationLabel(_session.durationSeconds),
+                  ),
+                  _InfoRow(
+                    icon: Icons.access_time_rounded,
+                    label: 'Time',
+                    value: _formatTime(_session.startedAt),
+                  ),
+                  _InfoRow(
+                    icon: Icons.notes_rounded,
+                    label: 'Note',
+                    value: _session.note.isEmpty ? 'No note' : _session.note,
+                  ),
+                ],
+              ),
+              const Spacer(),
+              _OutlineButton(
+                label: 'Edit',
+                icon: Icons.edit_outlined,
+                onTap: _edit,
+              ),
+              const SizedBox(height: 10),
+              _OutlineButton(
+                label: 'Delete',
+                icon: Icons.delete_outline_rounded,
+                onTap: _delete,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsScreen extends StatefulWidget {
+  const _SettingsScreen({required this.journeyId, required this.settings});
+
+  final String journeyId;
+  final KickSettings settings;
+
+  @override
+  State<_SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<_SettingsScreen> {
+  late KickSettings _settings;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _settings = widget.settings;
+  }
+
+  Future<void> _persist(KickSettings next) async {
     setState(() {
-      _sessions = next;
+      _settings = next;
       _saving = true;
     });
     try {
-      await UserRepository.instance.saveKickCounterDay(
-        journeyId: widget.journeyId,
-        dateKey: UserRepository.dailyTaskDateKey(_selectedDay),
-        sessions: [for (final s in next) s.toMap()],
-        activeSession: null,
-      );
-      await _loadRecentDays();
-    } catch (_) {
-      await _loadHistoryDay(_selectedDay);
+      await _saveSettings(widget.journeyId, next);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_kickError(error))));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  DoctorReport _doctorReport({required bool selectedDayOnly}) {
-    final week = _weeks;
-    if (selectedDayOnly) {
-      if (_sessions.isEmpty) {
-        return DoctorReport(
-          title: 'Fetal Movement (Kick) Log',
-          clinicalFocus: 'Kick counting / fetal movement',
-          pregnancyWeek: week,
-          sections: [
-            DoctorSection(
-              title: 'Selected day',
-              paragraphs: [
-                'No kick sessions were saved for ${DoctorShare.date(_selectedDay)}.',
-              ],
-            ),
-          ],
-        );
-      }
-      final reached = _sessions.where((s) => s.reachedTen).length;
-      return DoctorReport(
-        title: 'Fetal Movement (Kick) Log',
-        clinicalFocus: 'Kick counting / fetal movement',
-        pregnancyWeek: week,
-        summary: [
-          DoctorKv('Date', DoctorShare.date(_selectedDay)),
-          DoctorKv('Sessions', '${_sessions.length}'),
-          DoctorKv('Reached 10 movements', '$reached of ${_sessions.length}'),
-          DoctorKv(
-            'Total kicks logged',
-            '${_sessions.fold<int>(0, (a, s) => a + s.kicks)}',
-          ),
-        ],
-        sections: [
-          DoctorSection(
-            title: 'Sessions on ${DoctorShare.date(_selectedDay)}',
-            tableHeaders: const [
-              'Started',
-              'Kicks',
-              'Duration',
-              'Reached 10',
-            ],
-            tableRows: [
-              for (final s in _sessions)
-                [
-                  DoctorShare.clock(s.startedAt),
-                  '${s.kicks}',
-                  _kickClock(s.durationSeconds),
-                  s.reachedTen ? 'Yes' : 'No',
-                ],
-            ],
-          ),
-          const DoctorSection(
-            title: 'Note for clinician',
-            paragraphs: [
-              'Patient-reported kick counts. Patterns vary; clinical judgment '
-                  "should consider the patient's usual movement pattern and "
-                  'any reported reduction in fetal movement.',
-            ],
-          ),
-        ],
-      );
-    }
-
-    final allSessions = <_KickSession>[
-      for (final d in _recentDays) ...d.sessions,
-    ];
-    if (allSessions.isEmpty) {
-      return DoctorReport(
-        title: 'Fetal Movement (Kick) Log',
-        clinicalFocus: 'Kick counting / fetal movement — last 14 days',
-        pregnancyWeek: week,
-        sections: const [
-          DoctorSection(
-            title: 'Data',
-            paragraphs: [
-              'No kick sessions were saved when this report was generated.',
-            ],
-          ),
-        ],
-      );
-    }
-
-    final daysWithTen =
-        _recentDays.where((d) => d.sessions.any((s) => s.reachedTen)).length;
-    final withTen = allSessions.where((s) => s.reachedTen).toList();
-    final avgToTen = withTen.isEmpty
-        ? '—'
-        : _kickClock(
-            (withTen.fold<int>(0, (a, s) => a + s.durationSeconds) /
-                    withTen.length)
-                .round(),
-          );
-
-    return DoctorReport(
-      title: 'Fetal Movement (Kick) Log',
-      clinicalFocus: 'Kick counting / fetal movement — last 14 days',
-      pregnancyWeek: week,
-      summary: [
-        DoctorKv('Days with sessions', '${_recentDays.length}'),
-        DoctorKv('Days reaching 10 kicks', '$daysWithTen'),
-        DoctorKv('Total sessions', '${allSessions.length}'),
-        DoctorKv('Avg time to 10 (when reached)', avgToTen),
-      ],
-      sections: [
-        for (final d in _recentDays)
-          DoctorSection(
-            title: DoctorShare.date(d.day),
-            tableHeaders: const [
-              'Started',
-              'Kicks',
-              'Duration',
-              'Reached 10',
-            ],
-            tableRows: [
-              for (final s in d.sessions)
-                [
-                  DoctorShare.clock(s.startedAt),
-                  '${s.kicks}',
-                  _kickClock(s.durationSeconds),
-                  s.reachedTen ? 'Yes' : 'No',
-                ],
-            ],
-          ),
-        const DoctorSection(
-          title: 'Note for clinician',
-          paragraphs: [
-            'Patient-reported kick counts from the Sehat Maa app. Please '
-                "interpret with the patient's usual fetal movement pattern "
-                'and any concerns about reduced movement.',
-          ],
-        ),
-      ],
-    );
-  }
-
-  Future<void> _shareWithDoctor() async {
-    await _loadRecentDays();
-    if (!mounted) return;
-
-    final choice = await showModalBottomSheet<String>(
+  Future<void> _pickTarget() async {
+    final picked = await showModalBottomSheet<int>(
       context: context,
-      backgroundColor: _K.white,
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
         return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-      child: Column(
-              mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: _K.line,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text(
+                  'Daily Target',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
                 ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Share kick history',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: _K.ink,
-                  ),
-                ),
-                const SizedBox(height: 6),
-          const Text(
-                  'Send a PDF your doctor can review.',
-            style: TextStyle(
-              fontSize: 13,
-                    color: _K.muted,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 12),
+              ),
+              for (final value in const [6, 8, 10, 12, 15])
                 ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.today_rounded, color: _K.magenta),
-                  title: Text(
-                    'Selected day · ${_dayLabel(_selectedDay)}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: _K.ink,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '${_sessions.length} session'
-                    '${_sessions.length == 1 ? '' : 's'}',
-                    style: const TextStyle(color: _K.muted),
-                  ),
-                  onTap: () => Navigator.pop(context, 'day'),
+                  title: Text('$value kicks'),
+                  trailing: value == _settings.targetKicks
+                      ? const Icon(
+                          Icons.check_rounded,
+                          color: AppColors.magenta,
+                        )
+                      : null,
+                  onTap: () => Navigator.pop(context, value),
                 ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading:
-                      const Icon(Icons.date_range_rounded, color: _K.magenta),
-                  title: const Text(
-                    'Last 14 days',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: _K.ink,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '${_recentDays.length} day'
-                    '${_recentDays.length == 1 ? '' : 's'} with sessions',
-                    style: const TextStyle(color: _K.muted),
-                  ),
-                  onTap: () => Navigator.pop(context, 'range'),
-                ),
-              ],
-            ),
+            ],
           ),
         );
       },
     );
+    if (picked == null) return;
+    await _persist(_settings.copyWith(targetKicks: picked));
+  }
 
-    if (choice == null || !mounted) return;
-    await DoctorShare.present(
-      context,
-      subject: 'Kick / fetal movement log for my care team',
-      report: _doctorReport(selectedDayOnly: choice == 'day'),
-      emptyMessage:
-          'No kick sessions to share yet. Save a count first, then try again.',
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _settings.reminderTime,
+    );
+    if (picked == null) return;
+    await _persist(
+      _settings.copyWith(
+        reminderHour: picked.hour,
+        reminderMinute: picked.minute,
+      ),
+    );
+  }
+
+  String get _timeLabel {
+    final now = DateTime.now();
+    return _formatTime(
+      DateTime(
+        now.year,
+        now.month,
+        now.day,
+        _settings.reminderHour,
+        _settings.reminderMinute,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _K.bg,
-      appBar: AppBar(
-        backgroundColor: _K.bg,
-        elevation: 0,
-        foregroundColor: _K.ink,
-        title: const Text(
-          'Kick History',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+      backgroundColor: _kBg,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            const _Header(title: 'Settings & Target'),
+            const SizedBox(height: 16),
+            _SettingsTile(
+              icon: Icons.track_changes_rounded,
+              title: 'Daily Target',
+              subtitle: 'Typical recommendation is\n10 kicks in 2 hours',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${_settings.targetKicks} kicks',
+                    style: const TextStyle(
+                      color: AppColors.magenta,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, color: _kMuted),
+                ],
+              ),
+              onTap: _saving ? null : _pickTarget,
+            ),
+            const SizedBox(height: 10),
+            _SettingsTile(
+              icon: Icons.notifications_none_rounded,
+              title: 'Reminder',
+              subtitle: 'A gentle reminder to do\nyour kick count.',
+              trailing: Switch(
+                value: _settings.reminderEnabled,
+                activeThumbColor: Colors.white,
+                activeTrackColor: AppColors.magenta,
+                onChanged: _saving
+                    ? null
+                    : (value) =>
+                          _persist(_settings.copyWith(reminderEnabled: value)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _SettingsTile(
+              icon: Icons.schedule_rounded,
+              title: 'Reminder Time',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _timeLabel,
+                    style: const TextStyle(
+                      color: AppColors.magenta,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, color: _kMuted),
+                ],
+              ),
+              onTap: _saving ? null : _pickTime,
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFE8F0),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_outline_rounded, color: AppColors.magenta),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Tip',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: _kText,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'You can count kicks when your baby is usually active, often after a meal or during rest.',
+                          style: TextStyle(color: _kMuted, height: 1.35),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            tooltip: 'Share with doctor',
-            onPressed: _loading ? null : _shareWithDoctor,
-            icon: const Icon(Icons.ios_share_rounded),
-          ),
-        ],
       ),
-      body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(color: _K.magenta),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Pick a day',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: _K.ink,
-                        ),
-                      ),
+    );
+  }
+}
+
+class _NoteDialog extends StatefulWidget {
+  const _NoteDialog({
+    required this.title,
+    required this.initial,
+    required this.hint,
+  });
+
+  final String title;
+  final String initial;
+  final String hint;
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initial);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        maxLines: 3,
+        decoration: InputDecoration(hintText: widget.hint),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.title, this.onShare, this.close = false});
+
+  final String title;
+  final VoidCallback? onShare;
+  final bool close;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        IconButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: Icon(
+            close ? Icons.close_rounded : Icons.arrow_back_ios_new_rounded,
+            size: 18,
+            color: _kText,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: _kText,
+            ),
+          ),
+        ),
+        if (onShare != null)
+          IconButton(
+            onPressed: onShare,
+            icon: const Icon(Icons.ios_share_rounded, color: _kText),
+          )
+        else
+          const SizedBox(width: 48),
+      ],
+    );
+  }
+}
+
+class _HeroCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 168,
+      decoration: BoxDecoration(
+        color: _kBg,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          const Expanded(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(4, 8, 8, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    "Track your baby's movements",
+                    style: TextStyle(
+                      fontSize: 22,
+                      height: 1.15,
+                      fontWeight: FontWeight.w800,
+                      color: _kText,
                     ),
-                    TextButton.icon(
-                      onPressed: _pickDay,
-                      icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                      label: const Text(
-                        'Calendar',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      style: TextButton.styleFrom(foregroundColor: _K.magenta),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 40,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _dayChoices.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (context, i) {
-                      final day = _dayChoices[i];
-                      final selected = _sameDay(day, _selectedDay);
-                      final count = _recentDays
-                          .where((d) => _sameDay(d.day, day))
-                          .expand((d) => d.sessions)
-                          .length;
-                      final todayCount =
-                          _selectedIsToday && _sameDay(day, _todayDate)
-                              ? _sessions.length
-                              : count;
-                      return ChoiceChip(
-                        label: Text(
-                          todayCount > 0 && !_sameDay(day, _todayDate)
-                              ? '${_chipLabel(day)} ($todayCount)'
-                              : _chipLabel(day),
-                        ),
-                        selected: selected,
-                        onSelected: (_) => _selectDay(day),
-                        selectedColor: _K.magenta.withValues(alpha: 0.18),
-                        labelStyle: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13,
-                          color: selected ? _K.magenta : _K.ink,
-                        ),
-                        side: BorderSide(
-                          color: selected ? _K.magenta : _K.line,
-                        ),
-                        backgroundColor: _K.white,
-                        showCheckmark: false,
-                      );
-                    },
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Sessions on ${_dayLabel(_selectedDay)}',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: _K.ink,
+                  SizedBox(height: 8),
+                  Text(
+                    'Count your baby\'s kicks and keep a daily record for peace of mind.',
+                    style: TextStyle(color: _kMuted, height: 1.3),
                   ),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _shareWithDoctor,
-                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                  label: const Text(
-                    'Share PDF with doctor',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _K.magenta,
-                    side: const BorderSide(color: _K.line),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_historyLoading)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(
-                      child: CircularProgressIndicator(color: _K.magenta),
-                    ),
-                  )
-                else if (_sessions.isEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: _K.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: _K.line),
-                    ),
-                    child: Text(
-                      _selectedIsToday
-                          ? 'No sessions saved today yet.'
-                          : 'No sessions saved on ${_dayLabel(_selectedDay)}.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: _K.muted,
-                      ),
-                    ),
-                  )
-                else
-                  for (final s in _sessions) ...[
-                    _HistoryRow(
-                      timeLabel: _kickTimeOfDay(s.startedAt),
-                      kicks: s.kicks,
-                      durationLabel: _kickClock(s.durationSeconds),
-                      reachedTen: s.reachedTen,
-                      onDelete: _saving ? null : () => _deleteSession(s),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
+                ],
+              ),
+            ),
+          ),
+          Image.asset(_kHero, height: 168, fit: BoxFit.cover),
         ],
       ),
     );
   }
 }
 
-class _HistoryRow extends StatelessWidget {
-  const _HistoryRow({
-    required this.timeLabel,
+class _StatsCard extends StatelessWidget {
+  const _StatsCard({
+    required this.sessions,
     required this.kicks,
-    required this.durationLabel,
-    required this.reachedTen,
-    this.onDelete,
+    required this.lastSession,
   });
 
-  final String timeLabel;
+  final int sessions;
   final int kicks;
-  final String durationLabel;
-  final bool reachedTen;
-  final VoidCallback? onDelete;
+  final String lastSession;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
       decoration: BoxDecoration(
-        color: _K.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _K.line),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _kBorder),
       ),
       child: Row(
         children: [
-          Icon(
-            reachedTen ? Icons.check_circle_rounded : Icons.circle_outlined,
-            color: reachedTen ? _K.teal : _K.muted,
-            size: 22,
+          _Stat(
+            icon: Icons.calendar_today_outlined,
+            label: 'Today',
+            value: sessions == 1 ? '1 session' : '$sessions sessions',
           ),
-          const SizedBox(width: 10),
-          Expanded(
+          _Stat(asset: _kFoot, label: 'Total Kicks', value: '$kicks'),
+          _Stat(
+            icon: Icons.schedule_rounded,
+            label: 'Last Session',
+            value: lastSession,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({
+    required this.label,
+    required this.value,
+    this.icon,
+    this.asset,
+  });
+
+  final String label;
+  final String value;
+  final IconData? icon;
+  final String? asset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (asset != null)
+            Image.asset(asset!, width: 22, height: 22)
+          else
+            Icon(icon, size: 20, color: AppColors.magenta),
+          const SizedBox(height: 6),
+          Text(label, style: const TextStyle(color: _kMuted, fontSize: 12)),
+          const SizedBox(height: 2),
           Text(
-                  '$kicks kicks · $durationLabel',
+            value,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w800, color: _kText),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({
+    required this.title,
+    required this.onTap,
+    this.icon,
+    this.asset,
+  });
+
+  final String title;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final String? asset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              if (asset != null)
+                Image.asset(asset!, width: 28, height: 28)
+              else
+                Icon(icon, color: AppColors.magenta),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
                   style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: _K.ink,
+                    fontWeight: FontWeight.w700,
+                    color: _kText,
                   ),
                 ),
-          Text(
-                  timeLabel,
-            style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: _K.muted,
-                  ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: _kMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton({required this.label, required this.onTap, this.icon});
+
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: FilledButton(
+        onPressed: onTap,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.magenta,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 20),
+              const SizedBox(width: 6),
+            ],
+            Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OutlineButton extends StatelessWidget {
+  const _OutlineButton({required this.label, required this.onTap, this.icon});
+
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 50,
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.magenta,
+          side: const BorderSide(color: _kBorder),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18),
+              const SizedBox(width: 6),
+            ],
+            Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({required this.rows});
+
+  final List<_InfoRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Column(children: rows),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    this.icon,
+    this.asset,
+  });
+
+  final String label;
+  final String value;
+  final IconData? icon;
+  final String? asset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          if (asset != null)
+            Image.asset(asset!, width: 22, height: 22)
+          else
+            Icon(icon, size: 18, color: AppColors.magenta),
+          const SizedBox(width: 10),
+          Text(label, style: const TextStyle(color: _kMuted)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: _kText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RangeChip extends StatelessWidget {
+  const _RangeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? AppColors.magenta : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: selected ? AppColors.magenta : _kBorder),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.white : _kText,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.sessions,
+    required this.kicks,
+    required this.bars,
+  });
+
+  final int sessions;
+  final int kicks;
+  final List<int> bars;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxBar = bars.fold<int>(1, (m, v) => v > m ? v : m);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _kBorder),
+      ),
+      child: Row(
+        children: [
+          Image.asset(_kFoot, width: 36, height: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Weekly Summary',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: _kText),
+                ),
+                Text(
+                  '$sessions sessions · $kicks kicks',
+                  style: const TextStyle(color: _kMuted),
                 ),
               ],
             ),
           ),
-          if (onDelete != null)
-            IconButton(
-              onPressed: onDelete,
-              icon: const Icon(Icons.delete_outline_rounded),
-              color: _K.muted,
+          SizedBox(
+            width: 72,
+            height: 36,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final value in bars)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                      child: Container(
+                        height: 8 + (28 * value / maxBar),
+                        decoration: BoxDecoration(
+                          color: AppColors.magenta.withValues(alpha: 0.75),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SessionTile extends StatelessWidget {
+  const _SessionTile({required this.session, required this.onTap});
+
+  final KickSession session;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              Image.asset(_kFoot, width: 34, height: 34),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _longDate(session.startedAt),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
+                      ),
+                    ),
+                    Text(
+                      '${session.kicks} kicks · ${_durationLabel(session.durationSeconds)}',
+                      style: const TextStyle(color: _kMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                _formatTime(session.startedAt),
+                style: const TextStyle(
+                  color: _kMuted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: _kMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsTile extends StatelessWidget {
+  const _SettingsTile({
+    required this.icon,
+    required this.title,
+    required this.trailing,
+    this.subtitle,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Widget trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: AppColors.magenta),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: _kText,
+                      ),
+                    ),
+                    if (subtitle != null)
+                      Text(
+                        subtitle!,
+                        style: const TextStyle(color: _kMuted, height: 1.3),
+                      ),
+                  ],
+                ),
+              ),
+              trailing,
+            ],
+          ),
+        ),
       ),
     );
   }

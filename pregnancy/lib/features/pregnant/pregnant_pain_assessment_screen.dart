@@ -5,18 +5,16 @@ import '../../core/preferences/user_preferences.dart';
 import '../../core/services/user_repository.dart';
 import '../../core/utils/doctor_share.dart';
 import 'pregnant_needs_dates_gate.dart';
-import 'pregnant_tool_log_history_screen.dart';
 
 abstract final class _PainPeach {
-  static const bgTop = Color(0xFFFFE8DC);
-  static const bgMid = Color(0xFFFFD2C2);
-  static const cream = Color(0xFFFFF9F5);
+  static const bgTop = Color(0xFFFFF5F7);
+  static const cream = Color(0xFFFFF5F7);
   static const magenta = Color(0xFFC24D7F);
-  static const coral = Color(0xFFE06A45);
-  static const ink = Color(0xFF4A2A24);
-  static const muted = Color(0xFF8A6A62);
+  static const coral = Color(0xFFC24D7F);
+  static const ink = Color(0xFF2C2430);
+  static const muted = Color(0xFF8A7A84);
   static const white = Colors.white;
-  static const border = Color(0xFFFFD2C2);
+  static const border = Color(0xFFF0D5DE);
   static const teal = Color(0xFF2F8F8A);
   static const warn = Color(0xFFD4783A);
   static const urgent = Color(0xFFD64545);
@@ -146,11 +144,181 @@ const _symptomOptions = [
   ('contractions', 'Contractions'),
 ];
 
-class PregnantPainAssessmentScreen extends StatefulWidget {
-  const PregnantPainAssessmentScreen({
-    super.key,
-    this.journeyId = 'pregnant',
+class _PainGuide {
+  const _PainGuide({
+    required this.summary,
+    required this.steps,
+    required this.watchFor,
   });
+
+  final String summary;
+  final List<String> steps;
+  final String watchFor;
+}
+
+String _optionLabel(List<(String, String)> options, String? key) {
+  for (final option in options) {
+    if (option.$1 == key) return option.$2;
+  }
+  return key == null || key.isEmpty ? '—' : key;
+}
+
+String _painWhen(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final hour12 = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final minute = d.minute.toString().padLeft(2, '0');
+  final ampm = d.hour >= 12 ? 'PM' : 'AM';
+  return '${months[d.month - 1]} ${d.day}, ${d.year} · $hour12:$minute $ampm';
+}
+
+Set<String> _symptomKeys(dynamic raw) {
+  if (raw is! List) return <String>{};
+  return {
+    for (final item in raw)
+      if (item != null && item.toString().trim().isNotEmpty) item.toString(),
+  };
+}
+
+_PainGuide _buildPainGuide({
+  required int locationIndex,
+  required int levelIndex,
+  required String durationKey,
+  required String patternKey,
+  required Set<String> symptoms,
+  required String note,
+  required int weeks,
+}) {
+  final location = _locations[locationIndex.clamp(0, _locations.length - 1)];
+  final level = _levels[levelIndex.clamp(0, _levels.length - 1)];
+  final urgent = symptoms.isNotEmpty || levelIndex >= 3;
+  final locationName = location.label.toLowerCase();
+  final levelName = level.label.toLowerCase();
+  final duration = switch (durationKey) {
+    'just_now' => 'just now',
+    'under_hour' => 'less than 1 hour',
+    'few_hours' => 'a few hours',
+    'all_day' => 'all day',
+    _ => 'several days',
+  };
+  final pattern = switch (patternKey) {
+    'constant' => 'constant',
+    'comes_goes' => 'like it comes and goes',
+    _ => 'worse when moving',
+  };
+  final symptomLabels = [
+    for (final option in _symptomOptions)
+      if (symptoms.contains(option.$1)) option.$2,
+  ];
+  final longLasting = durationKey == 'all_day' || durationKey == 'days';
+  final timing = durationKey == 'just_now'
+      ? 'It started just now'
+      : 'It has lasted $duration';
+  final summary = symptomLabels.isEmpty
+      ? 'You selected $levelName pain in the $locationName. $timing and feels $pattern.'
+      : 'You selected $levelName pain in the $locationName. $timing and feels $pattern. You also marked ${symptomLabels.join(', ').toLowerCase()}.';
+
+  final steps = <String>[];
+  if (urgent) {
+    steps.add(
+      'Contact your maternity team or doctor now. Do not wait for home tips if the pain is severe or a warning symptom is present.',
+    );
+  }
+
+  for (final symptom in symptoms) {
+    steps.add(switch (symptom) {
+      'bleeding' =>
+        'Bleeding with pain needs prompt advice from your maternity team, even if the pain itself feels mild.',
+      'fever' => 'Fever with pain should be checked by your care team today.',
+      'reduced_kicks' =>
+        'Fewer kicks need prompt contact with your maternity team. Do not wait to see if movements return.',
+      'fluid_leak' =>
+        'Fluid leaking needs urgent maternity advice. Note the time it started and use a pad, not a tampon.',
+      'headache_vision' =>
+        'Headache or vision changes with pain should be checked the same day.',
+      'contractions' =>
+        weeks < 37
+            ? 'Tightenings before 37 weeks should be reported to your maternity team, especially if they are regular or painful.'
+            : 'Time the tightenings. Contact your maternity team if they become regular, stronger, or closer together.',
+      _ => 'Mention this warning symptom when you contact your care team.',
+    });
+  }
+
+  if (locationIndex == 3 && symptoms.contains('headache_vision')) {
+    steps.add(
+      'Upper belly pain with headache or vision changes needs same-day clinical advice.',
+    );
+  }
+
+  if (!urgent) {
+    steps.add(switch (locationIndex) {
+      0 =>
+        'Rest on your side and use a warm, not hot, compress on the lower belly if that feels comfortable.',
+      1 =>
+        'Try side-lying rest, a pillow between your knees, and gentle posture changes for lower back pain.',
+      2 =>
+        'Support your bump when you stand, take smaller steps, and avoid wide-legged movements if the pelvic area is sore.',
+      3 =>
+        'Sit upright after meals and notice whether the upper belly discomfort follows eating.',
+      _ => 'Note the exact spot, what brings the pain on, and what eases it.',
+    });
+    steps.add(switch (durationKey) {
+      'just_now' =>
+        'Because this started just now, rest and see whether it settles over the next little while.',
+      'under_hour' =>
+        'Because it has lasted under an hour, rest, drink water, and check again soon to see if it is easing.',
+      'few_hours' =>
+        'Because it has lasted a few hours, keep resting and contact your care team if it is not easing.',
+      'all_day' =>
+        'Because it has lasted all day, tell your maternity team today if it is still present or getting worse.',
+      _ =>
+        'Because it has lasted for days, mention this at your next visit, or sooner if it is getting worse.',
+    });
+    steps.add(switch (patternKey) {
+      'constant' =>
+        'Constant pain is worth watching closely. Note whether it stays the same, eases, or gets stronger.',
+      'comes_goes' =>
+        'Because it comes and goes, note how long each episode lasts and how far apart they are.',
+      _ =>
+        'Because it is worse when you move, slow down, support your bump, and avoid movements that sharpen the pain.',
+    });
+  } else if (longLasting) {
+    steps.add(
+      'This pain has lasted $duration, so include that timing when you speak with your care team.',
+    );
+  }
+
+  final trimmedNote = note.trim();
+  if (trimmedNote.isNotEmpty) {
+    steps.add('Your note will help your care team: $trimmedNote');
+  }
+
+  steps.add(
+    'This guide uses only what you selected. It is not a diagnosis. Only a clinician can assess the cause.',
+  );
+
+  final watchFor = urgent
+      ? 'Seek care now for severe pain, bleeding, fever, fluid leak, fewer kicks, headache with vision changes, or regular contractions.'
+      : 'Contact your doctor if the pain worsens, lasts longer, or any warning symptom appears.';
+
+  return _PainGuide(summary: summary, steps: steps, watchFor: watchFor);
+}
+
+class PregnantPainAssessmentScreen extends StatefulWidget {
+  const PregnantPainAssessmentScreen({super.key, this.journeyId = 'pregnant'});
 
   final String journeyId;
 
@@ -178,43 +346,33 @@ class _PregnantPainAssessmentScreenState
 
   int get _weeks => UserPreferences.instance.currentPregnancyWeek;
 
-  bool get _hasRedFlags => _symptoms.isNotEmpty || _levelIndex >= 3;
-
   String get _urgency => switch (_levelIndex) {
-        0 || 1 => _symptoms.isEmpty ? 'mild' : 'urgent',
-        2 => _symptoms.isEmpty ? 'monitor' : 'urgent',
-        _ => 'urgent',
-      };
+    0 || 1 => _symptoms.isEmpty ? 'mild' : 'urgent',
+    2 => _symptoms.isEmpty ? 'monitor' : 'urgent',
+    _ => 'urgent',
+  };
 
   String get _badgeLabel => switch (_urgency) {
-        'mild' => 'Mild',
-        'monitor' => 'Monitor',
-        _ => 'Urgent',
-      };
+    'mild' => 'Mild',
+    'monitor' => 'Monitor',
+    _ => 'Urgent',
+  };
 
   Color get _badgeColor => switch (_urgency) {
-        'mild' => _PainPeach.teal,
-        'monitor' => _PainPeach.warn,
-        _ => _PainPeach.urgent,
-      };
+    'mild' => _PainPeach.teal,
+    'monitor' => _PainPeach.warn,
+    _ => _PainPeach.urgent,
+  };
 
-  String get _assessmentText {
-    final loc = _location.label.toLowerCase();
-    final base = switch (_levelIndex) {
-      0 =>
-        'You reported no pain in the $loc. Keep listening to your body and note any new changes.',
-      1 =>
-        'Your pain seems mild in the $loc. Rest, stay hydrated, and continue gentle movement as comfortable.',
-      2 =>
-        'Your pain seems moderate in the $loc. Rest, hydrate, and monitor whether it eases over the next hour.',
-      3 =>
-        'Your pain seems severe in the $loc. Rest now and contact your maternity team if it does not ease soon.',
-      _ =>
-        'Your pain seems very severe. Please contact your doctor or maternity unit promptly for assessment.',
-    };
-    if (_symptoms.isEmpty) return base;
-    return '$base You also marked warning symptoms — treat this as urgent and seek clinical advice today.';
-  }
+  _PainGuide get _guide => _buildPainGuide(
+    locationIndex: _locationIndex,
+    levelIndex: _levelIndex,
+    durationKey: _durationKey,
+    patternKey: _patternKey,
+    symptoms: _symptoms,
+    note: _noteCtrl.text,
+    weeks: _weeks,
+  );
 
   @override
   void initState() {
@@ -249,65 +407,6 @@ class _PregnantPainAssessmentScreenState
     }
   }
 
-  Future<void> _deleteHistoryEntry(Map<String, dynamic> entry) async {
-    final id = entry['id']?.toString() ?? '';
-    if (id.isEmpty) return;
-
-    final title =
-        '${entry['locationLabel'] ?? 'Pain'} · ${entry['levelLabel'] ?? ''}';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: _PainPeach.white,
-        title: const Text(
-          'Delete pain log?',
-          style: TextStyle(color: _PainPeach.ink),
-        ),
-        content: Text(
-          'Remove “$title” from your recent pain logs.',
-          style: const TextStyle(color: _PainPeach.muted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: _PainPeach.magenta),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-
-    try {
-      await UserRepository.instance.deletePainAssessment(
-        journeyId: widget.journeyId,
-        entryId: id,
-      );
-      if (!mounted) return;
-      setState(() {
-        _history = [
-          for (final e in _history)
-            if ((e['id']?.toString() ?? '') != id) e,
-        ];
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Pain log deleted'),
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(UserRepository.instance.messageFor(error))),
-      );
-    }
-  }
-
   Future<void> _saveAndShowGuidance() async {
     if (_saving) return;
     setState(() => _saving = true);
@@ -337,7 +436,7 @@ class _PregnantPainAssessmentScreenState
         _history = [entry, ..._history];
         _saving = false;
       });
-      await _showRecommendations(saved: true);
+      await _showAssessmentDialog(saved: true);
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -355,10 +454,7 @@ class _PregnantPainAssessmentScreenState
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text(
           'About Pain Assessment',
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            color: _PainPeach.ink,
-          ),
+          style: TextStyle(fontWeight: FontWeight.w800, color: _PainPeach.ink),
         ),
         content: const Text(
           'This tool helps you describe where and how strong your pain feels, '
@@ -446,8 +542,9 @@ class _PregnantPainAssessmentScreenState
                 e['urgency']?.toString() ?? '—',
                 () {
                   final parts = [
-                    ...(((e['symptoms'] as List?) ?? const [])
-                        .map((s) => s.toString())),
+                    ...(((e['symptoms'] as List?) ?? const []).map(
+                      (s) => s.toString(),
+                    )),
                     if ((e['note']?.toString().trim() ?? '').isNotEmpty)
                       'note: ${e['note']}',
                   ];
@@ -468,301 +565,186 @@ class _PregnantPainAssessmentScreenState
     );
   }
 
-  PregnantToolLogItem _toHistoryItem(Map<String, dynamic> e) {
-    final ms = (e['createdAtMs'] as num?)?.toInt() ??
-        DateTime.now().millisecondsSinceEpoch;
-    final urgency = e['urgency']?.toString() ?? 'monitor';
-    final symptoms = ((e['symptoms'] as List?) ?? const [])
-        .map((s) => s.toString())
-        .where((s) => s.isNotEmpty)
-        .toList();
-    final note = e['note']?.toString().trim() ?? '';
-    return PregnantToolLogItem(
-      id: e['id']?.toString() ?? 'pain_$ms',
-      at: DateTime.fromMillisecondsSinceEpoch(ms),
-      title: '${e['locationLabel'] ?? 'Pain'} · ${e['levelLabel'] ?? ''}',
-      subtitle: 'Week ${e['weeksPregnant'] ?? '—'}'
-          '${urgency == 'urgent' ? ' · Urgent' : ''}',
-      badge: urgency == 'urgent'
-          ? 'Urgent'
-          : urgency == 'mild'
-              ? 'Mild'
-              : 'Monitor',
-      badgeColor: urgency == 'urgent'
-          ? _PainPeach.urgent
-          : urgency == 'mild'
-              ? _PainPeach.teal
-              : _PainPeach.warn,
-      details: [
-        (label: 'Location', value: e['locationLabel']?.toString() ?? '—'),
-        (label: 'Level', value: e['levelLabel']?.toString() ?? '—'),
-        (label: 'Duration', value: e['durationKey']?.toString() ?? '—'),
-        (label: 'Pattern', value: e['patternKey']?.toString() ?? '—'),
-        (label: 'Urgency', value: urgency),
-        (label: 'Week', value: '${e['weeksPregnant'] ?? '—'}'),
-        if (symptoms.isNotEmpty)
-          (label: 'Symptoms', value: symptoms.join(', ')),
-        if (note.isNotEmpty) (label: 'Note', value: note),
-      ],
-      raw: e,
-    );
-  }
-
   Future<void> _openHistory() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PregnantToolLogHistoryScreen(
-          title: 'Pain History',
-          accent: _PainPeach.magenta,
-          background: _PainPeach.cream,
-          ink: _PainPeach.ink,
-          muted: _PainPeach.muted,
-          border: _PainPeach.border,
-          surface: _PainPeach.white,
-          emptyMessage: 'No pain logs saved yet.',
-          loadLogs: () async {
-            final data = await UserRepository.instance.getPainAssessments(
-              journeyId: widget.journeyId,
-            );
-            return [
-              for (final item in ((data['entries'] as List?) ?? const []))
-                if (item is Map)
-                  _toHistoryItem(Map<String, dynamic>.from(item)),
-            ];
-          },
-          onDelete: (item) => UserRepository.instance.deletePainAssessment(
-            journeyId: widget.journeyId,
-            entryId: item.id,
-          ),
-          doctorReport: (items) {
-            if (items.isEmpty) return _doctorReport();
-            return DoctorReport(
-              title: 'Pain Assessment Log',
-              clinicalFocus: 'Patient-reported pregnancy pain assessments',
-              pregnancyWeek: _weeks,
-              summary: [
-                DoctorKv('Logs included', '${items.length}'),
-                DoctorKv('Latest', items.first.title),
-              ],
-              sections: [
-                DoctorSection(
-                  title: 'Pain logs',
-                  tableHeaders: const [
-                    'When',
-                    'Week',
-                    'Location',
-                    'Level',
-                    'Urgency',
-                  ],
-                  tableRows: [
-                    for (final item in items)
-                      [
-                        '${DoctorShare.date(item.at)} ${DoctorShare.clock(item.at)}',
-                        '${item.raw?['weeksPregnant'] ?? '—'}',
-                        item.raw?['locationLabel']?.toString() ?? '—',
-                        item.raw?['levelLabel']?.toString() ?? '—',
-                        item.raw?['urgency']?.toString() ?? '—',
-                      ],
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
+        builder: (_) => _PainHistoryScreen(journeyId: widget.journeyId),
       ),
     );
     if (mounted) await _load();
   }
 
-  Future<void> _showRecommendations({bool saved = false}) async {
-    final durationLabel = _durations
-        .firstWhere((e) => e.$1 == _durationKey, orElse: () => ('', '—'))
-        .$2;
-    final patternLabel = _patterns
-        .firstWhere((e) => e.$1 == _patternKey, orElse: () => ('', '—'))
-        .$2;
-
-    await showModalBottomSheet<void>(
+  Future<void> _showAssessmentDialog({bool saved = false}) async {
+    final guide = _guide;
+    await showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: _PainPeach.cream,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
       builder: (context) {
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 14, 22, 28),
+        return Dialog(
+          backgroundColor: _PainPeach.white,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 24,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: _PainPeach.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'What to do next',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: _PainPeach.ink,
-                        ),
-                      ),
-                    ),
-                    if (saved)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _PainPeach.teal.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Text(
-                          'Saved',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: _PainPeach.teal,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${_location.label} · ${_level.label} · $durationLabel · $patternLabel',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: _PainPeach.muted,
-                  ),
-                ),
-                if (_hasRedFlags) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF0E4),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: _PainPeach.urgent.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: const Text(
-                      'Urgent flags selected or severe pain reported. Contact '
-                      'your maternity team or emergency care today — don’t wait '
-                      'for this app’s tips alone.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        fontWeight: FontWeight.w700,
-                        color: _PainPeach.ink,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                const Text(
-                  'General comfort',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: _PainPeach.ink,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const _RecommendationRow(
-                  imageAsset: 'assets/images/pain_rec_rest.png',
-                  icon: Icons.hotel_rounded,
-                  text: 'Rest on your side with pillows supporting your bump.',
-                ),
-                const SizedBox(height: 10),
-                const _RecommendationRow(
-                  imageAsset: 'assets/images/pain_rec_water.png',
-                  icon: Icons.water_drop_outlined,
-                  text: 'Drink water regularly and take slow deep breaths.',
-                ),
-                const SizedBox(height: 10),
-                const _RecommendationRow(
-                  imageAsset: 'assets/images/pain_rec_stretch.png',
-                  icon: Icons.self_improvement_rounded,
-                  text:
-                      'Try a short gentle stretch or warm (not hot) compress if comfortable.',
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Tips for ${_location.label.toLowerCase()}',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: _PainPeach.ink,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                for (final tip in _location.tips) ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 8, 8),
+                  child: Row(
                     children: [
-                      const Text(
-                        '•',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: _PainPeach.coral,
+                      const Expanded(
+                        child: Text(
+                          'Our assessment',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: _PainPeach.ink,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          tip,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            height: 1.4,
-                            color: _PainPeach.ink,
-                            fontWeight: FontWeight.w500,
+                      if (saved)
+                        Container(
+                          margin: const EdgeInsets.only(right: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
                           ),
+                          decoration: BoxDecoration(
+                            color: _PainPeach.teal.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            'Saved',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: _PainPeach.teal,
+                            ),
+                          ),
+                        ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: _PainPeach.muted,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                ],
-                const SizedBox(height: 6),
-                const _RecommendationRow(
-                  imageAsset: 'assets/images/pain_rec_doctor.png',
-                  icon: Icons.medical_services_outlined,
-                  text:
-                      'Call your doctor for severe pain, bleeding, fever, fluid leak, or reduced baby movement.',
                 ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _PainPeach.coral,
-                      foregroundColor: _PainPeach.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _AssessmentCard(
+                          badgeLabel: _badgeLabel,
+                          badgeColor: _badgeColor,
+                          guide: guide,
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'General comfort',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: _PainPeach.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const _RecommendationRow(
+                          imageAsset: 'assets/images/pain_rec_rest.png',
+                          icon: Icons.hotel_rounded,
+                          text:
+                              'Rest on your side with pillows supporting your bump.',
+                        ),
+                        const SizedBox(height: 10),
+                        const _RecommendationRow(
+                          imageAsset: 'assets/images/pain_rec_water.png',
+                          icon: Icons.water_drop_outlined,
+                          text:
+                              'Drink water regularly and take slow deep breaths.',
+                        ),
+                        const SizedBox(height: 10),
+                        const _RecommendationRow(
+                          imageAsset: 'assets/images/pain_rec_stretch.png',
+                          icon: Icons.self_improvement_rounded,
+                          text:
+                              'Try a short gentle stretch or warm (not hot) compress if comfortable.',
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Tips for ${_location.label.toLowerCase()}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: _PainPeach.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        for (final tip in _location.tips) ...[
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '•',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: _PainPeach.coral,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  tip,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    height: 1.4,
+                                    color: _PainPeach.ink,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        const _RecommendationRow(
+                          imageAsset: 'assets/images/pain_rec_doctor.png',
+                          icon: Icons.medical_services_outlined,
+                          text:
+                              'Call your doctor for severe pain, bleeding, fever, fluid leak, or reduced baby movement.',
+                        ),
+                      ],
                     ),
-                    child: const Text(
-                      'Done',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _PainPeach.magenta,
+                        foregroundColor: _PainPeach.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'Done',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
                 ),
@@ -772,18 +754,6 @@ class _PregnantPainAssessmentScreenState
         );
       },
     );
-  }
-
-  String _formatWhen(int ms) {
-    final d = DateTime.fromMillisecondsSinceEpoch(ms);
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-    final hour12 = d.hour % 12 == 0 ? 12 : d.hour % 12;
-    final minute = d.minute.toString().padLeft(2, '0');
-    final ampm = d.hour >= 12 ? 'PM' : 'AM';
-    return '${months[d.month - 1]} ${d.day} · $hour12:$minute $ampm';
   }
 
   @override
@@ -807,15 +777,6 @@ class _PregnantPainAssessmentScreenState
           ),
           actions: [
             IconButton(
-              tooltip: 'History',
-              onPressed: _loading ? null : _openHistory,
-              icon: const Icon(Icons.history_rounded),
-            ),
-            DoctorShare.appBarIcon(
-              onPressed: _loading ? null : _shareWithDoctor,
-              color: _PainPeach.ink,
-            ),
-            IconButton(
               onPressed: _showInfo,
               icon: const Icon(Icons.info_outline_rounded),
             ),
@@ -838,148 +799,145 @@ class _PregnantPainAssessmentScreenState
                     child: CircularProgressIndicator(color: _PainPeach.magenta),
                   )
                 : SafeArea(
-                  top: false,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
-                    physics: const BouncingScrollPhysics(),
-                    children: [
-                      Text(
-                        'Week $_weeks · describe your pain, then save a private log with guidance.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          height: 1.35,
-                          color: _PainPeach.muted,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      _LocationCard(
-                        locationIndex: _locationIndex,
-                        onChanged: (index) =>
-                            setState(() => _locationIndex = index),
-                      ),
-                      const SizedBox(height: 16),
-                      _RatingSection(
-                        levelIndex: _levelIndex,
-                        onChanged: (index) =>
-                            setState(() => _levelIndex = index),
-                      ),
-                      const SizedBox(height: 16),
-                      _ChipSection(
-                        title: 'How long has it lasted?',
-                        options: _durations,
-                        selected: _durationKey,
-                        onChanged: (k) => setState(() => _durationKey = k),
-                      ),
-                      const SizedBox(height: 14),
-                      _ChipSection(
-                        title: 'How does it feel over time?',
-                        options: _patterns,
-                        selected: _patternKey,
-                        onChanged: (k) => setState(() => _patternKey = k),
-                      ),
-                      const SizedBox(height: 14),
-                      _SymptomsSection(
-                        selected: _symptoms,
-                        onToggle: (key) {
-                          setState(() {
-                            if (_symptoms.contains(key)) {
-                              _symptoms.remove(key);
-                            } else {
-                              _symptoms.add(key);
-                            }
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      _NoteField(controller: _noteCtrl),
-                      const SizedBox(height: 16),
-                      _AssessmentCard(
-                        badgeLabel: _badgeLabel,
-                        badgeColor: _badgeColor,
-                        assessmentText: _assessmentText,
-                      ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 54,
-                        child: FilledButton.icon(
-                          onPressed: _saving ? null : _saveAndShowGuidance,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _PainPeach.coral,
-                            foregroundColor: _PainPeach.white,
-                            disabledBackgroundColor:
-                                _PainPeach.coral.withValues(alpha: 0.4),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
+                    top: false,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+                      physics: const BouncingScrollPhysics(),
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                          decoration: BoxDecoration(
+                            color: _PainPeach.white,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: _PainPeach.border),
                           ),
-                          icon: _saving
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.2,
-                                    color: _PainPeach.white,
-                                  ),
-                                )
-                              : const Icon(Icons.save_rounded),
-                          label: Text(
-                            _saving
-                                ? 'Saving…'
-                                : 'Save & view guidance',
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (_history.isNotEmpty) ...[
-                        const SizedBox(height: 22),
-                        Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Recent pain logs',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Week $_weeks',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: _PainPeach.magenta,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Answer the questions below. Your assessment is generated from these answers and shown in a dialog.',
                                 style: TextStyle(
-                                  fontSize: 15,
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: _PainPeach.ink,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        _LocationCard(
+                          locationIndex: _locationIndex,
+                          onChanged: (index) =>
+                              setState(() => _locationIndex = index),
+                        ),
+                        const SizedBox(height: 16),
+                        _RatingSection(
+                          levelIndex: _levelIndex,
+                          onChanged: (index) =>
+                              setState(() => _levelIndex = index),
+                        ),
+                        const SizedBox(height: 16),
+                        _ChipSection(
+                          title: 'How long has it lasted?',
+                          options: _durations,
+                          selected: _durationKey,
+                          onChanged: (k) => setState(() => _durationKey = k),
+                        ),
+                        const SizedBox(height: 14),
+                        _ChipSection(
+                          title: 'How does it feel over time?',
+                          options: _patterns,
+                          selected: _patternKey,
+                          onChanged: (k) => setState(() => _patternKey = k),
+                        ),
+                        const SizedBox(height: 14),
+                        _SymptomsSection(
+                          selected: _symptoms,
+                          onToggle: (key) {
+                            setState(() {
+                              if (_symptoms.contains(key)) {
+                                _symptoms.remove(key);
+                              } else {
+                                _symptoms.add(key);
+                              }
+                            });
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        _NoteField(controller: _noteCtrl),
+                        const SizedBox(height: 16),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: _PainPeach.white,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: _PainPeach.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Next',
+                                style: TextStyle(
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w800,
                                   color: _PainPeach.ink,
                                 ),
                               ),
-                            ),
-                            TextButton(
-                              onPressed: _openHistory,
-                              style: TextButton.styleFrom(
-                                foregroundColor: _PainPeach.magenta,
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Save this check-in, or open the generated assessment first.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.35,
+                                  color: _PainPeach.muted,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
-                              child: const Text(
-                                'View all',
-                                style: TextStyle(fontWeight: FontWeight.w800),
+                              const SizedBox(height: 12),
+                              _ActionButton(
+                                label: _saving ? 'Saving…' : 'Save',
+                                icon: Icons.save_rounded,
+                                filled: true,
+                                onTap: _saving ? null : _saveAndShowGuidance,
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        for (final e in _history.take(5)) ...[
-                          _HistoryTile(
-                            title:
-                                '${e['locationLabel']} · ${e['levelLabel']}',
-                            meta:
-                                'Week ${e['weeksPregnant'] ?? '—'} · ${_formatWhen((e['createdAtMs'] as num?)?.toInt() ?? 0)}'
-                                '${(e['urgency']?.toString() == 'urgent') ? ' · Urgent' : ''}',
-                            urgent: e['urgency']?.toString() == 'urgent',
-                            onDelete: () => _deleteHistoryEntry(e),
-                            onTap: _openHistory,
+                              const SizedBox(height: 10),
+                              _ActionButton(
+                                label: 'View guidance',
+                                icon: Icons.menu_book_outlined,
+                                onTap: () => _showAssessmentDialog(),
+                              ),
+                              const SizedBox(height: 10),
+                              _ActionButton(
+                                label: 'History',
+                                icon: Icons.history_rounded,
+                                onTap: _openHistory,
+                              ),
+                              const SizedBox(height: 10),
+                              _ActionButton(
+                                label: 'Share with our care team',
+                                icon: Icons.ios_share_rounded,
+                                onTap: _shareWithDoctor,
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 8),
-                        ],
+                        ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
           ),
         ),
       ),
@@ -1440,10 +1398,7 @@ class _ChipSection extends StatelessWidget {
 }
 
 class _SymptomsSection extends StatelessWidget {
-  const _SymptomsSection({
-    required this.selected,
-    required this.onToggle,
-  });
+  const _SymptomsSection({required this.selected, required this.onToggle});
 
   final Set<String> selected;
   final ValueChanged<String> onToggle;
@@ -1575,12 +1530,12 @@ class _AssessmentCard extends StatelessWidget {
   const _AssessmentCard({
     required this.badgeLabel,
     required this.badgeColor,
-    required this.assessmentText,
+    required this.guide,
   });
 
   final String badgeLabel;
   final Color badgeColor;
-  final String assessmentText;
+  final _PainGuide guide;
 
   @override
   Widget build(BuildContext context) {
@@ -1649,7 +1604,7 @@ class _AssessmentCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            assessmentText,
+            guide.summary,
             style: const TextStyle(
               fontSize: 13,
               height: 1.45,
@@ -1658,19 +1613,53 @@ class _AssessmentCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          const Row(
+          const Text(
+            'What to do now',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: _PainPeach.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final step in guide.steps) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Icon(Icons.circle, size: 6, color: _PainPeach.magenta),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    step,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: _PainPeach.ink,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
+          const SizedBox(height: 6),
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
+              const Icon(
                 Icons.warning_amber_rounded,
                 color: _PainPeach.coral,
                 size: 18,
               ),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'If pain worsens or you notice concerning symptoms, contact your doctor.',
-                  style: TextStyle(
+                  guide.watchFor,
+                  style: const TextStyle(
                     fontSize: 12,
                     height: 1.4,
                     fontWeight: FontWeight.w600,
@@ -1686,93 +1675,533 @@ class _AssessmentCard extends StatelessWidget {
   }
 }
 
-class _HistoryTile extends StatelessWidget {
-  const _HistoryTile({
-    required this.title,
-    required this.meta,
-    required this.urgent,
-    required this.onDelete,
-    this.onTap,
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.filled = false,
   });
 
-  final String title;
-  final String meta;
-  final bool urgent;
-  final VoidCallback onDelete;
+  final String label;
+  final IconData icon;
   final VoidCallback? onTap;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: _PainPeach.white,
-      borderRadius: BorderRadius.circular(14),
+      color: filled ? _PainPeach.magenta : _PainPeach.white,
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: urgent
-                  ? _PainPeach.urgent.withValues(alpha: 0.35)
-                  : _PainPeach.border,
+              color: filled ? _PainPeach.magenta : _PainPeach.border,
             ),
           ),
           child: Row(
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: urgent
-                      ? const Color(0xFFFFF0E4)
-                      : _PainPeach.bgTop,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  urgent ? Icons.priority_high_rounded : Icons.history_rounded,
-                  color: urgent ? _PainPeach.urgent : _PainPeach.magenta,
-                  size: 18,
+              Icon(icon, color: filled ? _PainPeach.white : _PainPeach.magenta),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: filled ? _PainPeach.white : _PainPeach.ink,
+                  ),
                 ),
               ),
-              const SizedBox(width: 10),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: filled ? _PainPeach.white : _PainPeach.muted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PainHistoryScreen extends StatefulWidget {
+  const _PainHistoryScreen({required this.journeyId});
+
+  final String journeyId;
+
+  @override
+  State<_PainHistoryScreen> createState() => _PainHistoryScreenState();
+}
+
+class _PainHistoryScreenState extends State<_PainHistoryScreen> {
+  bool _loading = true;
+  List<Map<String, dynamic>> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await UserRepository.instance.getPainAssessments(
+        journeyId: widget.journeyId,
+      );
+      if (!mounted) return;
+      final items = [
+        for (final item in ((data['entries'] as List?) ?? const []))
+          if (item is Map) Map<String, dynamic>.from(item),
+      ];
+      items.sort(
+        (a, b) => ((b['createdAtMs'] as num?)?.toInt() ?? 0).compareTo(
+          (a['createdAtMs'] as num?)?.toInt() ?? 0,
+        ),
+      );
+      setState(() {
+        _items = items;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _share() {
+    return DoctorShare.present(
+      context,
+      subject: 'Pain assessment log for my care team',
+      report: DoctorReport(
+        title: 'Pregnancy Pain Assessment Log',
+        clinicalFocus: 'Patient-reported pregnancy pain assessments',
+        summary: [DoctorKv('Saved assessments', '${_items.length}')],
+        sections: [
+          DoctorSection(
+            title: 'Pain logs',
+            tableHeaders: const [
+              'When',
+              'Week',
+              'Location',
+              'Level',
+              'Urgency',
+            ],
+            tableRows: [
+              for (final item in _items)
+                [
+                  _painWhen((item['createdAtMs'] as num?)?.toInt() ?? 0),
+                  '${item['weeksPregnant'] ?? '—'}',
+                  item['locationLabel']?.toString() ?? '—',
+                  item['levelLabel']?.toString() ?? '—',
+                  item['urgency']?.toString() ?? '—',
+                ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _PainPeach.bgTop,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 18,
+                      color: _PainPeach.ink,
+                    ),
+                  ),
+                  const Expanded(
+                    child: Text(
+                      'Pain History',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: _PainPeach.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 48),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: _PainPeach.magenta,
+                      ),
+                    )
+                  : _items.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'No pain logs saved yet.',
+                        style: TextStyle(color: _PainPeach.muted),
+                      ),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                      children: [
+                        const Text(
+                          'Tap a log to see the saved details and guidance.',
+                          style: TextStyle(
+                            color: _PainPeach.muted,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        for (final item in _items) ...[
+                          _PainHistoryCard(
+                            item: item,
+                            onTap: () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => _PainHistoryDetailScreen(
+                                    journeyId: widget.journeyId,
+                                    item: item,
+                                  ),
+                                ),
+                              );
+                              await _load();
+                            },
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        const SizedBox(height: 6),
+                        _ActionButton(
+                          label: 'Share with our care team',
+                          icon: Icons.ios_share_rounded,
+                          onTap: _share,
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PainHistoryCard extends StatelessWidget {
+  const _PainHistoryCard({required this.item, required this.onTap});
+
+  final Map<String, dynamic> item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final urgency = item['urgency']?.toString() ?? 'monitor';
+    final ms = (item['createdAtMs'] as num?)?.toInt() ?? 0;
+    final badge = urgency == 'urgent'
+        ? 'Urgent'
+        : urgency == 'mild'
+        ? 'Mild'
+        : 'Monitor';
+    final badgeColor = urgency == 'urgent'
+        ? _PainPeach.urgent
+        : urgency == 'mild'
+        ? _PainPeach.teal
+        : _PainPeach.warn;
+    return Material(
+      color: _PainPeach.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _PainPeach.border),
+          ),
+          child: Row(
+            children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
+                      '${item['locationLabel'] ?? 'Pain'} · ${item['levelLabel'] ?? ''}',
                       style: const TextStyle(
-                        fontSize: 13,
                         fontWeight: FontWeight.w800,
                         color: _PainPeach.ink,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
-                      meta,
+                      _painWhen(ms),
                       style: const TextStyle(
-                        fontSize: 11.5,
                         color: _PainPeach.muted,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Week ${item['weeksPregnant'] ?? '—'} · ${_optionLabel(_durations, item['durationKey']?.toString())} · ${_optionLabel(_patterns, item['patternKey']?.toString())}',
+                      style: const TextStyle(
+                        color: _PainPeach.muted,
+                        fontSize: 12,
+                        height: 1.3,
                       ),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Delete log',
-                onPressed: onDelete,
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: _PainPeach.muted,
-                  size: 20,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(
+                    color: badgeColor,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                  ),
                 ),
               ),
+              const Icon(Icons.chevron_right_rounded, color: _PainPeach.muted),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PainHistoryDetailScreen extends StatelessWidget {
+  const _PainHistoryDetailScreen({required this.journeyId, required this.item});
+
+  final String journeyId;
+  final Map<String, dynamic> item;
+
+  Future<void> _delete(BuildContext context) async {
+    final id = item['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _PainPeach.white,
+        title: const Text('Delete pain log?'),
+        content: const Text('Remove this pain log from history.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await UserRepository.instance.deletePainAssessment(
+        journeyId: journeyId,
+        entryId: id,
+      );
+      if (context.mounted) Navigator.pop(context);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not delete this pain log.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final symptoms = _symptomKeys(item['symptoms']);
+    final guide = _buildPainGuide(
+      locationIndex: (item['locationIndex'] as num?)?.toInt() ?? 0,
+      levelIndex: (item['levelIndex'] as num?)?.toInt() ?? 0,
+      durationKey: item['durationKey']?.toString() ?? 'under_hour',
+      patternKey: item['patternKey']?.toString() ?? 'comes_goes',
+      symptoms: symptoms,
+      note: item['note']?.toString() ?? '',
+      weeks: (item['weeksPregnant'] as num?)?.toInt() ?? 0,
+    );
+    final urgency = item['urgency']?.toString() ?? 'monitor';
+    final symptomText = [
+      for (final option in _symptomOptions)
+        if (symptoms.contains(option.$1)) option.$2,
+    ].join(', ');
+    return Scaffold(
+      backgroundColor: _PainPeach.bgTop,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 18,
+                      color: _PainPeach.ink,
+                    ),
+                  ),
+                  const Expanded(
+                    child: Text(
+                      'Pain Log',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: _PainPeach.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 48),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                children: [
+                  Text(
+                    _painWhen((item['createdAtMs'] as num?)?.toInt() ?? 0),
+                    style: const TextStyle(color: _PainPeach.muted),
+                  ),
+                  const SizedBox(height: 12),
+                  _AssessmentCard(
+                    badgeLabel: urgency == 'urgent'
+                        ? 'Urgent'
+                        : urgency == 'mild'
+                        ? 'Mild'
+                        : 'Monitor',
+                    badgeColor: urgency == 'urgent'
+                        ? _PainPeach.urgent
+                        : urgency == 'mild'
+                        ? _PainPeach.teal
+                        : _PainPeach.warn,
+                    guide: guide,
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: _PainPeach.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: _PainPeach.border),
+                    ),
+                    child: Column(
+                      children: [
+                        _HistoryDetailRow(
+                          label: 'Location',
+                          value: item['locationLabel']?.toString() ?? '—',
+                        ),
+                        _HistoryDetailRow(
+                          label: 'Pain level',
+                          value: item['levelLabel']?.toString() ?? '—',
+                        ),
+                        _HistoryDetailRow(
+                          label: 'Duration',
+                          value: _optionLabel(
+                            _durations,
+                            item['durationKey']?.toString(),
+                          ),
+                        ),
+                        _HistoryDetailRow(
+                          label: 'Pattern',
+                          value: _optionLabel(
+                            _patterns,
+                            item['patternKey']?.toString(),
+                          ),
+                        ),
+                        _HistoryDetailRow(
+                          label: 'Week',
+                          value: '${item['weeksPregnant'] ?? '—'}',
+                        ),
+                        _HistoryDetailRow(
+                          label: 'Symptoms',
+                          value: symptomText.isEmpty
+                              ? 'None marked'
+                              : symptomText,
+                        ),
+                        if ((item['note']?.toString().trim() ?? '').isNotEmpty)
+                          _HistoryDetailRow(
+                            label: 'Note',
+                            value: item['note'].toString().trim(),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _ActionButton(
+                    label: 'Delete',
+                    icon: Icons.delete_outline_rounded,
+                    onTap: () => _delete(context),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryDetailRow extends StatelessWidget {
+  const _HistoryDetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 92,
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: _PainPeach.muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: _PainPeach.ink,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1805,11 +2234,8 @@ class _RecommendationRow extends StatelessWidget {
           child: Image.asset(
             imageAsset,
             fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => Icon(
-              icon,
-              color: _PainPeach.magenta,
-              size: 20,
-            ),
+            errorBuilder: (_, _, _) =>
+                Icon(icon, color: _PainPeach.magenta, size: 20),
           ),
         ),
         const SizedBox(width: 10),
